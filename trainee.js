@@ -63,12 +63,20 @@
       }, signIn);
     });
     const card = panel(el("h1", "실습생 로그인"),
-      el("p", "처음에는 기관 담당자가 전달한 이메일 초대 링크에서 비밀번호를 설정하세요. 가입 후에는 이메일이나 등록된 휴대전화 번호로 로그인할 수 있습니다.", "pr-muted"), form);
+      el("p", "처음에는 기관 담당자가 전달한 개별 가입 링크에서 비밀번호를 설정하세요. 가입 후에는 등록한 이메일이나 휴대전화 번호로 로그인할 수 있습니다.", "pr-muted"), form);
     card.classList.add("pr-start");
     show(card);
   }
 
-  function setPassword(fromInvite) {
+  function setPassword(fromInvite, setup = null) {
+    const temporary = setup ? input("password") : null;
+    if (temporary) {
+      controls.hidden = true;
+      temporary.required = true;
+      temporary.maxLength = 6;
+      temporary.inputMode = "numeric";
+      temporary.autocomplete = "one-time-code";
+    }
     const password = input("password");
     const confirm = input("password");
     [password, confirm].forEach(control => {
@@ -81,18 +89,35 @@
     const actions = layout("pr-row", save);
     if (!fromInvite) actions.append(button("돌아가기", () => render()));
     const form = el("form");
+    if (temporary) form.append(field("임시 비밀번호", temporary));
     form.append(field("새 비밀번호 (6자 이상)", password), field("비밀번호 확인", confirm), actions);
     form.addEventListener("submit", event => {
       event.preventDefault();
       run(async () => {
         if (password.value !== confirm.value) throw new Error("입력한 비밀번호가 서로 다릅니다.");
-        const result = await state.db.auth.updateUser({ password: password.value });
-        if (result.error) throw new Error("비밀번호를 저장하지 못했습니다. 6자 이상으로 확인해 주세요.");
+        if (password.value.trim() === "111111") throw new Error("임시 비밀번호와 다른 새 비밀번호를 입력해 주세요.");
+        if (setup) {
+          const { data, error } = await state.db.functions.invoke("practicum-invite", {
+            body: { action: "activate", tokenHash: setup.token, type: setup.type,
+              temporaryPassword: temporary.value, password: password.value }
+          });
+          if (error || !data?.access_token || !data?.refresh_token) {
+            const detail = await error?.context?.json?.().catch(() => null);
+            throw new Error(detail?.error || "실습생 가입을 완료하지 못했습니다. 가입 링크를 확인해 주세요.");
+          }
+          const result = await state.db.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
+          if (result.error) throw new Error("설정한 새 비밀번호로 로그인해 주세요.");
+        } else {
+          const result = await state.db.auth.updateUser({ password: password.value });
+          if (result.error) throw new Error("비밀번호를 저장하지 못했습니다. 6자 이상으로 확인해 주세요.");
+        }
         await connected();
         if (state.memberships.length) message(notice, "비밀번호를 저장했습니다.");
       }, save);
     });
-    const card = panel(el("h1", fromInvite ? "실습생 비밀번호 설정" : "비밀번호 변경"), form);
+    const card = panel(el("h1", setup ? "실습생 회원 등록" : fromInvite ? "실습생 비밀번호 설정" : "비밀번호 변경"),
+      ...(setup ? [el("p", "담당자가 전달한 임시 비밀번호와 앞으로 사용할 새 비밀번호를 입력하세요.", "pr-muted")] : []),
+      form);
     card.classList.add("pr-start");
     show(card);
   }
@@ -543,8 +568,19 @@
       auth: { storageKey: "eorapshow-trainee-session", detectSessionInUrl: false }
     });
     const hash = new URLSearchParams(location.hash.slice(1));
+    const setupToken = hash.get("setup_token");
     const token = hash.get("token_hash");
     const type = hash.get("type");
+    if (setupToken) {
+      history.replaceState(null, "", location.pathname + location.search);
+      if (!["invite", "magiclink"].includes(type)) {
+        login();
+        message(notice, "개별 가입 링크를 확인해 주세요.", true);
+        return;
+      }
+      setPassword(true, { token: setupToken, type });
+      return;
+    }
     if (token) {
       history.replaceState(null, "", location.pathname + location.search);
       const result = ["invite", "magiclink"].includes(type)

@@ -12,53 +12,110 @@ function reply(status, value) {
     status, headers: { ...cors, "content-type": "application/json; charset=utf-8" }
   });
 }
+
+const temporaryPassword = "111111";
+
+async function activate(api, anon, body) {
+  const { tokenHash, type, temporaryPassword: supplied, password } = body;
+  if (typeof tokenHash !== "string" || !tokenHash || tokenHash.length > 512 || !["invite", "magiclink"].includes(type))
+    return reply(400, { error: "개별 가입 링크를 확인해 주세요." });
+  if (supplied !== temporaryPassword)
+    return reply(400, { error: "기관 담당자가 안내한 임시 비밀번호를 확인해 주세요." });
+  if (typeof password !== "string" || password.length < 6 || password.length > 1024 || password.trim() === temporaryPassword)
+    return reply(400, { error: "임시 비밀번호와 다른 6자 이상의 비밀번호를 입력해 주세요." });
+
+  const publicHeaders = { apikey: anon, authorization: "Bearer " + anon, "content-type": "application/json" };
+  let verified;
+  try {
+    verified = await fetch(api + "/auth/v1/verify", {
+      method: "POST",
+      headers: publicHeaders,
+      body: JSON.stringify({ token_hash: tokenHash, type })
+    });
+  } catch {
+    return reply(503, { error: "인증 서버에 연결하지 못했습니다. 기존 가입 링크를 다시 열어 주세요." });
+  }
+  const session = await verified.json().catch(() => ({}));
+  if (!verified.ok || typeof session?.access_token !== "string" || typeof session?.refresh_token !== "string")
+    return reply(400, { error: "사용했거나 만료된 가입 링크입니다. 이미 설정했다면 새 비밀번호로 로그인하세요. 필요한 경우 담당자에게 링크를 재발급받으세요." });
+
+  // The one-time token authenticates the trainee. Only a linked enrollee can complete this setup.
+  const userHeaders = { ...publicHeaders, authorization: "Bearer " + session.access_token };
+  try {
+    const permitted = await fetch(api + "/rest/v1/rpc/practicum_home", {
+      method: "POST", headers: userHeaders, body: "{}"
+    });
+    const memberships = permitted.ok ? await permitted.json() : null;
+    if (!Array.isArray(memberships) || memberships.length === 0)
+      return reply(403, { error: "이 가입 링크에 연결된 실습 차수가 없습니다. 담당자에게 확인해 주세요." });
+    const updated = await fetch(api + "/auth/v1/user", {
+      method: "PUT", headers: userHeaders, body: JSON.stringify({ password })
+    });
+    if (!updated.ok)
+      return reply(409, { error: "비밀번호를 저장하지 못했습니다. 다른 비밀번호를 준비하고 담당자에게 가입 링크를 재발급받아 주세요." });
+
+    return reply(200, { access_token: session.access_token, refresh_token: session.refresh_token });
+  } catch {
+    return reply(503, { error: "설정 결과를 확인하지 못했습니다. 새 비밀번호로 로그인해 보고, 접속이 되지 않으면 담당자에게 링크를 재발급받으세요." });
+  }
+}
+
+async function issue(api, anon, authorization, body) {
+  const { personId, email, reviewerId } = body || {};
+  const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  if (typeof personId !== "string" || !uuid.test(personId) ||
+    (reviewerId != null && (typeof reviewerId !== "string" || !uuid.test(reviewerId))) ||
+    typeof email !== "string" || email.length > 254)
+    return reply(400, { error: "실습생의 연락처와 지도자를 확인해 주세요." });
+
+  // PostgREST authenticates the caller and the RPC checks their active role and cohort.
+  const permission = await fetch(api + "/rest/v1/rpc/practicum_issue_invite", {
+    method: "POST",
+    headers: { apikey: anon, authorization, "content-type": "application/json" },
+    body: JSON.stringify({ p_person: personId, p_email: email, p_reviewer: reviewerId ?? null })
+  });
+  if (!permission.ok) {
+    const error = await permission.json().catch(() => ({}));
+    return reply(permission.status === 401 || permission.status === 403 ? 403 : 400, {
+      error: typeof error.message === "string" && /^[가-힣]/.test(error.message)
+        ? error.message : "해당 실습생의 초대 링크를 발급할 권한 또는 입력값을 확인해 주세요."
+    });
+  }
+  const invite = await permission.json();
+  if (!invite.email || (!invite.existing && !invite.ticket)) return reply(409, { error: "초대 상태를 다시 확인해 주세요." });
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const type = invite.existing ? "magiclink" : "invite";
+  const auth = await fetch(api + "/auth/v1/admin/generate_link", {
+    method: "POST",
+    headers: { apikey: key, authorization: "Bearer " + key, "content-type": "application/json" },
+    body: JSON.stringify({ type, email: invite.email, ...(invite.existing ? {} : { data: { eorapshow_invitation: invite.ticket } }) })
+  });
+  const result = await auth.json();
+  if (!auth.ok || typeof result.hashed_token !== "string" || !result.hashed_token) {
+    return reply(502, { error: "인증 서버에서 링크를 만들지 못했습니다. 잠시 후 다시 발급해 주세요." });
+  }
+  const page = new URL(traineePage);
+  const setup = invite.setup === true;
+  page.hash = new URLSearchParams({ [setup ? "setup_token" : "token_hash"]: result.hashed_token, type }).toString();
+  return reply(200, { url: page.href, setup });
+}
+
 Deno.serve(async request => {
   const requestOrigin = request.headers.get("origin");
   if (requestOrigin && requestOrigin !== origin) return reply(403, { error: "지원되지 않는 사이트입니다." });
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (request.method !== "POST") return reply(405, { error: "요청 방식을 확인해 주세요." });
-  const authorization = request.headers.get("authorization");
-  if (!authorization?.startsWith("Bearer ")) return reply(401, { error: "직원 로그인이 필요합니다." });
-  try {
-    const { personId, email, reviewerId } = await request.json();
-    const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
-    if (typeof personId !== "string" || !uuid.test(personId) ||
-      (reviewerId != null && (typeof reviewerId !== "string" || !uuid.test(reviewerId))) ||
-      typeof email !== "string" || email.length > 254)
-      return reply(400, { error: "실습생 이메일과 지도자를 확인해 주세요." });
 
-    const api = Deno.env.get("SUPABASE_URL");
-    const anon = Deno.env.get("SUPABASE_ANON_KEY");
-    // PostgREST authenticates the caller and the RPC checks their active role and cohort.
-    const permission = await fetch(api + "/rest/v1/rpc/practicum_issue_invite", {
-      method: "POST",
-      headers: { apikey: anon, authorization, "content-type": "application/json" },
-      body: JSON.stringify({ p_person: personId, p_email: email, p_reviewer: reviewerId ?? null })
-    });
-    if (!permission.ok) {
-      const error = await permission.json().catch(() => ({}));
-      return reply(permission.status === 401 || permission.status === 403 ? 403 : 400, {
-        error: typeof error.message === "string" && /^[가-힣]/.test(error.message)
-          ? error.message : "해당 실습생의 초대 링크를 발급할 권한 또는 입력값을 확인해 주세요."
-      });
-    }
-    const invite = await permission.json();
-    if (!invite.email || (!invite.existing && !invite.ticket)) return reply(409, { error: "초대 상태를 다시 확인해 주세요." });
-    const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    const type = invite.existing ? "magiclink" : "invite";
-    const auth = await fetch(api + "/auth/v1/admin/generate_link", {
-      method: "POST",
-      headers: { apikey: key, authorization: "Bearer " + key, "content-type": "application/json" },
-      body: JSON.stringify({ type, email: invite.email, ...(invite.existing ? {} : { data: { eorapshow_invitation: invite.ticket } }) })
-    });
-    const result = await auth.json();
-    if (!auth.ok || typeof result.hashed_token !== "string" || !result.hashed_token) {
-      return reply(502, { error: "인증 서버에서 링크를 만들지 못했습니다. 잠시 후 다시 발급해 주세요." });
-    }
-    const page = new URL(traineePage);
-    page.hash = new URLSearchParams({ token_hash: result.hashed_token, type }).toString();
-    return reply(200, { url: page.href });
+  const api = Deno.env.get("SUPABASE_URL");
+  const anon = Deno.env.get("SUPABASE_ANON_KEY");
+  if (!api || !anon) return reply(503, { error: "인증 서버 설정을 확인해 주세요." });
+  try {
+    const body = await request.json();
+    if (body?.action === "activate") return await activate(api, anon, body);
+    const authorization = request.headers.get("authorization");
+    if (!authorization?.startsWith("Bearer ")) return reply(401, { error: "직원 로그인이 필요합니다." });
+    return await issue(api, anon, authorization, body);
   } catch {
-    return reply(400, { error: "초대 링크를 준비하지 못했습니다. 입력값과 서버 연결을 확인해 주세요." });
+    return reply(400, { error: "가입 링크를 처리하지 못했습니다. 입력값과 서버 연결을 확인해 주세요." });
   }
 });

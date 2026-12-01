@@ -98,17 +98,20 @@
       panel(el("h3", "차수와 실습기간"), form)));
   }
 
-  function parseRoster(value) {
+  function parseRoster(value, today) {
     return value.split(/\r?\n/).flatMap((line, index) => {
       if (!line.trim()) return [];
       const columns = line.includes("\t") ? line.split("\t") :
         line.includes(",") ? line.split(",") : line.trim().match(/^(.+?)\s+(\S+)$/)?.slice(1);
-      const [name, email] = (columns || []).map(cell => cell.trim());
-      if (/^(이름|성명)$/.test(name) && /^이메일(?:\s*주소)?$/.test(email)) return [];
-      if (columns?.length !== 2 || !name || name.length > 80 ||
-        !email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
-        throw new Error((index + 1) + "번째 줄에 이름과 이메일을 입력해 주세요.");
-      return [{ name, email: email.toLowerCase() }];
+      const [name, contact] = (columns || []).map(cell => cell.trim());
+      if (/^(이름|성명)$/.test(name) && /^(이메일|휴대전화|연락처)/.test(contact)) return [];
+      if (columns?.length !== 2 || !contact)
+        throw new Error((index + 1) + "번째 줄에 이름과 이메일 또는 휴대전화 번호를 입력해 주세요.");
+      const { entry, issues } = window.EorapPracticumRoster.validate({
+        name, [contact.includes("@") ? "email" : "mobile"]: contact
+      }, today);
+      if (issues.length) throw new Error((index + 1) + "번째 줄 · " + issues.join(" "));
+      return [entry];
     });
   }
 
@@ -347,16 +350,16 @@
       const area = el("textarea");
       area.value = state.rosterText;
       area.required = true;
-      area.placeholder = "김실습, trainee@example.com";
+      area.placeholder = "김실습, 01012345678";
       area.addEventListener("input", () => { state.rosterText = area.value; });
       const reviewer = window.EorapPracticumRoster.reviewerInput(reviewers);
       const { form, submit } = formSubmit("명단 등록", control => run(async () => {
-        const rows = parseRoster(area.value);
+        const rows = parseRoster(area.value, state.board.today);
         if (!rows.length) throw new Error("등록할 실습생 명단을 입력해 주세요.");
         await registerStudents(rows, reviewer.value);
       }, control));
       form.append(el("h4", "실습생 명단 등록"),
-        el("p", "이름과 개인·학교 이메일을 한 줄에 한 명씩 입력하거나 두 열을 복사해 붙여넣으세요.", "pr-muted"),
+        el("p", "이름과 개인·학교 이메일 또는 휴대전화 번호를 한 줄에 한 명씩 입력하세요.", "pr-muted"),
         field("명단 붙여넣기", area), field("실습지도자", reviewer), submit);
       return form;
     }
@@ -364,19 +367,22 @@
     function access() {
       const { roster, reviewers } = state.board;
       const content = panel(el("h3", "실습생 계정과 지도자"),
-        el("p", "개인 또는 학교 이메일로 링크를 발급해 해당 실습생에게 직접 전달합니다. 재발급 링크에서도 비밀번호를 설정할 수 있습니다.", "pr-muted"));
+        el("p", "등록된 연락처를 확인하고 개별 초대 링크를 실습생 본인에게 전달하세요.", "pr-muted"));
       content.append(registrationPanel(roster, reviewers));
       if (!roster.length) return content;
-      content.append(table(["실습생", "연결 이메일", "지도자", "접속 상태", "기본정보"], roster, person => [
-        person.name, person.email, person.reviewer_id
+      content.append(table(["실습생", "가입 연락처", "지도자", "접속 상태", "기본정보"], roster, person => [
+        person.name, [person.email, person.mobile].filter(Boolean).join(" · ") || "—", person.reviewer_id
           ? person.reviewer_name || reviewers.find(r => r.id === person.reviewer_id)?.label || "지정됨"
           : "추후 지정", badge(person.account),
         button("기본정보 수정", event => run(() => editProfile(person), event.currentTarget))
       ]));
       const person = select(roster.map(p => [p.id, p.name]), state.link?.person || state.invitee);
       const email = input("email");
-      email.required = true;
       email.maxLength = 254;
+      const mobile = input("tel");
+      mobile.readOnly = true;
+      const emailField = field("실습생 이메일", email);
+      const mobileField = field("등록 휴대전화", mobile);
       const reviewer = window.EorapPracticumRoster.reviewerInput(reviewers);
       const saveReviewer = button("지도자 지정 저장", event => run(async () => {
         const personId = person.value;
@@ -397,11 +403,18 @@
       function sync() {
         const selected = current();
         email.value = selected.email || "";
+        mobile.value = selected.mobile || "";
+        emailField.hidden = !!selected.mobile && !selected.email;
+        mobileField.hidden = !selected.mobile;
+        emailField.style.display = emailField.hidden ? "none" : "";
+        mobileField.style.display = mobileField.hidden ? "none" : "";
+        email.required = !selected.mobile;
         email.readOnly = ["active", "revoked"].includes(selected.account) && !!selected.email;
         reviewer.value = reviewers.some(item => item.id === selected.reviewer_id) ? selected.reviewer_id : "";
         saveReviewer.hidden = selected.account === "unlinked";
         submit.hidden = selected.practice_status === "completed";
-        submit.disabled = email.disabled = submit.hidden;
+        submit.disabled = submit.hidden;
+        email.disabled = submit.hidden || emailField.hidden;
         disable.hidden = submit.hidden || !["active", "invited"].includes(selected.account);
         linkResult.hidden = state.link?.person !== selected.id;
         if (linkResult.hidden) linkResult.replaceChildren();
@@ -424,7 +437,7 @@
         const url = new URL(data.url);
         if (url.origin !== location.origin || url.pathname !== new URL("./trainee.html", location.href).pathname)
           throw new Error("실습생 링크 주소를 확인해 주세요.");
-        state.link = { person: personId, url: url.href };
+        state.link = { person: personId, url: url.href, setup: data.setup === true };
         await fetchBoard();
         say("링크를 발급했습니다. 실습생 본인에게만 전달해 주세요.");
       }, control));
@@ -432,6 +445,7 @@
       if (!linkResult.hidden) {
         const link = input("text", state.link.url);
         link.readOnly = true;
+        if (state.link.setup) linkResult.append(el("p", "첫 가입 임시 비밀번호 111111 · 개별 가입 링크와 함께 실습생 본인에게 전달하세요."));
         linkResult.append(field("발급 링크", link), button("링크 복사", event => run(async () => {
           try {
             await navigator.clipboard.writeText(link.value);
@@ -442,7 +456,7 @@
           }
         }, event.currentTarget)));
       }
-      form.append(layout("pr-grid", field("실습생 선택", person), field("실습생 이메일", email), field("실습지도자", reviewer)),
+      form.append(layout("pr-grid", field("실습생 선택", person), emailField, mobileField, field("실습지도자", reviewer)),
         layout("pr-row", submit, saveReviewer, disable), linkResult);
       content.append(form);
       return content;
