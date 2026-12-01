@@ -226,7 +226,8 @@
     return [
       ...(attendance ? [attendance.studentPanel({
         db: state.db, person: state.person.id, day: today, todayView: true,
-        openDiary: current ? event => run(() => open(current), event.currentTarget) : null
+        openDiary: current ? event => run(() => open(current), event.currentTarget) : null,
+        refreshPage: () => run(refresh)
       })] : []),
       panel(el("h2", "지금 할 일"), ...(actions.length ? actions : [el("p", "지금 처리할 제출·보완 항목이 없습니다.", "pr-muted")])),
       ...(current && !actions.some(card => card.dataset.diaryDay === today)
@@ -514,6 +515,7 @@
     if (state.editor) await state.editor.flush();
     const result = await state.db.auth.signOut({ scope: "local" });
     if (result.error) throw result.error;
+    window.EorapAttendanceReader?.clear(state.person?.id);
     Object.assign(state, { editor: null, person: null, progress: null, memberships: [], page: "today" });
     login();
   }, event.currentTarget));

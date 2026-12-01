@@ -2,8 +2,9 @@
   "use strict";
 
   const { el, layout, button, field, input, select, panel, message, rpc, dateLabel, formatMinutes, showPrint } = window.EorapPracticum;
+  const reader = window.EorapAttendanceReader;
   const tagFromUrl = new URLSearchParams(location.search).get("attendance");
-  const tag = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(tagFromUrl || "") ? tagFromUrl : null;
+  let tag = reader ? reader.parseTag(location.href) : null;
   const adjustmentLabels = { pending: "정정 요청", approved: "정정 승인", rejected: "정정 반려" };
 
   async function run(task, control, notice) {
@@ -21,9 +22,11 @@
   async function findMembership(db, memberships) {
     if (!tag || memberships.length < 2) return memberships[0];
     const results = await Promise.allSettled(memberships.map(member => getStatus(db, member.id)));
+    const selected = results.findIndex((result, i) =>
+      result.value?.can_check && reader?.pending(memberships[i].id, result.value.day));
     const available = results.findIndex(result => result.value?.can_check);
     const matching = results.findIndex(result => result.value?.matched_tag);
-    return memberships[available >= 0 ? available : Math.max(0, matching)];
+    return memberships[selected] ?? memberships[available] ?? memberships[Math.max(0, matching)];
   }
 
   function correctionForm({ db, person, day, row, staff, canEdit, onSaved }) {
@@ -81,7 +84,7 @@
     return [details];
   }
 
-  function studentPanel({ db, person, day, todayView = false, importTimes, openDiary }) {
+  function studentPanel({ db, person, day, todayView = false, importTimes, openDiary, refreshPage }) {
     const card = panel();
     card.classList.add("pr-attendance-card");
     card.hidden = true;
@@ -91,8 +94,45 @@
     card.append(el(todayView ? "h2" : "h3", title), body, notice);
     notice.hidden = true;
 
+
+    function canRecord(status, kind) {
+      return status.can_record && (kind === "in" ? !status.entry.start_time
+        : status.entry.start_time && !status.entry.end_time);
+    }
+
+    function scan(status, kind, resume = null) {
+      if (!reader) {
+        message(notice, "출석 화면을 새로고침한 뒤 다시 시도해 주세요.", true);
+        return;
+      }
+      const alreadyLinked = reader.isLinked(person);
+      reader.open({
+        person, day: status.day, kind, resume, arrivalTag: status.can_check ? tag : null,
+        save: readTag => rpc(db, "attendance_stamp", {
+          p_person: person, p_tag: readTag, p_day: status.day, p_kind: kind
+        }),
+        onSaved(recorded) {
+          if (tag) {
+            tag = null;
+            const url = new URL(location.href);
+            url.searchParams.delete("attendance");
+            history.replaceState(history.state, "", url);
+          }
+          if (!card.isConnected) {
+            refreshPage?.();
+            return;
+          }
+          draw(recorded);
+          const time = kind === "in" ? recorded.entry.start_time : recorded.entry.end_time;
+          message(notice, time + (kind === "in" ? " 출석 완료" : " 퇴근 완료") +
+            (!alreadyLinked && reader.isLinked(person) ? " · 이 휴대전화 브라우저 연결 완료" : ""));
+        },
+        onExternal: () => refresh().catch(error => message(notice, error.message, true))
+      });
+    }
+
     function draw(status) {
-      card.hidden = !(status.configured || (todayView && tagFromUrl));
+      card.hidden = !(status.configured || (todayView && tag));
       if (card.hidden) return;
       if (!status.available) {
         body.replaceChildren(el("p", "등록된 실습일과 차수의 출석 사용 여부를 담당자에게 확인해 주세요.", "pr-muted"));
@@ -102,31 +142,24 @@
       const row = status.entry;
       const marks = layout("pr-grid",
         layout("pr-stat", el("span", "출석"), el("strong", row.start_time || "미기록")),
-        layout("pr-stat", el("span", "실습 종료"), el("strong", row.end_time || "미기록")));
-      const actions = layout("pr-row");
+        layout("pr-stat", el("span", todayView ? "퇴근" : "실습 종료"), el("strong", row.end_time || "미기록")));
+      const actions = layout("pr-row pr-attendance-actions");
       body.replaceChildren(el("p", status.day + " · 예정 " + status.starts + "–" + status.ends +
         " · 기본 휴게 " + status.break_minutes + "분", "pr-muted"), marks, actions);
 
-      if (todayView && (!row.start_time || !row.end_time)) {
-        if (status.can_check) {
-          const kind = row.start_time ? "out" : "in";
-          const label = kind === "in" ? "출석 체크" : "실습 종료 체크";
-          actions.append(button(label, event => {
-            if (kind === "out" && !window.confirm("지금 실습 종료 시각을 기록하시겠습니까?")) return;
-            run(async () => {
-              const recorded = await rpc(db, "attendance_stamp", {
-                p_person: person, p_tag: tag, p_day: status.day, p_kind: kind
-              });
-              draw(recorded);
-              const time = kind === "in" ? recorded.entry.start_time : recorded.entry.end_time;
-              message(notice, time + (kind === "in" ? " 출석 완료" : " 실습 종료 완료"));
-            }, event.currentTarget, notice);
-          }, true));
-        } else if (status.is_today) {
-          actions.append(el("p", tagFromUrl && !status.matched_tag
-            ? "선택한 차수의 소속 기관에서 안내한 NFC 태그나 QR을 사용해 주세요."
-            : tagFromUrl ? "차수의 출석 사용 여부를 시설 담당자에게 확인해 주세요."
-              : "안내데스크에 있는 NFC 태그에 휴대전화를 대거나 QR을 읽어 출석을 기록합니다.", "pr-muted"));
+      if (todayView) {
+        for (const [kind, label] of [["in", "출석하기"], ["out", "퇴근하기"]]) {
+          const ready = canRecord(status, kind);
+          const action = button(label, () => scan(status, kind), ready);
+          action.disabled = !ready;
+          actions.append(action);
+        }
+        if (tag && !status.matched_tag) {
+          body.append(el("p", "선택한 차수의 소속 기관에서 안내한 NFC 태그나 QR을 읽어 주세요.", "pr-muted"));
+        } else if (status.can_record && !row.start_time) {
+          body.append(el("p", "출석을 기록하면 퇴근하기 버튼을 사용할 수 있습니다.", "pr-muted"));
+        } else if (!status.can_record && (!row.start_time || !row.end_time)) {
+          body.append(el("p", "차수의 출석 사용 여부를 시설 담당자에게 확인해 주세요.", "pr-muted"));
         }
       }
       if (row.start_time && row.end_time) {
@@ -145,6 +178,8 @@
     async function refresh() {
       const status = await getStatus(db, person, day);
       draw(status);
+      const intent = todayView && tag && status.can_check && reader?.pending(person, status.day);
+      if (intent && card.isConnected && canRecord(status, intent.kind)) scan(status, intent.kind, intent);
     }
     refresh().catch(error => {
       if (!tagFromUrl && !card.isConnected) return;

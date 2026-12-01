@@ -57,6 +57,31 @@
 .pr-attendance-history p { margin: 3px 0; }
 .pr-attendance-qr { display: inline-block; padding: 30px; background: #fff; }
 .pr-attendance-url { overflow-wrap: anywhere; }
+.pr-attendance-actions button { min-height: 44px; }
+.pr-attendance-reader {
+  width: min(calc(100% - 24px), 485px);
+  max-height: calc(100dvh - 24px);
+  padding: clamp(16px, 4vw, 28px);
+  color: var(--pr-ink);
+  background: white;
+  border: 1px solid var(--pr-edge);
+  border-radius: 16px;
+}
+.pr-attendance-reader::backdrop { background: #172d3299; }
+.pr-attendance-reader h2 { margin: 0 0 12px; }
+.pr-attendance-reader p { margin: 10px 0; }
+.pr-attendance-methods { margin: 12px 0; }
+.pr-attendance-methods button { flex: 1 1 125px; min-height: 44px; }
+.pr-attendance-connect { padding: 12px; background: var(--pr-fill); border-radius: 9px; }
+.pr-attendance-connect .pr-attendance-qr { display: block; width: fit-content; }
+.pr-attendance-camera {
+  width: 100%;
+  max-height: 45vh;
+  object-fit: contain;
+  background: #172d32;
+  border-radius: 10px;
+}
+.pr-attendance-camera[hidden] { display: none; }
 .pr-app [hidden], .pr-shell [hidden], .pr-header [hidden] { display: none !important; }
 @media print {
   @page practicum { size: A4 portrait; margin: 16mm; }
