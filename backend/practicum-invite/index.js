@@ -14,11 +14,13 @@ function reply(status, value) {
 }
 
 const temporaryPassword = "111111";
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 async function activate(api, anon, body) {
   const { tokenHash, type, temporaryPassword: supplied, password } = body;
-  if (typeof tokenHash !== "string" || !tokenHash || tokenHash.length > 512 || !["invite", "magiclink"].includes(type))
-    return reply(400, { error: "개별 가입 링크를 확인해 주세요." });
+  const linkLabel = type === "recovery" ? "재설정 링크" : "가입 링크";
+  if (typeof tokenHash !== "string" || !tokenHash || tokenHash.length > 512 || !["invite", "magiclink", "recovery"].includes(type))
+    return reply(400, { error: "개별 " + linkLabel + "를 확인해 주세요." });
   if (supplied !== temporaryPassword)
     return reply(400, { error: "기관 담당자가 안내한 임시 비밀번호를 확인해 주세요." });
   if (typeof password !== "string" || password.length < 6 || password.length > 1024 || password.trim() === temporaryPassword)
@@ -33,11 +35,11 @@ async function activate(api, anon, body) {
       body: JSON.stringify({ token_hash: tokenHash, type })
     });
   } catch {
-    return reply(503, { error: "인증 서버에 연결하지 못했습니다. 기존 가입 링크를 다시 열어 주세요." });
+    return reply(503, { error: "인증 서버에 연결하지 못했습니다. 기존 " + linkLabel + "를 다시 열어 주세요." });
   }
   const session = await verified.json().catch(() => ({}));
   if (!verified.ok || typeof session?.access_token !== "string" || typeof session?.refresh_token !== "string")
-    return reply(400, { error: "사용했거나 만료된 가입 링크입니다. 이미 설정했다면 새 비밀번호로 로그인하세요. 필요한 경우 담당자에게 링크를 재발급받으세요." });
+    return reply(400, { error: "사용했거나 만료된 " + linkLabel + "입니다. 이미 설정했다면 새 비밀번호로 로그인하세요. 필요한 경우 담당자에게 재발급받으세요." });
 
   // The one-time token authenticates the trainee. Only a linked enrollee can complete this setup.
   const userHeaders = { ...publicHeaders, authorization: "Bearer " + session.access_token };
@@ -47,12 +49,12 @@ async function activate(api, anon, body) {
     });
     const memberships = permitted.ok ? await permitted.json() : null;
     if (!Array.isArray(memberships) || memberships.length === 0)
-      return reply(403, { error: "이 가입 링크에 연결된 실습 차수가 없습니다. 담당자에게 확인해 주세요." });
+      return reply(403, { error: "이 링크에 연결된 실습 차수가 없습니다. 담당자에게 확인해 주세요." });
     const updated = await fetch(api + "/auth/v1/user", {
       method: "PUT", headers: userHeaders, body: JSON.stringify({ password })
     });
     if (!updated.ok)
-      return reply(409, { error: "비밀번호를 저장하지 못했습니다. 다른 비밀번호를 준비하고 담당자에게 가입 링크를 재발급받아 주세요." });
+      return reply(409, { error: "비밀번호를 저장하지 못했습니다. 다른 비밀번호를 준비하고 담당자에게 " + linkLabel + "를 재발급받아 주세요." });
 
     return reply(200, { access_token: session.access_token, refresh_token: session.refresh_token });
   } catch {
@@ -62,7 +64,6 @@ async function activate(api, anon, body) {
 
 async function issue(api, anon, authorization, body) {
   const { personId, email, reviewerId } = body || {};
-  const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
   if (typeof personId !== "string" || !uuid.test(personId) ||
     (reviewerId != null && (typeof reviewerId !== "string" || !uuid.test(reviewerId))) ||
     typeof email !== "string" || email.length > 254)
@@ -83,21 +84,43 @@ async function issue(api, anon, authorization, body) {
   }
   const invite = await permission.json();
   if (!invite.email || (!invite.existing && !invite.ticket)) return reply(409, { error: "초대 상태를 다시 확인해 주세요." });
+  if (invite.existing) return await issueExistingAccount(api, anon, authorization, personId, null, !invite.setup);
+  return await generateLink(api, "invite", invite.email, invite.ticket);
+}
+
+async function issueExistingAccount(api, anon, authorization, personId, cohortId, recovery) {
+  const permission = await fetch(api + "/rest/v1/rpc/practicum_account_link_target", {
+    method: "POST",
+    headers: { apikey: anon, authorization, "content-type": "application/json" },
+    body: JSON.stringify({ p_person: personId, p_cohort: cohortId, p_recovery: recovery })
+  });
+  const target = await permission.json().catch(() => null);
+  if (!permission.ok) {
+    return reply(permission.status === 401 || permission.status === 403 ? 403 : 400, {
+      error: typeof target?.message === "string" && /^[가-힣]/.test(target.message)
+        ? target.message : "해당 실습생의 계정 링크를 발급할 권한을 확인해 주세요."
+    });
+  }
+  if (typeof target !== "string" || !target) return reply(409, { error: "실습생 계정 상태를 확인해 주세요." });
+  return await generateLink(api, recovery ? "recovery" : "magiclink", target);
+}
+
+async function generateLink(api, type, email, ticket = null) {
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const type = invite.existing ? "magiclink" : "invite";
+  if (!key) return reply(503, { error: "인증 서버 설정을 확인해 주세요." });
   const auth = await fetch(api + "/auth/v1/admin/generate_link", {
     method: "POST",
     headers: { apikey: key, authorization: "Bearer " + key, "content-type": "application/json" },
-    body: JSON.stringify({ type, email: invite.email, ...(invite.existing ? {} : { data: { eorapshow_invitation: invite.ticket } }) })
+    body: JSON.stringify({ type, email, ...(ticket ? { data: { eorapshow_invitation: ticket } } : {}) })
   });
-  const result = await auth.json();
+  const result = await auth.json().catch(() => ({}));
   if (!auth.ok || typeof result.hashed_token !== "string" || !result.hashed_token) {
     return reply(502, { error: "인증 서버에서 링크를 만들지 못했습니다. 잠시 후 다시 발급해 주세요." });
   }
   const page = new URL(traineePage);
-  const setup = invite.setup === true;
-  page.hash = new URLSearchParams({ [setup ? "setup_token" : "token_hash"]: result.hashed_token, type }).toString();
-  return reply(200, { url: page.href, setup });
+  const reset = type === "recovery";
+  page.hash = new URLSearchParams({ [reset ? "reset_token" : "setup_token"]: result.hashed_token, type }).toString();
+  return reply(200, { url: page.href, setup: !reset, reset });
 }
 
 Deno.serve(async request => {
@@ -114,8 +137,14 @@ Deno.serve(async request => {
     if (body?.action === "activate") return await activate(api, anon, body);
     const authorization = request.headers.get("authorization");
     if (!authorization?.startsWith("Bearer ")) return reply(401, { error: "직원 로그인이 필요합니다." });
+    if (body?.action === "reset") {
+      if (typeof body.personId !== "string" || !uuid.test(body.personId) ||
+          typeof body.cohortId !== "string" || !uuid.test(body.cohortId))
+        return reply(400, { error: "초기화할 실습생과 차수를 선택해 주세요." });
+      return await issueExistingAccount(api, anon, authorization, body.personId, body.cohortId, true);
+    }
     return await issue(api, anon, authorization, body);
   } catch {
-    return reply(400, { error: "가입 링크를 처리하지 못했습니다. 입력값과 서버 연결을 확인해 주세요." });
+    return reply(400, { error: "계정 링크를 처리하지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요." });
   }
 });

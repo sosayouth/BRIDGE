@@ -69,6 +69,7 @@
   }
 
   function setPassword(fromInvite, setup = null) {
+    const recovery = setup?.type === "recovery";
     const temporary = setup ? input("password") : null;
     if (temporary) {
       controls.hidden = true;
@@ -103,7 +104,9 @@
           });
           if (error || !data?.access_token || !data?.refresh_token) {
             const detail = await error?.context?.json?.().catch(() => null);
-            throw new Error(detail?.error || "실습생 가입을 완료하지 못했습니다. 가입 링크를 확인해 주세요.");
+            throw new Error(detail?.error || (recovery
+              ? "비밀번호를 재설정하지 못했습니다. 재설정 링크를 확인해 주세요."
+              : "실습생 가입을 완료하지 못했습니다. 가입 링크를 확인해 주세요."));
           }
           const result = await state.db.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
           if (result.error) throw new Error("설정한 새 비밀번호로 로그인해 주세요.");
@@ -115,7 +118,9 @@
         if (state.memberships.length) message(notice, "비밀번호를 저장했습니다.");
       }, save);
     });
-    const card = panel(el("h1", setup ? "실습생 회원 등록" : fromInvite ? "실습생 비밀번호 설정" : "비밀번호 변경"),
+    const title = recovery ? "실습생 비밀번호 재설정" : setup ? "실습생 회원 등록" :
+      fromInvite ? "실습생 비밀번호 설정" : "비밀번호 변경";
+    const card = panel(el("h1", title),
       ...(setup ? [el("p", "담당자가 전달한 임시 비밀번호와 앞으로 사용할 새 비밀번호를 입력하세요.", "pr-muted")] : []),
       form);
     card.classList.add("pr-start");
@@ -568,17 +573,19 @@
       auth: { storageKey: "eorapshow-trainee-session", detectSessionInUrl: false }
     });
     const hash = new URLSearchParams(location.hash.slice(1));
+    const resetToken = hash.get("reset_token");
     const setupToken = hash.get("setup_token");
     const token = hash.get("token_hash");
     const type = hash.get("type");
-    if (setupToken) {
+    if (resetToken || setupToken) {
       history.replaceState(null, "", location.pathname + location.search);
-      if (!["invite", "magiclink"].includes(type)) {
+      const validType = resetToken ? type === "recovery" && !setupToken : ["invite", "magiclink"].includes(type);
+      if (!validType) {
         login();
-        message(notice, "개별 가입 링크를 확인해 주세요.", true);
+        message(notice, "담당자가 전달한 계정 링크를 확인해 주세요.", true);
         return;
       }
-      setPassword(true, { token: setupToken, type });
+      setPassword(true, { token: resetToken || setupToken, type });
       return;
     }
     if (token) {

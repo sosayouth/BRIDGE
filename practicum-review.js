@@ -367,7 +367,7 @@
     function access() {
       const { roster, reviewers } = state.board;
       const content = panel(el("h3", "실습생 계정과 지도자"),
-        el("p", "등록된 연락처를 확인하고 개별 초대 링크를 실습생 본인에게 전달하세요.", "pr-muted"));
+        el("p", "가입된 실습생의 계정을 선택하면 비밀번호 초기화 링크를 발급할 수 있습니다.", "pr-muted"));
       content.append(registrationPanel(roster, reviewers));
       if (!roster.length) return content;
       content.append(table(["실습생", "가입 연락처", "지도자", "접속 상태", "기본정보"], roster, person => [
@@ -412,10 +412,15 @@
         email.readOnly = ["active", "revoked"].includes(selected.account) && !!selected.email;
         reviewer.value = reviewers.some(item => item.id === selected.reviewer_id) ? selected.reviewer_id : "";
         saveReviewer.hidden = selected.account === "unlinked";
-        submit.hidden = selected.practice_status === "completed";
+        const completed = selected.practice_status === "completed";
+        submit.hidden = completed || selected.account === "active";
+        submit.style.display = submit.hidden ? "none" : "";
         submit.disabled = submit.hidden;
+        reset.hidden = selected.account !== "active";
+        reset.style.display = reset.hidden ? "none" : "";
+        reset.disabled = reset.hidden;
         email.disabled = submit.hidden || emailField.hidden;
-        disable.hidden = submit.hidden || !["active", "invited"].includes(selected.account);
+        disable.hidden = completed || !["active", "invited"].includes(selected.account);
         linkResult.hidden = state.link?.person !== selected.id;
         if (linkResult.hidden) linkResult.replaceChildren();
       }
@@ -425,28 +430,43 @@
         sync();
         say("");
       });
-      const { form, submit } = formSubmit("초대·재설정 링크 발급", control => run(async () => {
-        const personId = person.value;
-        const { data, error } = await db.functions.invoke("practicum-invite", {
-          body: { personId, email: email.value.trim(), reviewerId: reviewer.value || null }
-        });
-        if (error) {
-          const details = await error.context?.json?.().catch(() => null);
-          throw new Error(details?.error || "초대 링크를 발급하지 못했습니다. 다시 시도해 주세요.");
+      async function issueLink(payload) {
+        const selected = current();
+        person.disabled = true;
+        state.link = null;
+        linkResult.hidden = true;
+        linkResult.replaceChildren();
+        try {
+          const { data, error } = await db.functions.invoke("practicum-invite", {
+            body: { personId: selected.id, ...payload }
+          });
+          if (error) {
+            const details = await error.context?.json?.().catch(() => null);
+            throw new Error(details?.error || "계정 링크를 발급하지 못했습니다. 다시 시도해 주세요.");
+          }
+          const url = new URL(data.url);
+          if (url.origin !== location.origin || url.pathname !== new URL("./trainee.html", location.href).pathname)
+            throw new Error("실습생 링크 주소를 확인해 주세요.");
+          state.link = { person: selected.id, url: url.href, setup: data.setup === true, reset: data.reset === true };
+          await fetchBoard();
+          say(selected.name + (data.reset ? " 실습생의 비밀번호 재설정 링크를 발급했습니다." : " 실습생의 가입 링크를 발급했습니다."));
+        } finally {
+          person.disabled = false;
         }
-        const url = new URL(data.url);
-        if (url.origin !== location.origin || url.pathname !== new URL("./trainee.html", location.href).pathname)
-          throw new Error("실습생 링크 주소를 확인해 주세요.");
-        state.link = { person: personId, url: url.href, setup: data.setup === true };
-        await fetchBoard();
-        say("링크를 발급했습니다. 실습생 본인에게만 전달해 주세요.");
-      }, control));
+      }
+      const { form, submit } = formSubmit("개별 가입 링크 발급", control => run(
+        () => issueLink({ email: email.value.trim(), reviewerId: reviewer.value || null }), control));
+      const reset = button("비밀번호 초기화", event => run(
+        () => issueLink({ action: "reset", cohortId: cohort.id }), event.currentTarget), true);
       sync();
       if (!linkResult.hidden) {
         const link = input("text", state.link.url);
         link.readOnly = true;
-        if (state.link.setup) linkResult.append(el("p", "첫 가입 임시 비밀번호 111111 · 개별 가입 링크와 함께 실습생 본인에게 전달하세요."));
-        linkResult.append(field("발급 링크", link), button("링크 복사", event => run(async () => {
+        if (state.link.reset || state.link.setup)
+          linkResult.append(el("p", current().name + " 실습생에게 링크와 임시 비밀번호 111111을 직접 전달하세요."));
+        if (state.link.reset)
+          linkResult.append(el("p", "실습생이 새 비밀번호를 저장하면 기존 비밀번호가 교체됩니다.", "pr-muted"));
+        linkResult.append(field(state.link.reset ? "비밀번호 재설정 링크" : "개별 가입 링크", link), button("링크 복사", event => run(async () => {
           try {
             await navigator.clipboard.writeText(link.value);
             say("링크를 복사했습니다.");
@@ -457,7 +477,7 @@
         }, event.currentTarget)));
       }
       form.append(layout("pr-grid", field("실습생 선택", person), emailField, mobileField, field("실습지도자", reviewer)),
-        layout("pr-row", submit, saveReviewer, disable), linkResult);
+        layout("pr-row", submit, reset, saveReviewer, disable), linkResult);
       content.append(form);
       return content;
     }
