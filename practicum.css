@@ -48,6 +48,15 @@
 .pr-roster-registration form h4 { margin: .85rem 0 .55rem; }
 .pr-print-actions { margin: .9rem 0; }
 .pr-print-only { display: none; }
+.pr-attendance-card[hidden] { display: none; }
+.pr-attendance-card .pr-stat { min-width: 0; }
+.pr-attendance-card .pr-row { margin-top: 12px; }
+.pr-attendance-correction { min-width: min(12rem, 68vw); }
+.pr-attendance-history { margin: 8px 0; padding-inline-start: 1.25rem; }
+.pr-attendance-history li { padding: 6px 0; }
+.pr-attendance-history p { margin: 3px 0; }
+.pr-attendance-qr { display: inline-block; padding: 30px; background: #fff; }
+.pr-attendance-url { overflow-wrap: anywhere; }
 .pr-app [hidden], .pr-shell [hidden], .pr-header [hidden] { display: none !important; }
 @media print {
   @page practicum { size: A4 portrait; margin: 16mm; }
@@ -89,4 +98,9 @@
   .pr-print-only .pr-body-field:last-child { margin-bottom: 0; }
   .pr-print-only .pr-body-field h3 { margin: 0 0 .6mm; font-size: 10pt; break-after: avoid-page; }
   .pr-print-only .pr-print-table p { margin: 0; }
+  .pr-attendance-sign { text-align: center; }
+  .pr-attendance-print .pr-scroll { overflow: visible; }
+  .pr-attendance-print .pr-table { font-size: 10pt; }
+  .pr-attendance-print .pr-table :is(th, td) { border: .6pt solid #333; padding: 1.1mm 2mm; }
+  .pr-attendance-print .pr-table tr { break-inside: avoid; }
 }

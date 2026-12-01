@@ -125,6 +125,8 @@
       link: null, calendarDates: "", rosterText: "", invitee: "",
       rosterMode: "direct", rosterProfile: null, profileRequest: null
     };
+    const attendanceSelection = {};
+    const attendance = window.EorapPracticumAttendance;
     const say = (text, error) => message(notice, text, error);
     async function run(task, control) {
       if (control) control.disabled = true;
@@ -141,10 +143,11 @@
       const tabs = [["progress", "제출 현황"]];
       if (state.board.can_manage) tabs.push(["prepare", "차수 준비"], ["access", "실습생 계정"],
         ["calendar", "실습일 설정"], ["reports", "보고서 배정"]);
+      if (state.board.can_manage && attendance) tabs.push(["attendance", "출석 현황"]);
       if (!tabs.some(([key]) => key === state.tab)) state.tab = "progress";
-      heading.textContent = cohort.name + (state.tab === "prepare" ? " · 차수 준비" : " · 제출 검토");
+      heading.textContent = cohort.name + " · " + ({ prepare: "차수 준비", attendance: "출석 현황" }[state.tab] || "제출 검토");
       const nav = el("nav", null, "pr-row pr-nav");
-      nav.setAttribute("aria-label", "실습 차수 제출 관리");
+      nav.setAttribute("aria-label", "실습 차수 관리");
       tabs.forEach(([key, title]) => {
         const item = button(title, () => {
           state.tab = key;
@@ -157,7 +160,10 @@
         if (state.tab === key) item.setAttribute("aria-current", "page");
         nav.append(item);
       });
-      const view = { progress, prepare, access, calendar, reports }[state.tab];
+      const view = { progress, prepare, access, calendar, reports,
+        attendance: () => attendance.managerPanel({ db, cohort, table, roster: state.board.roster,
+          institution: centers.find(([id]) => id === cohort.institution_id)?.[1], selection: attendanceSelection })
+      }[state.tab];
       body.replaceChildren(nav, view());
     }
 

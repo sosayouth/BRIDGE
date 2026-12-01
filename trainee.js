@@ -1,6 +1,7 @@
 (() => {
   "use strict";
   const ui = window.EorapPracticum;
+  const attendance = window.EorapPracticumAttendance;
   const { el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, download, versionList, formatMinutes, diaryMinutes } = ui;
   const $ = id => document.getElementById(id);
   const box = $("trainee-content");
@@ -106,7 +107,9 @@
       return;
     }
     controls.hidden = false;
-    if (!state.memberships.some(member => member.id === state.person?.id)) state.person = state.memberships[0];
+    if (!state.memberships.some(member => member.id === state.person?.id)) {
+      state.person = await attendance?.findMembership(state.db, state.memberships) ?? state.memberships[0];
+    }
     await refresh();
   }
 
@@ -221,6 +224,10 @@
     ];
     const future = unfinished.filter(item => !item.day && !urgent.includes(item)).slice(0, 4);
     return [
+      ...(attendance ? [attendance.studentPanel({
+        db: state.db, person: state.person.id, day: today, todayView: true,
+        openDiary: current ? event => run(() => open(current), event.currentTarget) : null
+      })] : []),
       panel(el("h2", "지금 할 일"), ...(actions.length ? actions : [el("p", "지금 처리할 제출·보완 항목이 없습니다.", "pr-muted")])),
       ...(current && !actions.some(card => card.dataset.diaryDay === today)
         ? [panel(el("h2", "오늘의 실습일지"), workCard(current))] : []),
@@ -301,7 +308,8 @@
     const versions = versionList(state.db, work, notice, state.person);
     if (!work.can_write) {
       state.editor = null;
-      show(header, panel(versions));
+      const record = work.day && attendance?.studentPanel({ db: state.db, person: state.person.id, day: work.day });
+      show(header, ...(record ? [record] : []), panel(versions));
       return;
     }
     const editable = editor(work);
@@ -325,6 +333,7 @@
     inputs.style.cssText = "border:0;padding:0;margin:0;min-width:0";
     const controls = new Map();
     const attachmentBox = layout("pr-row");
+    let attendanceRecord;
     const hint = el("p", "이용자와 청소년의 이름·연락처 등 개인을 식별할 수 있는 정보는 입력하지 마세요.", "pr-note");
     function save(isSubmit = false) {
       clearTimeout(timer);
@@ -365,6 +374,8 @@
       const rest = timeInputs[2][2];
       rest.min = "0";
       rest.step = "1";
+      let restEdited = work.draft.break_minutes != null;
+      rest.addEventListener("input", () => { restEdited = true; });
       const total = el("p", null, "pr-note");
       total.setAttribute("role", "status");
       const showDuration = () => {
@@ -383,6 +394,19 @@
       });
       showDuration();
       inputs.append(el("h3", "실습시간"), layout("pr-grid", ...fields), total);
+      if (attendance) attendanceRecord = attendance.studentPanel({
+        db, person: state.person.id, day: work.day,
+        importTimes(start, end, defaultRest) {
+          controls.get("start_time").value = start;
+          controls.get("end_time").value = end;
+          if (!restEdited) {
+            const minutes = diaryMinutes(start, end, "0");
+            if (minutes != null && defaultRest <= minutes) rest.value = String(defaultRest);
+          }
+          showDuration();
+          markChanged();
+        }
+      });
     }
     work.fields.forEach(def => {
       const area = el("textarea");
@@ -482,7 +506,8 @@
       flush: () => uploading || submitting ? Promise.reject(new Error("첨부 또는 제출 처리 중입니다.")) : save(),
       dirty: () => uploading || submitting || changed !== saved
     };
-    return panel(el("h2", work.status === "changes" ? "보완본 작성" : "본문 작성"), hint, form);
+    return panel(el("h2", work.status === "changes" ? "보완본 작성" : "본문 작성"), hint,
+      ...(attendanceRecord ? [attendanceRecord] : []), form);
   }
 
   $("trainee-logout").addEventListener("click", event => run(async () => {
