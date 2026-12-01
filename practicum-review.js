@@ -115,20 +115,23 @@
     });
   }
 
-  function mount({ db, box, cohort, onBack, centers = [], initialTab = "progress" }) {
+  function mount({ db, box, cohort, onBack, centers = [], initialTab = "progress", initialTask, attendanceDay, backLabel = "차수 목록" }) {
     const notice = el("p");
     notice.hidden = true;
     const body = el("div");
     const heading = el("h2");
+    heading.tabIndex = -1;
     const root = layout("pr-app", layout("pr-row pr-between", heading,
-      button("차수 목록", onBack)), notice, body);
+      button(backLabel, onBack)), notice, body);
     box.replaceChildren(root);
+    const assignedDiaries = initialTask === "diaries";
     const state = {
-      board: null, tab: initialTab, learner: "", kind: "", filter: "", page: 0,
-      link: null, calendarDates: "", rosterText: "", invitee: "",
-      rosterMode: "direct", rosterProfile: null, profileRequest: null
+      board: null, tab: initialTab, learner: "", kind: assignedDiaries ? "diary" : "",
+      filter: assignedDiaries ? "submitted" : "", reviewOnly: assignedDiaries, page: 0,
+      link: null, issuingLink: false, calendarDates: "", rosterText: "", invitee: "",
+      rosterMode: "direct", rosterProfile: null, profileRequest: null, rosterSearch: "", rosterStatus: ""
     };
-    const attendanceSelection = {};
+    const attendanceSelection = initialTab === "attendance" ? { day: attendanceDay, task: initialTask } : {};
     const attendance = window.EorapPracticumAttendance;
     const say = (text, error) => message(notice, text, error);
     async function run(task, control) {
@@ -198,8 +201,18 @@
           state.page = 0;
           render();
         }));
+      const mine = input("checkbox");
+      mine.checked = state.reviewOnly;
+      mine.addEventListener("change", () => {
+        state.reviewOnly = mine.checked;
+        state.page = 0;
+        render();
+      });
+      const mineLabel = el("label", null, "pr-row");
+      mineLabel.append(mine, el("span", "내가 검토할 항목만 보기"));
       const relevant = items.filter(item => (!state.learner || item.person_id === state.learner) &&
-        (!state.kind || state.kind === (item.day ? "diary" : "report")));
+        (!state.kind || state.kind === (item.day ? "diary" : "report")) &&
+        (!state.reviewOnly || item.can_review));
       const due = relevant.filter(i => !i.day || i.day <= today);
       const stats = [
         ["제출 이력", due.filter(i => i.version > 0).length + " / " + due.length + "건"],
@@ -215,6 +228,7 @@
       const content = panel(el("h3", "실습생별 진행 상황"),
         el("p", "본문과 검토 의견은 배정된 지도자가 제출 후 확인할 수 있습니다.", "pr-muted"),
         layout("pr-grid", field("실습생", student), field("종류", kind), field("상태", status)),
+        mineLabel,
         layout("pr-grid", ...stats.map(([title, value]) =>
           layout("pr-stat", el("span", title), el("strong", value)))));
       if (state.learner && items.some(item => item.person_id === state.learner && item.can_review)) {
@@ -370,12 +384,35 @@
         el("p", "가입된 실습생의 계정을 선택하면 비밀번호 초기화 링크를 발급할 수 있습니다.", "pr-muted"));
       content.append(registrationPanel(roster, reviewers));
       if (!roster.length) return content;
-      content.append(table(["실습생", "가입 연락처", "지도자", "접속 상태", "기본정보"], roster, person => [
-        person.name, [person.email, person.mobile].filter(Boolean).join(" · ") || "—", person.reviewer_id
-          ? person.reviewer_name || reviewers.find(r => r.id === person.reviewer_id)?.label || "지정됨"
-          : "추후 지정", badge(person.account),
-        button("기본정보 수정", event => run(() => editProfile(person), event.currentTarget))
-      ]));
+      const search = input("search", state.rosterSearch);
+      const accounts = select([["", "전체 가입 상태"], ["unlinked", "미연결"], ["registered", "초대 대기"],
+        ["invited", "초대 발급"], ["active", "연결 완료"], ["revoked", "접근 중지"]], state.rosterStatus);
+      const rosterBox = el("div");
+      const rosterCount = el("p", null, "pr-muted");
+      rosterCount.setAttribute("role", "status");
+      content.append(layout("pr-grid", field("이름으로 검색", search), field("가입 상태", accounts)),
+        rosterCount, rosterBox);
+      search.addEventListener("input", drawRoster);
+      accounts.addEventListener("change", drawRoster);
+
+      function drawRoster() {
+        state.rosterSearch = search.value;
+        state.rosterStatus = accounts.value;
+        const match = search.value.trim().normalize().toLowerCase();
+        const shown = roster.filter(entry => entry.name.normalize().toLowerCase().includes(match) &&
+          (!accounts.value || entry.account === accounts.value));
+        rosterCount.textContent = shown.length + "명 표시 · 전체 " + roster.length + "명";
+        rosterBox.replaceChildren(shown.length ? table(["실습생", "가입 연락처", "지도자", "가입 상태", "관리"], shown, entry => {
+          const actions = layout("pr-row", button("기본정보 수정", event => run(() => editProfile(entry), event.currentTarget)));
+          if (entry.account === "active" || canInvite(entry)) {
+            const label = entry.account === "active" ? "비밀번호 초기화" : "가입 링크 발급";
+            actions.append(button(label, event => run(() => quickIssue(entry), event.currentTarget)));
+          }
+          const guide = entry.reviewer_name || reviewers.find(r => r.id === entry.reviewer_id)?.label || "지정됨";
+          return [entry.name, [entry.email, entry.mobile].filter(Boolean).join(" · ") || "—",
+            entry.reviewer_id ? guide : "추후 지정", badge(entry.account), actions];
+        }) : el("p", "검색 조건에 해당하는 실습생이 없습니다.", "pr-muted"));
+      }
       const person = select(roster.map(p => [p.id, p.name]), state.link?.person || state.invitee);
       const email = input("email");
       email.maxLength = 254;
@@ -399,7 +436,11 @@
         say("실습생의 접속을 중지했습니다.");
       }, event.currentTarget));
       const linkResult = layout("pr-note");
+      linkResult.id = "pr-account-link";
+      linkResult.tabIndex = -1;
+      const accountFields = el("fieldset", null, "pr-account-controls");
       const current = () => roster.find(p => p.id === person.value);
+      const canInvite = entry => entry.practice_status !== "completed" && entry.account !== "active";
       function sync() {
         const selected = current();
         email.value = selected.email || "";
@@ -413,7 +454,7 @@
         reviewer.value = reviewers.some(item => item.id === selected.reviewer_id) ? selected.reviewer_id : "";
         saveReviewer.hidden = selected.account === "unlinked";
         const completed = selected.practice_status === "completed";
-        submit.hidden = completed || selected.account === "active";
+        submit.hidden = !canInvite(selected);
         submit.style.display = submit.hidden ? "none" : "";
         submit.disabled = submit.hidden;
         reset.hidden = selected.account !== "active";
@@ -424,18 +465,47 @@
         linkResult.hidden = state.link?.person !== selected.id;
         if (linkResult.hidden) linkResult.replaceChildren();
       }
-      person.addEventListener("change", () => {
-        state.invitee = person.value;
+      function choose(selected) {
+        person.value = selected.id;
+        state.invitee = selected.id;
         state.link = null;
         sync();
+      }
+      person.addEventListener("change", () => {
+        choose(current());
         say("");
       });
+
+      const invite = () => issueLink({ email: email.value.trim(), reviewerId: reviewer.value || null });
+      const resetPassword = () => issueLink({ action: "reset", cohortId: cohort.id });
+      async function quickIssue(selected) {
+        if (state.issuingLink) return;
+        choose(selected);
+        if (selected.account === "active") return resetPassword();
+        if (!selected.email && !selected.mobile) {
+          email.focus();
+          say("가입 링크를 발급하려면 실습생 이메일을 입력해 주세요.");
+          return;
+        }
+        if (selected.account === "revoked") {
+          submit.focus();
+          say("접근을 재개하려면 개별 가입 링크를 발급해 주세요.");
+          return;
+        }
+        if (form.reportValidity()) return invite();
+      }
+
       async function issueLink(payload) {
+        if (state.issuingLink) return;
         const selected = current();
-        person.disabled = true;
+        state.issuingLink = true;
+        state.invitee = selected.id;
         state.link = null;
+        accountFields.disabled = true;
+        rosterBox.inert = true;
         linkResult.hidden = true;
         linkResult.replaceChildren();
+        say(selected.name + " 실습생의 개별 링크를 발급하고 있습니다.");
         try {
           const { data, error } = await db.functions.invoke("practicum-invite", {
             body: { personId: selected.id, ...payload }
@@ -447,37 +517,74 @@
           const url = new URL(data.url);
           if (url.origin !== location.origin || url.pathname !== new URL("./trainee.html", location.href).pathname)
             throw new Error("실습생 링크 주소를 확인해 주세요.");
-          state.link = { person: selected.id, url: url.href, setup: data.setup === true, reset: data.reset === true };
-          await fetchBoard();
-          say(selected.name + (data.reset ? " 실습생의 비밀번호 재설정 링크를 발급했습니다." : " 실습생의 가입 링크를 발급했습니다."));
+          if (!form.isConnected) return;
+          const issued = { person: selected.id, url: url.href, setup: data.setup === true, reset: data.reset === true };
+          state.link = issued;
+          let refreshed = true;
+          try { await fetchBoard(); }
+          catch {
+            refreshed = false;
+            if (form.isConnected) render();
+          }
+          if (state.link === issued && root.isConnected) {
+            body.querySelector("#pr-account-link")?.focus();
+            say(selected.name + (issued.reset ? " 실습생의 비밀번호 재설정 링크를 발급했습니다." : " 실습생의 가입 링크를 발급했습니다.") +
+              (refreshed ? "" : " 최신 가입 상태는 화면을 다시 열어 확인해 주세요."));
+          }
         } finally {
-          person.disabled = false;
+          state.issuingLink = false;
+          accountFields.disabled = false;
+          rosterBox.inert = false;
         }
       }
-      const { form, submit } = formSubmit("개별 가입 링크 발급", control => run(
-        () => issueLink({ email: email.value.trim(), reviewerId: reviewer.value || null }), control));
-      const reset = button("비밀번호 초기화", event => run(
-        () => issueLink({ action: "reset", cohortId: cohort.id }), event.currentTarget), true);
+
+      const { form, submit } = formSubmit("개별 가입 링크 발급", control => run(invite, control));
+      const reset = button("비밀번호 초기화", event => run(resetPassword, event.currentTarget), true);
       sync();
+      drawRoster();
       if (!linkResult.hidden) {
-        const link = input("text", state.link.url);
+        const issued = state.link;
+        const name = current().name;
+        const link = input("text", issued.url);
         link.readOnly = true;
-        if (state.link.reset || state.link.setup)
-          linkResult.append(el("p", current().name + " 실습생에게 링크와 임시 비밀번호 111111을 직접 전달하세요."));
-        if (state.link.reset)
+        const title = issued.reset ? "비밀번호 재설정" : "어랍쇼 가입";
+        const needsPassword = issued.reset || issued.setup;
+        const instructions = el("textarea");
+        instructions.readOnly = true;
+        instructions.rows = 6;
+        instructions.value = [
+          name + " 실습생님, " + title + " 안내입니다.",
+          "아래 개별 링크를 열어 주세요.", issued.url,
+          needsPassword
+            ? "개별 링크에서 임시 비밀번호 111111을 입력하고, 111111과 다른 새 비밀번호를 6자 이상으로 설정해 주세요."
+            : "등록한 이메일 또는 휴대전화 번호로 로그인해 주세요.",
+          ...(needsPassword ? ["설정 후에는 등록한 이메일 또는 휴대전화 번호와 새 비밀번호로 로그인해 주세요."] : [])
+        ].join("\n");
+        const instructionsField = field("복사할 안내문", instructions);
+        instructionsField.hidden = true;
+        function copy(label, control) {
+          return button(label, event => run(async () => {
+            try {
+              await navigator.clipboard.writeText(control.value);
+              say("클립보드에 복사했습니다.");
+            } catch {
+              if (control === instructions) instructionsField.hidden = false;
+              control.focus();
+              control.select();
+              say("선택된 내용을 복사해 주세요.");
+            }
+          }, event.currentTarget));
+        }
+        if (needsPassword)
+          linkResult.append(el("p", name + " 실습생에게 개별 링크와 임시 비밀번호 111111을 직접 전달하세요."));
+        if (issued.reset)
           linkResult.append(el("p", "실습생이 새 비밀번호를 저장하면 기존 비밀번호가 교체됩니다.", "pr-muted"));
-        linkResult.append(field(state.link.reset ? "비밀번호 재설정 링크" : "개별 가입 링크", link), button("링크 복사", event => run(async () => {
-          try {
-            await navigator.clipboard.writeText(link.value);
-            say("링크를 복사했습니다.");
-          } catch {
-            link.select();
-            say("선택된 링크를 복사해 주세요.");
-          }
-        }, event.currentTarget)));
+        linkResult.append(field(issued.reset ? "비밀번호 재설정 링크" : "개별 가입 링크", link),
+          layout("pr-row", copy("링크 복사", link), copy("안내문 복사", instructions)), instructionsField);
       }
-      form.append(layout("pr-grid", field("실습생 선택", person), emailField, mobileField, field("실습지도자", reviewer)),
-        layout("pr-row", submit, reset, saveReviewer, disable), linkResult);
+      accountFields.append(layout("pr-grid", field("실습생 선택", person), emailField, mobileField, field("실습지도자", reviewer)),
+        layout("pr-row", submit, reset, saveReviewer, disable));
+      form.append(accountFields, linkResult);
       content.append(form);
       return content;
     }
@@ -588,8 +695,10 @@
 
     body.append(el("p", "제출 현황을 불러오고 있습니다.", "pr-muted"));
     run(async () => {
-      try { await fetchBoard(); }
-      catch (error) {
+      try {
+        await fetchBoard();
+        if (initialTask && root.isConnected) heading.focus();
+      } catch (error) {
         body.replaceChildren(button("다시 불러오기", event => run(fetchBoard, event.currentTarget)));
         throw error;
       }

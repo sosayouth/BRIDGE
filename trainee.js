@@ -10,7 +10,7 @@
   const main = $("trainee-main");
   const config = window.EORAPSHOW_CONFIG;
   const pages = [["today", "오늘의 실습"], ["diaries", "내 일지"], ["reports", "내 보고서"], ["feedback", "피드백"]];
-  const state = { db: null, memberships: [], person: null, progress: null, page: "today", editor: null };
+  const state = { db: null, memberships: [], person: null, progress: null, page: "today", editor: null, openRequest: null };
   const show = (...children) => {
     box.replaceChildren(...children);
     box.removeAttribute("aria-busy");
@@ -256,7 +256,7 @@
     return [
       ...(attendance ? [attendance.studentPanel({
         db: state.db, person: state.person.id, day: today, todayView: true,
-        openDiary: current ? event => run(() => open(current), event.currentTarget) : null,
+        openDiary: current ? (event, times) => run(() => open(current, times), event.currentTarget) : null,
         refreshPage: () => run(refresh)
       })] : []),
       panel(el("h2", "지금 할 일"), ...(actions.length ? actions : [el("p", "지금 처리할 제출·보완 항목이 없습니다.", "pr-muted")])),
@@ -275,6 +275,7 @@
   }
 
   function render() {
+    state.openRequest = null;
     const { person, page, progress } = state;
     if (!person || !progress) return;
     const nav = el("nav", null, "pr-row pr-nav");
@@ -317,15 +318,19 @@
     show(title, nav, ...views[page]());
   }
 
-  async function open(row) {
+  async function open(row, attendanceTimes) {
+    const person = state.person;
+    const request = {};
+    state.openRequest = request;
     const work = row.work_id ? await rpc(state.db, "item", { p_work: row.work_id }) : await rpc(state.db, "open", {
-      p_person: state.person.id, p_day: row.day, p_assignment: row.assignment_id
+      p_person: person.id, p_day: row.day, p_assignment: row.assignment_id
     });
-    drawWork(work);
+    if (state.openRequest !== request || state.person !== person) return;
+    drawWork(work, attendanceTimes);
     main.focus();
   }
 
-  function drawWork(work) {
+  function drawWork(work, attendanceTimes) {
     const back = button("목록으로", event => run(async () => {
       if (state.editor) await state.editor.flush();
       await refresh();
@@ -343,11 +348,11 @@
       show(header, ...(record ? [record] : []), panel(versions));
       return;
     }
-    const editable = editor(work);
+    const editable = editor(work, attendanceTimes);
     show(header, editable, ...(work.versions.length ? [panel(versions)] : []));
   }
 
-  function editor(work) {
+  function editor(work, attendanceTimes) {
     const db = state.db;
     let revision = work.revision;
     let attachment = work.attachment_key ? { key: work.attachment_key, name: work.attachment_name } : null;
@@ -423,8 +428,21 @@
         });
         return field(label, control);
       });
+      let filledFromAttendance = false;
+      if (attendanceTimes?.day === work.day && diaryMinutes(attendanceTimes.start, attendanceTimes.end, "0") != null) {
+        for (const [key, time] of [["start_time", attendanceTimes.start], ["end_time", attendanceTimes.end]]) {
+          const control = controls.get(key);
+          if (work.draft[key] || control.value) continue;
+          control.value = time;
+          filledFromAttendance = true;
+        }
+      }
       showDuration();
       inputs.append(el("h3", "실습시간"), layout("pr-grid", ...fields), total);
+      if (filledFromAttendance) {
+        inputs.append(el("p", "출석 기록으로 빈 시각을 채웠습니다. 실제 휴게시간을 확인해 주세요.", "pr-muted"));
+        markChanged();
+      }
       if (attendance) attendanceRecord = attendance.studentPanel({
         db, person: state.person.id, day: work.day,
         importTimes(start, end, defaultRest) {

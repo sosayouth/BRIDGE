@@ -20,6 +20,11 @@
     .btn.primary{background:var(--green);border-color:var(--green);color:#fff}.btn.ghost{border-color:transparent;color:var(--green)}
     .tabs{display:flex;gap:7px;flex-wrap:wrap;margin:22px 0}.tabs button[aria-selected="true"]{background:var(--green);border-color:var(--green);color:#fff}
     .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:19px}.stat strong{display:block;font-size:29px;color:var(--green)}
+    .today-task-counts button{text-align:left;color:var(--ink);font-weight:600}
+    .today-task-counts button[aria-pressed="true"]{background:#eaf3ee;border-color:var(--green)}
+    .today-task-list{margin:12px 0 0;padding:0;list-style:none}
+    .today-task-list li{padding:12px 0;border-bottom:1px solid var(--line)}
+    .today-task-list p{margin:3px 0 0}
     .scroll{overflow:auto}.scroll table{width:100%;border-collapse:collapse;min-width:760px}th,td{border-bottom:1px solid var(--line);padding:12px 9px;text-align:left;vertical-align:middle}th{white-space:nowrap;background:#f5f9f6;font-size:14px}td{font-size:14px}
     .scroll select{min-width:110px;font-size:14px}.scroll .btn{min-height:36px;padding:5px 10px}.toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
     dialog{border:0;border-radius:14px;padding:24px;width:min(650px,calc(100vw - 28px));max-height:92vh;overflow:auto;box-shadow:0 24px 80px #1118}dialog::backdrop{background:#172a2977}
@@ -42,13 +47,13 @@
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script>
   <script defer src="dompurify.min.js?v=1.4"></script>
   <script defer src="manual-layout.js?v=1.5"></script>
-  <link rel="stylesheet" href="practicum.css?v=5">
+  <link rel="stylesheet" href="practicum.css?v=7">
   <script defer src="practicum-ui.js?v=4"></script>
   <script defer src="vendor/qrcode.min.js?v=1"></script>
-  <script defer src="practicum-attendance.js?v=1"></script>
+  <script defer src="practicum-attendance.js?v=3"></script>
   <script defer src="practicum-roster.js?v=3"></script>
-  <script defer src="practicum-review.js?v=8"></script>
-  <script defer src="admin.js?v=1.7"></script>
+  <script defer src="practicum-review.js?v=9"></script>
+  <script defer src="admin.js?v=1.8"></script>
 </head>
 <body>
   <header><div class="head"><a class="brand" href="./index.html">어랍쇼<small>청소년기관 현장실습 · 공동운영</small></a>

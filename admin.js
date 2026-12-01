@@ -27,7 +27,7 @@
   };
   const state = {
     db:null,user:null,profile:null,institutions:[],cohorts:[],rows:[],manualEditor:false,manualChapterId:null,
-    tab:"summary",filter:"all",month:new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Seoul"}).slice(0,7)
+    tab:"summary",filter:"all",todayTask:null,month:new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Seoul"}).slice(0,7)
   };
   function show(id){ for (const key of ["setup","login","pending","app"]) $(key).classList.toggle("hidden",key!==id); }
   function message(value,error=false){
@@ -131,7 +131,12 @@
       if(state.tab==="staff"){await staffView(box);return;}
       if(state.tab==="audit"){await auditView(box);return;}
       if(state.tab==="manual"){await manualView(box);return;}
-      if(state.tab==="summary"){await summaryView(box);return;}
+      if(state.tab==="summary"){
+        const summary=el("div");
+        box.append(summary);
+        await summaryView(summary);
+        return;
+      }
       if(state.tab==="instructors"){await instructorView(box);return;}
       if(state.tab==="people"||state.tab==="cohorts"){
         state.cohorts=await query("cohorts","id,institution_id,year,name,start_date,end_date,created_at");
@@ -161,10 +166,98 @@
     if(add&&canEdit())div.append(button("등록",add,"btn primary"));
     box.append(div);
   }
+  async function todayTasksView(box){
+    const kinds=[["missing","출석·퇴근 미기록"],["corrections","출석 정정 요청"],["diaries","일지 검토 대기"]];
+    const card=el("section",undefined,"card");
+    const body=el("div");
+    const institution=state.filter==="all"?null:state.filter;
+    card.append(el("h2","오늘 처리할 일"),body);
+    box.append(card);
+    await refresh();
+
+    async function refresh(){
+      body.setAttribute("aria-busy","true");
+      body.replaceChildren(el("p","처리할 일을 확인하고 있습니다.","muted"));
+      try{
+        const tasks=await window.EorapPracticum.rpc(state.db,"today_tasks",{p_institution:institution});
+        if(!card.isConnected)return;
+        draw(tasks);
+      }catch{
+        if(card.isConnected)body.replaceChildren(el("p","처리할 일을 불러오지 못했습니다.","muted"),button("다시 불러오기",refresh));
+      }finally{
+        body.removeAttribute("aria-busy");
+      }
+    }
+
+    function draw(tasks){
+      const counts=el("div",undefined,"stats today-task-counts");
+      const results=el("div");
+      results.id="today-task-results";
+      const actions=new Map();
+      for(const [kind,label] of kinds){
+        const count=tasks.filter(task=>task.kind===kind).reduce((n,task)=>n+Number(task.total),0);
+        const action=button(label,()=>{
+          state.todayTask=state.todayTask===kind?null:kind;
+          drawResults();
+        },"stat");
+        action.append(el("strong",count+"건"));
+        action.setAttribute("aria-controls",results.id);
+        actions.set(kind,action);
+        counts.append(action);
+      }
+      body.replaceChildren(counts,results);
+      drawResults();
+
+      function drawResults(){
+        const kind=state.todayTask;
+        for(const [key,action] of actions)action.setAttribute("aria-pressed",String(key===kind));
+        results.hidden=!kind;
+        results.replaceChildren();
+        if(!kind)return;
+        const selected=tasks.filter(task=>task.kind===kind);
+        if(!selected.length){
+          results.append(el("p","해당하는 처리 건이 없습니다.","muted"));
+          return;
+        }
+        const list=el("ul",undefined,"today-task-list");
+        list.setAttribute("aria-label",kinds.find(([key])=>key===kind)[1]);
+        const diary=kind==="diaries";
+        for(const task of selected){
+          const item=el("li",undefined,"toolbar");
+          const detail=el("div");
+          detail.append(el("strong",task.cohort_name),el("p",
+            [centerName(task.institution_id),task.day,task.total+"건"].filter(Boolean).join(" · "),"muted"));
+          item.append(detail,button(diary?"검토 대기 일지 열기":"출석 현황 열기",event=>openTask(task,kind,event.currentTarget)));
+          list.append(item);
+        }
+        results.append(list);
+      }
+    }
+
+    async function openTask(task,kind,control){
+      control.disabled=true;
+      try{
+        const {data:cohort,error}=await state.db.from("cohorts")
+          .select("id,institution_id,year,name,start_date,end_date,target_hours").eq("id",task.cohort_id).single();
+        if(!card.isConnected)return;
+        if(error)throw error;
+        window.EorapPracticumReview.mount({
+          db:state.db,box:$("content"),cohort,centers:centerChoices(),onBack:load,backLabel:"대시보드로",
+          initialTab:kind==="diaries"?"progress":"attendance",initialTask:kind,attendanceDay:task.day
+        });
+      }catch{
+        if(card.isConnected)message("해당 차수를 열지 못했습니다. 대시보드에서 다시 확인해 주세요.",true);
+      }finally{
+        control.disabled=false;
+      }
+    }
+  }
   async function summaryView(box){
+    const tasks=canEdit()&&window.EorapPracticum&&window.EorapPracticumReview?todayTasksView(box):null;
     const [people,metrics,cohorts]=await Promise.all([
-      query("people","id,status,role"),query("monthly_metrics","id,participants,hours,completions"),query("cohorts","id")
+      query("people","id,status,role"),query("monthly_metrics","id,participants,hours,completions"),query("cohorts","id"),tasks
     ]);
+    if(!box.isConnected)return;
     const stats=el("div",undefined,"stats");
     for(const [label,num] of [
       ["진행 중 실습생",people.filter(p=>p.role==="trainee"&&p.status==="in_progress").length],

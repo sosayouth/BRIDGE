@@ -163,7 +163,8 @@
         }
       }
       if (row.start_time && row.end_time) {
-        if (openDiary) actions.append(button("오늘 실습일지 열기", openDiary));
+        if (openDiary) actions.append(button("오늘 실습일지 열기", event =>
+          openDiary(event, { day: status.day, start: row.start_time, end: row.end_time })));
         if (importTimes) actions.append(button("출석 기록 불러오기", () => {
           importTimes(row.start_time, row.end_time, status.break_minutes);
           message(notice, "출석·종료 시각을 일지에 입력했습니다. 실제 휴게시간을 확인해 주세요.");
@@ -192,14 +193,20 @@
 
   function markStatus(row, day, today, now, starts, ends) {
     if (day > today) return { label: "예정", needsReview: false };
+    const corrections = row.history.some(change => change.status === "pending");
+    const missingStart = !row.start_time && (day < today || now >= starts);
+    const missingEnd = !!row.start_time && !row.end_time && (day < today || now >= ends);
     const exceptions = [];
-    if (row.history.some(change => change.status === "pending")) exceptions.push("정정 요청");
-    if (!row.start_time && (day < today || now >= starts)) exceptions.push("출석 미기록");
+    if (corrections) exceptions.push("정정 요청");
+    if (missingStart) exceptions.push("출석 미기록");
     if (row.start_time && row.start_time > starts) exceptions.push("지각");
     if (row.end_time && row.end_time < ends) exceptions.push("조기 종료");
-    if (row.start_time && !row.end_time && (day < today || now >= ends)) exceptions.push("종료 누락");
-    if (exceptions.length) return { label: exceptions.join(" · "), needsReview: true };
-    return { label: row.end_time ? "기록 완료" : row.start_time ? "실습 중" : "출석 예정", needsReview: false };
+    if (missingEnd) exceptions.push("퇴근 미기록");
+    const routine = row.end_time ? "기록 완료" : row.start_time ? "실습 중" : "출석 예정";
+    return {
+      label: exceptions.length ? exceptions.join(" · ") : routine,
+      needsReview: exceptions.length > 0, missing: missingStart || missingEnd, corrections
+    };
   }
 
   function attendanceLink(tagId) {
@@ -239,6 +246,7 @@
     notice.hidden = true;
     const area = el("div");
     const root = layout("", notice, area);
+    const showListFirst = !!selection.task;
     let data;
     let readVersion = 0;
 
@@ -312,17 +320,15 @@
       const chosenDay = data.day;
       const date = select(data.days.map(day => [day, day]), chosenDay);
       date.addEventListener("change", () => run(() => read(date.value), date, notice));
-      const filter = input("checkbox");
-      filter.checked = !!selection.onlyIssues;
-      const filterLabel = el("label", null, "pr-row");
-      filterLabel.append(filter, el("span", "확인 필요한 기록만 보기"));
+      const filter = select([["", "모든 기록"], ["needsReview", "확인 필요한 기록만 보기"],
+        ["missing", "출석·퇴근 미기록"], ["corrections", "출석 정정 요청"]], selection.task);
       const list = el("div");
 
       function drawList() {
-        selection.onlyIssues = filter.checked;
+        selection.task = filter.value;
         const rows = data.rows.map(row => ({ ...row,
           status: markStatus(row, data.day, data.today, data.local_time, data.day_starts, data.day_ends)
-        })).filter(row => !filter.checked || row.status.needsReview);
+        })).filter(row => !selection.task || row.status[selection.task]);
         const captured = (actual, effective) => {
           if (actual === effective) return effective || "—";
           return layout("", el("strong", effective || "—"), el("small", "태그 기록 " + (actual || "—"), "pr-muted"));
@@ -348,7 +354,7 @@
       const override = el("details", null, "pr-detail");
       override.append(el("summary", "선택한 날짜의 예정 시각 변경"), scheduleForm(data.day));
       return panel(el("h3", "실습일별 출석 현황"),
-        layout("pr-grid", field("실습일", date), filterLabel,
+        layout("pr-grid", field("실습일", date), field("기록 상태", filter),
           button("현황 새로고침", event => run(() => read(chosenDay), event.currentTarget, notice))),
         el("p", "예정 " + data.day_starts + "–" + data.day_ends + " · 기본 휴게 " + data.day_break_minutes + "분", "pr-muted"),
         override, list);
@@ -372,11 +378,11 @@
       setup.append(el("summary", "차수 기본 시간과 사용 설정"),
         el("p", data.active_from ? data.active_from + "부터 적용 · " + (data.enabled ? "사용 중" : "사용 중지")
           : "출석을 사용하도록 저장한 날부터 등록된 실습일에 적용합니다.", "pr-muted"), scheduleForm(null));
-      area.replaceChildren(panel(el("h3", "NFC 출석 설정"), setup),
-        ...(data.tag ? [tagPanel()] : []),
-        ...(data.available ? [attendanceTable()] : [panel(el("p",
-          data.active_from ? "출석 설정이 적용되는 실습일이 없습니다. ‘실습일 설정’에서 날짜를 확인해 주세요."
-            : "차수에서 출석 사용을 저장하면 실습일별 기록을 확인할 수 있습니다.", "pr-muted"))]),
+      const settings = [panel(el("h3", "NFC 출석 설정"), setup), ...(data.tag ? [tagPanel()] : [])];
+      const overview = data.available ? attendanceTable() : panel(el("p",
+        data.active_from ? "출석 설정이 적용되는 실습일이 없습니다. ‘실습일 설정’에서 날짜를 확인해 주세요."
+          : "차수에서 출석 사용을 저장하면 실습일별 기록을 확인할 수 있습니다.", "pr-muted"));
+      area.replaceChildren(...(showListFirst ? [overview, ...settings] : [...settings, overview]),
         ...(data.active_from && roster.length ? [reportPanel()] : []));
     }
 
