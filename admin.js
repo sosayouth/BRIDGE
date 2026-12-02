@@ -29,7 +29,7 @@
     db:null,user:null,profile:null,institutions:[],cohorts:[],rows:[],manualEditor:false,manualChapterId:null,
     tab:"summary",filter:"all",todayTask:null,month:new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Seoul"}).slice(0,7)
   };
-  function show(id){ for (const key of ["setup","login","pending","app"]) $(key).classList.toggle("hidden",key!==id); }
+  function show(id){ for (const key of ["setup","login","pending","app","observer"]) $(key).classList.toggle("hidden",key!==id); }
   function message(value,error=false){
     const box=$("message"); box.textContent=value; box.classList.toggle("error",error);
     box.classList.toggle("hidden",!value);
@@ -935,6 +935,12 @@
   async function init(){
     if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(cfg.url||"")||!/^sb_publishable_|^eyJ/.test(cfg.publishableKey||"")||!window.supabase){
       show("setup");return;
+    }
+    const observer=window.EorapPracticumObserver;
+    if(observer?.enabled()){
+      show("observer");
+      await observer.start($("observer"),cfg,"dashboard");
+      return;
     }
     state.db=window.supabase.createClient(cfg.url,cfg.publishableKey);
     $("center-filter").addEventListener("change",async e=>{state.filter=e.target.value;await load();});
