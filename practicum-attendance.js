@@ -84,7 +84,7 @@
     return [details];
   }
 
-  function studentPanel({ db, person, day, todayView = false, importTimes, openDiary, refreshPage }) {
+  function studentPanel({ db, person, day, todayView = false, importTimes, openDiary, refreshPage, renderFooter }) {
     const card = panel();
     card.classList.add("pr-attendance-card");
     card.hidden = true;
@@ -92,6 +92,8 @@
     const notice = el("p");
     const body = el("div");
     card.append(el(todayView ? "h2" : "h3", title), body, notice);
+    const footer = renderFooter ? el("div") : null;
+    if (footer) card.append(footer);
     notice.hidden = true;
 
 
@@ -132,6 +134,10 @@
     }
 
     function draw(status) {
+      if (footer) {
+        const content = renderFooter(status);
+        footer.replaceChildren(...(content ? [content] : []));
+      }
       card.hidden = !(status.configured || (todayView && tag));
       if (card.hidden) return;
       if (!status.available) {

@@ -10,6 +10,15 @@
   const main = $("trainee-main");
   const config = window.EORAPSHOW_CONFIG;
   const pages = [["today", "오늘의 실습"], ["diaries", "내 일지"], ["reports", "내 보고서"], ["feedback", "피드백"]];
+  const encouragement = {
+    welcome: "진로가 아직 선명하지 않아도 괜찮아요. 이번 실습에서 내가 궁금해하는 일부터 하나씩 살펴봐요.",
+    attendance: "오늘 만나는 청소년의 말이나 행동 중 마음에 남는 장면이 있다면, 잠시 기억해 두어도 좋아요.",
+    diary: "오늘 유독 마음에 남은 장면은 무엇이었나요? 그 장면을 한 문장으로 적는 것부터 시작해도 좋아요.",
+    report: "현장에서 ‘왜 그럴까?’ 싶었던 질문 하나면 보고서를 시작하기에 충분해요.",
+    feedback: "지금 이해한 부분부터 한 가지씩 다듬어도 괜찮아요. 막히는 곳은 지도자와 함께 이야기해 봐요.",
+    time: "청소년을 만나면서 나에 대해 새롭게 알게 된 것이 있나요? 실습이 끝난 뒤에도 더 알아보고 싶은 일 하나를 떠올려 보세요."
+  };
+  const encouragementNote = key => el("p", encouragement[key], "pr-encouragement");
   const state = { db: null, memberships: [], person: null, progress: null, page: "today", editor: null, openRequest: null, previewBox: null };
   const show = (...children) => {
     const target = state.previewBox || box;
@@ -67,7 +76,7 @@
       el("p", "처음에는 기관 담당자가 전달한 개별 가입 링크에서 비밀번호를 설정하세요. 가입 후에는 등록한 이메일이나 휴대전화 번호로 로그인할 수 있습니다.", "pr-muted"), form);
     const observerLogin = el("a", "옵저버 로그인", "pr-btn");
     observerLogin.href = "./trainee.html?mode=observer";
-    card.append(layout("pr-row", observerLogin));
+    card.append(layout("pr-row", observerLogin), encouragementNote("welcome"));
     card.classList.add("pr-start");
     show(card);
   }
@@ -127,6 +136,7 @@
     const card = panel(el("h1", title),
       ...(setup ? [el("p", "담당자가 전달한 임시 비밀번호와 앞으로 사용할 새 비밀번호를 입력하세요.", "pr-muted")] : []),
       form);
+    if (fromInvite && !recovery) card.append(encouragementNote("welcome"));
     card.classList.add("pr-start");
     show(card);
   }
@@ -252,6 +262,8 @@
     meter.setAttribute("aria-label", "목표 대비 확인된 실습시간");
     time.append(meter);
     if (awaiting) time.append(el("p", "검토 대기 " + formatMinutes(awaiting), "pr-muted"));
+    const timeNote = confirmed > 0 ? encouragementNote("time") : null;
+    if (timeNote) time.append(timeNote);
     const stats = [
       ["일지 제출", eligible.filter(i => i.day && i.version > 0).length + " / " + eligible.filter(i => i.day).length + "일"],
       ["보고서 제출", eligible.filter(i => !i.day && i.version > 0).length + " / " + eligible.filter(i => !i.day).length + "건"],
@@ -262,7 +274,12 @@
       ...(attendance ? [attendance.studentPanel({
         db: state.db, person: state.person.id, day: today, todayView: true,
         openDiary: current ? (event, times) => run(() => open(current, times), event.currentTarget) : null,
-        refreshPage: () => run(refresh)
+        refreshPage: () => run(refresh),
+        renderFooter(status) {
+          const inProgress = Boolean(status.configured && status.available && status.entry?.start_time && !status.entry.end_time);
+          if (timeNote) timeNote.hidden = inProgress;
+          return inProgress ? encouragementNote("attendance") : null;
+        }
       })] : []),
       panel(el("h2", "지금 할 일"), ...(actions.length ? actions : [el("p", "지금 처리할 제출·보완 항목이 없습니다.", "pr-muted")])),
       ...(current && !actions.some(card => card.dataset.diaryDay === today)
@@ -274,9 +291,15 @@
     ];
   }
 
-  function showWorkList(items, kind, empty) {
+  function showWorkList(items, kind, empty, encourageChanges = false) {
     const list = items.filter(kind);
-    return panel(...(list.length ? list.map(item => workCard(item)) : [el("p", empty, "pr-muted")]));
+    if (!list.length) return panel(el("p", empty, "pr-muted"));
+    const cards = list.map(item => workCard(item));
+    if (encourageChanges) {
+      const firstChange = list.findIndex(item => item.status === "changes");
+      if (firstChange !== -1) cards.splice(firstChange + 1, 0, encouragementNote("feedback"));
+    }
+    return panel(...cards);
   }
 
   function render() {
@@ -318,7 +341,7 @@
       diaries: () => [showWorkList(progress.items, i => i.day, "등록된 실습일이 없습니다.")],
       reports: () => [showWorkList(progress.items, i => !i.day, "배정된 보고서가 없습니다.")],
       feedback: () => [showWorkList(progress.items, i => i.status === "changes" || i.status === "reviewed" ||
-        (i.status === "submitted" && i.version > 1), "받은 검토 의견이 없습니다.")]
+        (i.status === "submitted" && i.version > 1), "받은 검토 의견이 없습니다.", true)]
     };
     show(title, nav, ...views[page]());
   }
@@ -462,6 +485,8 @@
         }
       });
     }
+    const writingNote = work.day ? "diary" : "report";
+    inputs.append(encouragementNote(work.status === "changes" ? "feedback" : writingNote));
     work.fields.forEach(def => {
       const area = el("textarea");
       area.value = work.draft[def.key] || "";

@@ -18,6 +18,17 @@
 .pr-note { padding: 10px 13px; background: var(--pr-fill); border-radius: 8px; color: var(--pr-accent); margin: 8px 0 14px; }
 .pr-alert { background: #fff1ed; color: #8f321c; border-radius: 8px; padding: 10px 13px; }
 .pr-muted { color: var(--pr-muted); }
+.pr-panel .pr-encouragement {
+  margin: 12px 0;
+  padding: 8px 12px;
+  background: #f3f7f5;
+  border-inline-start: 3px solid #a3beb3;
+  border-radius: 4px;
+  color: #36554d;
+  font-size: .9375rem;
+  line-height: 1.65;
+}
+.pr-panel .pr-encouragement:last-child { margin-bottom: 0; }
 .pr-btn { display: inline-flex; align-items: center; justify-content: center; padding: 8px 12px; min-height: 40px; border: 1px solid #abc5bb; border-radius: 8px; color: var(--pr-accent); background: #fff; font: inherit; font-weight: 680; cursor: pointer; text-decoration: none; line-height: 1.35; }
 .pr-btn:hover { background: var(--pr-fill); }
 .pr-btn:disabled { opacity: .55; cursor: wait; }
