@@ -74,7 +74,7 @@
     const records = db.from("cohorts");
     const action = record ? records.update(values).eq("id", record.id) : records.insert(values);
     const { data, error } = await action.select(cohortFields).single();
-    if (error?.code === "23505") throw new Error("같은 기관과 연도에 같은 이름의 차수가 있습니다. 차수 목록에서 해당 차수를 선택해 주세요.");
+    if (error?.code === "23505") throw new Error("같은 기관과 연도에 같은 이름의 차수가 있습니다. 실습 목록에서 해당 차수를 선택해 주세요.");
     if (error || !data) throw new Error("차수를 저장하지 못했습니다. 기관과 기간을 확인해 주세요.");
     return data;
   }
@@ -83,7 +83,7 @@
     const notice = el("p");
     notice.hidden = true;
     const form = cohortForm({
-      centers, institution, label: "차수 만들기", onSave: async (values, control) => {
+      centers, institution, label: "실습 만들기", onSave: async (values, control) => {
         control.disabled = true;
         message(notice, "");
         try {
@@ -94,7 +94,7 @@
       }
     });
     box.replaceChildren(layout("pr-app",
-      layout("pr-row pr-between", el("h2", "차수 개설·초대"), button("차수 목록", onBack)), notice,
+      layout("pr-row pr-between", el("h2", "새 실습 만들기"), button("실습 목록", onBack)), notice,
       panel(el("h3", "차수와 실습기간"), form)));
   }
 
@@ -115,7 +115,7 @@
     });
   }
 
-  function mount({ db, box, cohort, onBack, centers = [], initialTab = "progress", initialTask, attendanceDay, backLabel = "차수 목록" }) {
+  function mount({ db, box, cohort, onBack, centers = [], initialTab = "progress", initialTask, attendanceDay, backLabel = "실습 목록" }) {
     const notice = el("p");
     notice.hidden = true;
     const body = el("div");
@@ -146,14 +146,14 @@
       render();
     }
     function render() {
-      const tabs = [["progress", "제출 현황"]];
-      if (state.board.can_manage) tabs.push(["prepare", "차수 준비"], ["access", "실습생 계정"],
-        ["calendar", "실습일 설정"], ["reports", "보고서 배정"]);
-      if (state.board.can_manage && attendance) tabs.push(["attendance", "출석 현황"]);
+      const tabs = [["progress", "일지·보고서 검토"]];
+      if (state.board.can_manage) tabs.push(["prepare", "실습 준비"], ["access", "실습생 등록·계정"],
+        ["calendar", "실습일·일지 마감"], ["reports", "제출할 보고서 설정"]);
+      if (state.board.can_manage && attendance) tabs.push(["attendance", "출석·퇴근 기록"]);
       if (!tabs.some(([key]) => key === state.tab)) state.tab = "progress";
-      heading.textContent = cohort.name + " · " + ({ prepare: "차수 준비", attendance: "출석 현황" }[state.tab] || "제출 검토");
+      heading.textContent = cohort.name + " · " + tabs.find(([key]) => key === state.tab)[1];
       const nav = el("nav", null, "pr-row pr-nav");
-      nav.setAttribute("aria-label", "실습 차수 관리");
+      nav.setAttribute("aria-label", "실습 운영 메뉴");
       tabs.forEach(([key, title]) => {
         const item = button(title, () => {
           state.tab = key;
@@ -243,7 +243,7 @@
       if (!matching.length) {
         content.append(el("p", roster.length
           ? "조회 조건에 해당하는 항목이 없습니다." : canManage
-            ? "이 차수에 실습생이 없습니다. ‘차수 준비’에서 명단을 등록해 주세요."
+            ? "등록된 실습생이 없습니다. ‘실습생 등록·계정’에서 명단을 등록해 주세요."
             : "이 차수에 배정된 실습생이 없습니다.", "pr-muted"));
         return content;
       }
@@ -290,7 +290,7 @@
         say("검토 결과를 저장했습니다. 실습생 화면에 반영됩니다.");
       }, control));
       form.append(field("검토 결과", outcome), field("실습생에게 남길 의견", note), submit);
-      body.append(panel(el("h3", "피드백 작성"), form));
+      body.append(panel(el("h3", "검토 의견 작성"), form));
     }
 
     async function registerStudents(rows, reviewer) {
@@ -380,7 +380,7 @@
 
     function access() {
       const { roster, reviewers } = state.board;
-      const content = panel(el("h3", "실습생 계정과 지도자"),
+      const content = panel(el("h3", "실습생 등록·계정"),
         el("p", "가입된 실습생의 계정을 선택하면 비밀번호 초기화 링크를 발급할 수 있습니다.", "pr-muted"));
       content.append(registrationPanel(roster, reviewers));
       if (!roster.length) return content;
@@ -636,8 +636,8 @@
           : "차수 기간에 선택한 요일의 날짜가 없습니다.");
       }
       dates.addEventListener("input", () => { state.calendarDates = dates.value; });
-      const fill = layout("pr-row", button("차수 화~토 채우기", () => fillDates(2, 6)),
-        button("차수 월~금 채우기", () => fillDates(1, 5)));
+      const fill = layout("pr-row", button("화~토요일 날짜 채우기", () => fillDates(2, 6)),
+        button("월~금요일 날짜 채우기", () => fillDates(1, 5)));
       fill.hidden = !cohort.start_date || !cohort.end_date;
       dateForm.append(fill, field("실습 날짜 (한 줄에 하나)", dates),
         layout("pr-row", dateSubmit, button("입력한 실습일 취소", event => saveDates(true, event.currentTarget))));
@@ -676,13 +676,13 @@
       due.required = true;
       const instructions = el("textarea");
       instructions.maxLength = 2000;
-      const { form, submit } = formSubmit("보고서 배정 저장", control => run(async () => {
+      const { form, submit } = formSubmit("제출할 보고서 설정 저장", control => run(async () => {
         await rpc(db, "assign", {
           p_cohort: cohort.id, p_template: type.value, p_person: person.value || null,
           p_due: due.value + "+09:00", p_note: instructions.value
         });
         await fetchBoard();
-        say("보고서 배정을 저장했습니다.");
+        say("제출할 보고서 설정을 저장했습니다.");
       }, control));
       form.append(layout("pr-grid", field("제출 대상", person), field("보고서 양식", type), field("제출기한 (한국시간)", due)),
         field("작성 안내", instructions), submit);
@@ -693,7 +693,7 @@
       return content;
     }
 
-    body.append(el("p", "제출 현황을 불러오고 있습니다.", "pr-muted"));
+    body.append(el("p", "일지·보고서 제출 내역을 불러오고 있습니다.", "pr-muted"));
     run(async () => {
       try {
         await fetchBoard();

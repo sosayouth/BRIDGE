@@ -5,7 +5,7 @@
   const reader = window.EorapAttendanceReader;
   const tagFromUrl = new URLSearchParams(location.search).get("attendance");
   let tag = reader ? reader.parseTag(location.href) : null;
-  const adjustmentLabels = { pending: "정정 요청", approved: "정정 승인", rejected: "정정 반려" };
+  const adjustmentLabels = { pending: "수정 요청", approved: "수정 승인", rejected: "수정 반려" };
 
   async function run(task, control, notice) {
     if (control) control.disabled = true;
@@ -33,8 +33,8 @@
     if (!canEdit && !row.history.length) return [];
     const pending = row.history.find(change => change.status === "pending");
     const details = el("details", null, "pr-detail pr-attendance-correction");
-    const title = pending ? (staff ? "정정 요청 확인" : "정정 요청 확인 중")
-      : canEdit ? (staff ? "기록 정정" : "출석 기록 정정 요청") : "정정 이력";
+    const title = pending ? (staff ? "수정 요청 확인" : "수정 요청 확인 중")
+      : canEdit ? (staff ? "기록 수정" : "출석 기록 수정 요청") : "수정 기록";
     details.append(el("summary", title));
 
     const history = el("ul", null, "pr-attendance-history");
@@ -58,27 +58,27 @@
     reason.maxLength = 500;
     async function save(action, control) {
       await run(async () => {
-        if (!pending && !start.value && !end.value) throw new Error("정정할 출석 또는 종료 시각을 입력해 주세요.");
-        if (action !== "approve" && !reason.value.trim()) throw new Error("정정 사유를 입력해 주세요.");
+        if (!pending && !start.value && !end.value) throw new Error("수정할 출석 또는 종료 시각을 입력해 주세요.");
+        if (action !== "approve" && !reason.value.trim()) throw new Error("수정 사유를 입력해 주세요.");
         const updated = await rpc(db, "attendance_adjust", {
           p_person: person, p_day: day, p_revision: row.revision, p_action: action,
           p_start: pending ? null : start.value || null, p_end: pending ? null : end.value || null,
           p_reason: reason.value, p_request: pending?.id || null
         });
-        onSaved(updated, { request: "정정 요청을 저장했습니다.", manual: "정정 내용을 저장했습니다.",
-          approve: "정정 요청을 승인했습니다.", reject: "정정 요청을 반려했습니다." }[action]);
+        onSaved(updated, { request: "수정 요청을 저장했습니다.", manual: "수정 내용을 저장했습니다.",
+          approve: "수정 요청을 승인했습니다.", reject: "수정 요청을 반려했습니다." }[action]);
       }, control, notice);
     }
 
     if (pending) {
       details.append(field("처리 의견 (반려 시 필수)", reason),
-        layout("pr-row", button("정정 승인", event => save("approve", event.currentTarget), true),
-          button("정정 반려", event => save("reject", event.currentTarget))), notice);
+        layout("pr-row", button("수정 승인", event => save("approve", event.currentTarget), true),
+          button("수정 반려", event => save("reject", event.currentTarget))), notice);
     } else {
-      details.append(el("p", "정정할 시각만 입력해 주세요. 비워 둔 시각은 기존 기록을 사용합니다.", "pr-muted"),
-        layout("pr-grid", field("정정 출석 시각", start), field("정정 종료 시각", end)),
-        field("정정 사유 (필수)", reason),
-        button(staff ? "정정 저장" : "정정 요청 보내기", event => save(staff ? "manual" : "request", event.currentTarget), true),
+      details.append(el("p", "수정할 시각만 입력해 주세요. 비워 둔 시각은 기존 기록을 사용합니다.", "pr-muted"),
+        layout("pr-grid", field("바꿀 출석 시각", start), field("바꿀 퇴근 시각", end)),
+        field("수정 사유 (필수)", reason),
+        button(staff ? "수정 내용 저장" : "수정 요청 보내기", event => save(staff ? "manual" : "request", event.currentTarget), true),
         notice);
     }
     return [details];
@@ -203,7 +203,7 @@
     const missingStart = !row.start_time && (day < today || now >= starts);
     const missingEnd = !!row.start_time && !row.end_time && (day < today || now >= ends);
     const exceptions = [];
-    if (corrections) exceptions.push("정정 요청");
+    if (corrections) exceptions.push("수정 요청");
     if (missingStart) exceptions.push("출석 미기록");
     if (row.start_time && row.start_time > starts) exceptions.push("지각");
     if (row.end_time && row.end_time < ends) exceptions.push("조기 종료");
@@ -327,7 +327,7 @@
       const date = select(data.days.map(day => [day, day]), chosenDay);
       date.addEventListener("change", () => run(() => read(date.value), date, notice));
       const filter = select([["", "모든 기록"], ["needsReview", "확인 필요한 기록만 보기"],
-        ["missing", "출석·퇴근 미기록"], ["corrections", "출석 정정 요청"]], selection.task);
+        ["missing", "출석·퇴근 미기록"], ["corrections", "출석 기록 수정 요청"]], selection.task);
       const list = el("div");
 
       function drawList() {
@@ -339,7 +339,7 @@
           if (actual === effective) return effective || "—";
           return layout("", el("strong", effective || "—"), el("small", "태그 기록 " + (actual || "—"), "pr-muted"));
         };
-        list.replaceChildren(rows.length ? table(["실습생", "출석", "실습 종료", "상태", "인정시간", "정정"], rows, row => [
+        list.replaceChildren(rows.length ? table(["실습생", "출석", "실습 종료", "상태", "인정시간", "수정 요청"], rows, row => [
           row.name, captured(row.raw_start, row.start_time), captured(row.raw_end, row.end_time),
           row.status.label, row.minutes == null ? "검토 전" : formatMinutes(row.minutes),
           layout("", ...correctionForm({ db, person: row.id, day: chosenDay, row, staff: true,
@@ -359,7 +359,7 @@
       drawList();
       const override = el("details", null, "pr-detail");
       override.append(el("summary", "선택한 날짜의 예정 시각 변경"), scheduleForm(data.day));
-      return panel(el("h3", "실습일별 출석 현황"),
+      return panel(el("h3", "날짜별 출석·퇴근 기록"),
         layout("pr-grid", field("실습일", date), field("기록 상태", filter),
           button("현황 새로고침", event => run(() => read(chosenDay), event.currentTarget, notice))),
         el("p", "예정 " + data.day_starts + "–" + data.day_ends + " · 기본 휴게 " + data.day_break_minutes + "분", "pr-muted"),
@@ -386,13 +386,13 @@
           : "출석을 사용하도록 저장한 날부터 등록된 실습일에 적용합니다.", "pr-muted"), scheduleForm(null));
       const settings = [panel(el("h3", "NFC 출석 설정"), setup), ...(data.tag ? [tagPanel()] : [])];
       const overview = data.available ? attendanceTable() : panel(el("p",
-        data.active_from ? "출석 설정이 적용되는 실습일이 없습니다. ‘실습일 설정’에서 날짜를 확인해 주세요."
+        data.active_from ? "출석 설정이 적용되는 실습일이 없습니다. ‘실습일·일지 마감’에서 날짜를 확인해 주세요."
           : "차수에서 출석 사용을 저장하면 실습일별 기록을 확인할 수 있습니다.", "pr-muted"));
       area.replaceChildren(...(showListFirst ? [overview, ...settings] : [...settings, overview]),
         ...(data.active_from && roster.length ? [reportPanel()] : []));
     }
 
-    area.append(el("p", "출석 현황을 불러오고 있습니다.", "pr-muted"));
+    area.append(el("p", "출석·퇴근 기록을 불러오고 있습니다.", "pr-muted"));
     read(selection.day).catch(error => {
       message(notice, error.message, true);
       area.replaceChildren(button("다시 불러오기", event => run(() => read(selection.day), event.currentTarget, notice)));

@@ -2,12 +2,12 @@
   "use strict";
   const { el, layout, button, field, input, panel, message, rpc } = window.EorapPracticum;
   const pages = {
-    dashboard: { title: "공동운영 대시보드", url: "./admin.html" },
+    dashboard: { title: "실습 운영 현황", url: "./admin.html" },
     trainee: { title: "실습생 화면 점검", url: "./trainee.html" }
   };
-  const invalid = "옵저버 ID 또는 비밀번호를 확인해 주세요.";
-  const offline = "옵저버 서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.";
-  const scopeDenied = "옵저버 조회 권한을 확인해 주세요.";
+  const invalid = "운영 점검 ID 또는 비밀번호를 확인해 주세요.";
+  const offline = "운영 점검 서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+  const scopeDenied = "운영 점검 권한을 확인해 주세요.";
   const enabled = () => new URLSearchParams(location.search).get("mode") === "observer";
 
   function link(label, url) {
@@ -47,11 +47,11 @@
       password.autocomplete = "current-password";
       password.required = true;
       password.maxLength = 72;
-      const submit = el("button", "옵저버 로그인", "pr-btn pr-primary");
+      const submit = el("button", "운영 점검 로그인", "pr-btn pr-primary");
       submit.type = "submit";
       const form = el("form");
       const regular = mode === "dashboard" ? "담당자 로그인" : "실습생 로그인";
-      form.append(field("옵저버 ID", loginId), field("비밀번호", password),
+      form.append(field("운영 점검 ID", loginId), field("비밀번호", password),
         layout("pr-row", submit, link(regular, pages[mode].url)));
       form.addEventListener("submit", event => {
         event.preventDefault();
@@ -72,7 +72,7 @@
           await connected();
         }, submit);
       });
-      const card = panel(el("h1", "옵저버 로그인"), el("p", pages[mode].title + " · 조회 전용", "pr-muted"), form);
+      const card = panel(el("h1", "운영 점검 로그인"), el("p", pages[mode].title + " · 조회 전용", "pr-muted"), form);
       card.classList.add("pr-start");
       view.replaceChildren(card);
     }
@@ -93,7 +93,7 @@
         showLogin();
       }, event.currentTarget));
       const header = panel(layout("pr-row pr-between",
-        layout("", heading, el("p", identity.login_id + " · 옵저버 · " + identity.scope_name, "pr-muted")),
+        layout("", heading, el("p", identity.login_id + " · 조회 전용 · " + identity.scope_name, "pr-muted")),
         layout("pr-row", link(pages[other].title, pages[other].url + "?mode=observer"), logout)));
       const content = el("div");
       view.replaceChildren(header, content);
@@ -133,7 +133,7 @@
   }
 
   function drawSnapshot(container, snapshot) {
-    const headers = ["기관", "출석", "퇴근", "정정 대기", "일지 제출 / 검토 대기 / 완료", "보고서 제출 / 검토 대기 / 완료"];
+    const headers = ["기관", "출석", "퇴근", "출석 수정 요청 대기", "일지 제출 / 검토 대기 / 완료", "보고서 제출 / 검토 대기 / 완료"];
     const table = el("table", null, "pr-table");
     const heads = el("thead");
     const header = el("tr");
@@ -164,7 +164,7 @@
     const footer = el("tfoot");
     footer.append(entry(totals, "합계"));
     table.append(heads, body, footer);
-    container.replaceChildren(el("p", snapshot.today + " · 출석·퇴근은 오늘 기록, 정정·일지·보고서는 등록 차수 누계", "pr-muted"),
+    container.replaceChildren(el("p", snapshot.today + " · 출석·퇴근은 오늘 기록, 출석 수정 요청·일지·보고서는 등록 차수 누계", "pr-muted"),
       layout("pr-scroll", table));
   }
 

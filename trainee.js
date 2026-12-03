@@ -9,7 +9,7 @@
   const controls = $("trainee-session");
   const main = $("trainee-main");
   const config = window.EORAPSHOW_CONFIG;
-  const pages = [["today", "오늘의 실습"], ["diaries", "내 일지"], ["reports", "내 보고서"], ["feedback", "피드백"]];
+  const pages = [["today", "오늘의 실습"], ["diaries", "내 실습일지"], ["reports", "내 보고서"], ["feedback", "지도자 의견"]];
   const encouragement = {
     welcome: "진로가 아직 선명하지 않아도 괜찮아요. 이번 실습에서 내가 궁금해하는 일부터 하나씩 살펴봐요.",
     attendance: "오늘 만나는 청소년의 말이나 행동 중 마음에 남는 장면이 있다면, 잠시 기억해 두어도 좋아요.",
@@ -74,7 +74,7 @@
     });
     const card = panel(el("h1", "실습생 로그인"),
       el("p", "처음에는 기관 담당자가 전달한 개별 가입 링크에서 비밀번호를 설정하세요. 가입 후에는 등록한 이메일이나 휴대전화 번호로 로그인할 수 있습니다.", "pr-muted"), form);
-    const observerLogin = el("a", "옵저버 로그인", "pr-btn");
+    const observerLogin = el("a", "운영 점검 로그인", "pr-btn");
     observerLogin.href = "./trainee.html?mode=observer";
     card.append(layout("pr-row", observerLogin), encouragementNote("welcome"));
     card.classList.add("pr-start");
@@ -213,7 +213,7 @@
     const actions = layout("pr-row", badge(item.day && item.day > state.progress.today && !item.work_id ? "scheduled" : item.status));
     const writable = state.progress.can_write && (!item.day || item.day <= state.progress.today);
     if (item.work_id || writable) {
-      const label = item.status === "changes" && writable ? "보완하기" :
+      const label = item.status === "changes" && writable ? "고쳐 쓰기" :
         item.status === "draft" && writable ? "이어서 작성" : item.work_id ? "보기" : "작성";
       actions.append(button(label, event => run(() => open(item), event.currentTarget), !item.work_id));
     }
@@ -285,7 +285,7 @@
       ...(current && !actions.some(card => card.dataset.diaryDay === today)
         ? [panel(el("h2", "오늘의 실습일지"), workCard(current))] : []),
       time,
-      panel(el("h2", "내 작성 현황"), layout("pr-grid", ...stats.map(([title, value]) =>
+      panel(el("h2", "내 제출 현황"), layout("pr-grid", ...stats.map(([title, value]) =>
         layout("pr-stat", el("span", title), el("strong", value))))),
       ...(future.length ? [panel(el("h2", "예정된 보고서"), ...future.map(item => workCard(item)))] : [])
     ];
@@ -542,7 +542,7 @@
       renderAttachment();
     }
     const manualSave = button("임시저장", event => run(() => save(), event.currentTarget));
-    const submit = el("button", work.status === "changes" ? "보완본 제출" : "제출하기", "pr-btn pr-primary");
+    const submit = el("button", work.status === "changes" ? "다시 제출" : "제출하기", "pr-btn pr-primary");
     submit.type = "submit";
     inputs.append(layout("pr-row", manualSave, submit));
     form.append(inputs, status);
@@ -574,7 +574,7 @@
           const result = await rpc(db, "item", { p_work: work.id });
           drawWork(result);
           main.focus();
-          message(notice, "제출했습니다. 검토 결과는 피드백에서 확인할 수 있습니다.");
+          message(notice, "제출했습니다. 검토 결과는 ‘지도자 의견’에서 확인할 수 있습니다.");
         } finally {
           submitting = false;
           inputs.disabled = false;
@@ -585,7 +585,7 @@
       flush: () => uploading || submitting ? Promise.reject(new Error("첨부 또는 제출 처리 중입니다.")) : save(),
       dirty: () => uploading || submitting || changed !== saved
     };
-    return panel(el("h2", work.status === "changes" ? "보완본 작성" : "본문 작성"), hint,
+    return panel(el("h2", work.status === "changes" ? "내용 고쳐 쓰기" : "본문 작성"), hint,
       ...(attendanceRecord ? [attendanceRecord] : []), form);
   }
 

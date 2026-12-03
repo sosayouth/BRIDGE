@@ -101,10 +101,10 @@
   }
   function buildNavigation(){
     $("role-info").textContent=(roles[state.profile.role]||"")+" · "+(isGlobal()?"전체기관":centerName(state.profile.institution_id))+" · 서버 저장";
-    const tabs=[["summary","대시보드"],["people","기관별 인원"],["instructors","강의 담당자 역량"],["monthly","월별 실적"],["cohorts","실습 차수"]];
+    const tabs=[["summary","운영 홈"],["people","기관별 명단"],["instructors","강의 담당자"],["monthly","월별 실습 실적"],["cohorts","실습 운영"]];
     if(state.manualEditor)tabs.push(["manual","매뉴얼 편집"]);
-    if(canManage())tabs.push(["staff","사용자·권한"]);
-    if(canSeeAudit())tabs.push(["audit","감사기록"]);
+    if(canManage())tabs.push(["staff","직원 계정 관리"]);
+    if(canSeeAudit())tabs.push(["audit","변경 기록"]);
     $("tabs").replaceChildren();
     for(const [key,label] of tabs){
       const b=button(label,async()=>{state.tab=key;await load();});
@@ -167,7 +167,7 @@
     box.append(div);
   }
   async function todayTasksView(box){
-    const kinds=[["missing","출석·퇴근 미기록"],["corrections","출석 정정 요청"],["diaries","일지 검토 대기"]];
+    const kinds=[["missing","출석·퇴근 미기록"],["corrections","출석 기록 수정 요청"],["diaries","일지 검토 대기"]];
     const card=el("section",undefined,"card");
     const body=el("div");
     const institution=state.filter==="all"?null:state.filter;
@@ -227,7 +227,7 @@
           const detail=el("div");
           detail.append(el("strong",task.cohort_name),el("p",
             [centerName(task.institution_id),task.day,task.total+"건"].filter(Boolean).join(" · "),"muted"));
-          item.append(detail,button(diary?"검토 대기 일지 열기":"출석 현황 열기",event=>openTask(task,kind,event.currentTarget)));
+          item.append(detail,button(diary?"검토 대기 일지 열기":"출석·퇴근 기록 열기",event=>openTask(task,kind,event.currentTarget)));
           list.append(item);
         }
         results.append(list);
@@ -242,11 +242,11 @@
         if(!card.isConnected)return;
         if(error)throw error;
         window.EorapPracticumReview.mount({
-          db:state.db,box:$("content"),cohort,centers:centerChoices(),onBack:load,backLabel:"대시보드로",
+          db:state.db,box:$("content"),cohort,centers:centerChoices(),onBack:load,backLabel:"운영 홈으로",
           initialTab:kind==="diaries"?"progress":"attendance",initialTask:kind,attendanceDay:task.day
         });
       }catch{
-        if(card.isConnected)message("해당 차수를 열지 못했습니다. 대시보드에서 다시 확인해 주세요.",true);
+        if(card.isConnected)message("해당 차수를 열지 못했습니다. 운영 홈에서 다시 확인해 주세요.",true);
       }finally{
         control.disabled=false;
       }
@@ -273,7 +273,7 @@
     box.append(note);
   }
   function peopleView(box){
-    toolbar(box,"기관별 인원 현황",()=>openEditor("people"));
+    toolbar(box,"기관별 명단",()=>openEditor("people"));
     if(state.rows.length===500)box.append(el("p","한 번에 최대 500건을 표시합니다. 기관을 선택해 범위를 좁혀 주세요.","muted"));
     table(box,["기관","차수","이름","구분","상태","기간","관리"],state.rows,p=>{
       const cohort=state.cohorts.find(c=>c.id===p.cohort_id);
@@ -285,7 +285,7 @@
   function monthlyView(box){
     const top=el("div",undefined,"toolbar"),month=field("실적 기준월","month",state.month,"month");
     month.querySelector("input").addEventListener("change",async e=>{if(e.target.value){state.month=e.target.value;await load();}});
-    top.append(el("h2","월별 운영 실적"),month);
+    top.append(el("h2","월별 실습 실적"),month);
     if(canEdit())top.append(button("실적 등록",()=>openEditor("monthly"),"btn primary"));
     box.append(top);
     table(box,["기관",...Object.values(metricLabels),"관리"],state.rows,p=>
@@ -298,18 +298,18 @@
     const centers=centerChoices().filter(([id])=>isGlobal()||id===state.profile.institution_id);
     if(canManage()&&practicum){
       const top=el("div",undefined,"toolbar");
-      top.append(el("h2","실습 차수"),button("차수 개설·초대",()=>{
+      top.append(el("h2","실습 운영"),button("새 실습 만들기",()=>{
         const institution=centers.some(([id])=>id===state.filter)?state.filter:centers[0]?.[0];
         practicum.create({db:state.db,box,centers,institution,onBack:load});
       },"btn primary"));
       box.append(top);
-    } else toolbar(box,"실습 차수",()=>openEditor("cohorts"));
+    } else toolbar(box,"실습 운영",()=>openEditor("cohorts"));
     table(box,["기관","연도","차수","시작일","종료일","관리"],state.rows,c=>{
       const settings=canEdit()?actions(()=>openEditor("cohorts",c)):"조회 전용";
-      if(canManage()&&practicum)settings.append(button("차수 준비",()=>{
+      if(canManage()&&practicum)settings.append(button("실습 준비",()=>{
         practicum.mount({db:state.db,box,cohort:c,onBack:load,centers,initialTab:"prepare"});
       }));
-      if(canEdit()&&practicum)settings.append(button("제출 검토",()=>{
+      if(canEdit()&&practicum)settings.append(button("일지·보고서 검토",()=>{
         practicum.mount({db:state.db,box,cohort:c,onBack:load,centers});
       }));
       return [centerName(c.institution_id),c.year,c.name,c.start_date||"—",c.end_date||"—",settings];
@@ -317,12 +317,12 @@
   }
   async function staffView(box){
     if(!canManage())return;
-    toolbar(box,"사용자 승인·권한");
-    box.append(el("p","신규 사용자는 업무용 이메일 확인 후 승인대기 상태로 등록됩니다. 기관관리자는 재단관리자가 소속기관을 배정한 지도자·조회자만 관리할 수 있습니다.","muted"));
+    toolbar(box,"직원 계정 관리");
+    box.append(el("p","새 계정은 업무용 이메일 확인 후 승인 대기 상태가 됩니다. 기관관리자는 재단관리자가 소속 기관을 배정한 지도자·조회자 계정만 관리할 수 있습니다.","muted"));
     let req=state.db.from("staff_profiles").select("user_id,email,display_name,role,status,institution_id,created_at").order("created_at",{ascending:false}).limit(500);
     if(state.profile.role==="institution_admin")req=req.eq("institution_id",state.profile.institution_id);
     const result=await req;if(result.error)throw result.error;state.rows=result.data||[];
-    table(box,["사용자","기관","역할","상태","관리"],state.rows,p=>
+    table(box,["직원 계정","기관","역할","상태","관리"],state.rows,p=>
       [p.display_name? p.display_name+" / "+p.email:p.email,centerName(p.institution_id),
         roles[p.role],statuses[p.status],
         p.user_id===state.user.id?"본인 계정":actions(()=>openEditor("staff",p))]);
@@ -684,7 +684,7 @@
   }
 
   async function instructorView(box){
-    toolbar(box,"강의 담당자 역량 프로필",()=>instructorEditor());
+    toolbar(box,"강의 담당자",()=>instructorEditor());
     const note=el("div",undefined,"card");
     note.append(
       el("h2","담당자 추천 기준"),
@@ -717,7 +717,7 @@
     if(!canEdit())return;
     if(!record&&state.filter==="all"){message("등록할 기관을 먼저 조회 기관에서 선택해 주세요.",true);return;}
     const dialog=$("editor"),form=$("editor-form");form.replaceChildren();
-    $("editor-title").textContent=record?"강의 담당자 역량 수정":"강의 담당자 역량 등록";
+    $("editor-title").textContent=record?"강의 담당자 수정":"강의 담당자 등록";
     const selected=record?.institution_id||(state.filter==="all"?centerChoices()[0]?.[0]:state.filter);
     const center=selectField("기관","institution_id",centerChoices(),selected);center.querySelector("select").disabled=true;form.append(center);
     form.append(field("이름","text",record?.name||"","name"));
@@ -765,7 +765,7 @@
         const req=record?state.db.from("instructor_profiles").update(payload).eq("id",record.id):
           state.db.from("instructor_profiles").insert(payload);
         const result=await req.select("*").single();if(result.error)throw result.error;
-        dialog.close();await load();message("강의 담당자 역량 프로필을 저장했습니다.");
+        dialog.close();await load();message("강의 담당자 정보를 저장했습니다.");
       }catch(ex){error.textContent=ex.message;}finally{save.disabled=false;}
     };
     dialog.showModal();
@@ -814,12 +814,12 @@
 
   async function auditView(box){
     if(!canSeeAudit())return;
-    toolbar(box,"최근 감사기록");
+    toolbar(box,"변경 기록");
     let req=state.db.from("audit_logs").select("id,actor_user_id,action,entity_type,entity_id,institution_id,created_at")
       .order("created_at",{ascending:false}).limit(100);
     if(state.filter!=="all")req=req.eq("institution_id",state.filter);
     const result=await req;if(result.error)throw result.error;state.rows=result.data||[];
-    table(box,["시간","기관","행위","대상","식별자"],state.rows,r=>
+    table(box,["시간","기관","처리 내용","대상","대상 번호"],state.rows,r=>
       [new Date(r.created_at).toLocaleString("ko-KR"),centerName(r.institution_id),
         r.action,r.entity_type,r.entity_id]);
   }
