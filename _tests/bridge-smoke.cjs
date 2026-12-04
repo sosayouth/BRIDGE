@@ -234,3 +234,56 @@ test("non-HTTPS site falls back to the canonical BRIDGE origin", async () => {
   assert.equal(response.headers.get("access-control-allow-origin"), "https://sosayouth.github.io");
   assert.equal(h.calls.length, 0);
 });
+
+
+test("admin authentication scripts parse and do not expose raw sign-in errors", () => {
+  const source = read("admin.js");
+  assert.doesNotThrow(() => new Script(source, { filename: "admin.js" }));
+  assert.doesNotMatch(source, /"로그인 실패: "\s*\+\s*result\.error\.message/);
+  assert.match(source, /로그아웃을 완료하지 못했습니다/);
+  assert.match(source, /result\.error\.status===429/);
+});
+
+test("trainee login clears the password input before either authentication route", () => {
+  const source = read("trainee.js");
+  const start = source.indexOf("const suppliedPassword = password.value;");
+  const clear = source.indexOf('password.value = "";', start);
+  const email = source.indexOf("password: suppliedPassword", clear);
+  const phone = source.indexOf("password: suppliedPassword", email + 1);
+  assert.ok(start >= 0 && clear > start && email > clear && phone > email);
+});
+
+test("malformed activation request is rejected before authentication", async () => {
+  const h = inviteHarness();
+  const response = await h.post({ action: "activate", tokenHash: "", type: "invite" }, { auth: null });
+  assert.equal(response.status, 400);
+  assert.equal(h.calls.length, 0);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("unauthorized reset cannot generate a privileged recovery link", async () => {
+  const h = inviteHarness({ responses: [{ status: 403, body: {} }] });
+  const response = await h.post({ action: "reset", personId: invitePerson, cohortId: inviteCohort });
+  assert.equal(response.status, 403);
+  assert.equal(h.calls.length, 1);
+  assert.ok(h.calls[0].url.endsWith("/rpc/practicum_account_link_target"));
+});
+
+test("failed link generation never returns a link or token", async () => {
+  const h = inviteHarness({ responses: [
+    { status: 200, body: { email: inviteInput.email, existing: false, ticket: "fake-ticket" } },
+    { status: 503, body: { message: "mock upstream unavailable" } }
+  ] });
+  const response = await h.post(inviteInput);
+  assert.equal(response.status, 502);
+  const result = await response.json();
+  assert.equal(result.url, undefined);
+  assert.equal(result.access_token, undefined);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("unsupported methods never reach upstream authentication", async () => {
+  const h = inviteHarness();
+  assert.equal((await h.post({}, { method: "GET" })).status, 405);
+  assert.equal(h.calls.length, 0);
+});
