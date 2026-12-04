@@ -145,3 +145,22 @@
   .pr-attendance-print .pr-table :is(th, td) { border: .6pt solid #333; padding: 1.1mm 2mm; }
   .pr-attendance-print .pr-table tr { break-inside: avoid; }
 }
+
+.pr-overview-filters, .pr-overview-card { margin-bottom: 16px; }
+.pr-overview-card h4 { margin: 0 0 7px; font-size: .96rem; }
+.pr-overview-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 12px;
+}
+.pr-overview-counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+.pr-overview-counts .pr-stat { padding: 7px 10px; }
+.pr-overview-counts dt { font-size: .86rem; }
+.pr-overview-counts dd { margin: 0; font-weight: 720; color: var(--pr-accent); }
+.pr-demo-nav { margin: 0 0 8px; }
+.pr-demo-review textarea { min-height: 80px; }

@@ -145,41 +145,80 @@
   observer.observe(document.getElementById("main"), { childList: true });
   linkForEditor();
 
-  async function refreshManual() {
-    if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(cfg.url || "") || !cfg.publishableKey) return;
+  const endpoint = cfg.url + "/rest/v1/manual_chapters";
+  const localPages = new Set(sections.map(section => section.id));
+  const isManualOpen = () => page === "manual" && ["#manual", "#main"].includes(location.hash);
+  let pending;
+  let savedVersion = "";
+
+  async function requestChapters(columns) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
     try {
-      const response = await fetch(
-        cfg.url + "/rest/v1/manual_chapters?select=id,title,group_name,body,body_html,version,updated_at&order=sort_order.asc",
-        { headers: { apikey: cfg.publishableKey }, cache: "no-store", signal: AbortSignal.timeout(10000) }
-      );
+      const response = await fetch(endpoint + "?select=" + columns + "&order=sort_order.asc", {
+        headers: { apikey: cfg.publishableKey },
+        cache: "no-store",
+        signal: controller.signal
+      });
       if (!response.ok) throw Error("매뉴얼 연결 실패: " + response.status);
       const rows = await response.json();
-      const byId = new Map(rows.map(row => [row.id, row]));
-      if (rows.length !== sections.length || sections.some(x => !byId.has(x.id))) {
-        throw Error("매뉴얼 장 수가 일치하지 않습니다");
+      if (!Array.isArray(rows) || rows.length !== localPages.size ||
+        new Set(rows.map(row => row.id)).size !== localPages.size ||
+        rows.some(row => !localPages.has(row.id))) {
+        throw Error("매뉴얼의 장 목록을 확인해 주세요.");
       }
-      window.EORAPSHOW_MANUAL = {
-        sections: sections.map(x => {
-          const row = byId.get(x.id);
-          return {
-            ...x,
-            title: row.title,
-            group: row.group_name,
-            text: row.body,
-            html: typeof row.body_html === "string" ? row.body_html : ""
-          };
-        })
-      };
-      state.manualVersion = "서버 게시본";
-      if (page === "manual") render();
-    } catch (error) {
-      console.warn("매뉴얼 서버 연결", error);
-      state.manualVersion = "내장 기본본 · 서버 연결 확인 필요";
-      if (page === "manual") render();
+      return rows;
+    } finally {
+      clearTimeout(timer);
     }
   }
+
+  function versionKey(rows) {
+    return JSON.stringify(rows.map(row => [row.id, row.version]));
+  }
+
+  function refreshManual() {
+    if (!isManualOpen() || document.hidden || pending ||
+      !/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(cfg.url || "") || !cfg.publishableKey) return;
+    pending = (async () => {
+      try {
+        if (savedVersion) {
+          const current = await requestChapters("id,version");
+          if (versionKey(current) === savedVersion) {
+            if (state.manualVersion !== "서버 게시본") {
+              state.manualVersion = "서버 게시본";
+              if (isManualOpen()) render();
+            }
+            return;
+          }
+        }
+        const rows = await requestChapters("id,title,group_name,body,body_html,version");
+        const byId = new Map(rows.map(row => [row.id, row]));
+        window.EORAPSHOW_MANUAL = {
+          sections: sections.map(section => {
+            const row = byId.get(section.id);
+            return {
+              ...section,
+              title: row.title,
+              group: row.group_name,
+              text: row.body,
+              html: typeof row.body_html === "string" ? row.body_html : ""
+            };
+          })
+        };
+        savedVersion = versionKey(rows);
+        state.manualVersion = "서버 게시본";
+      } catch (error) {
+        console.warn("매뉴얼 서버 연결", error);
+        state.manualVersion = savedVersion ? "최근 확인한 서버 게시본 · 연결 확인 필요" : "내장 기본본 · 서버 연결 확인 필요";
+      } finally {
+        pending = null;
+      }
+      if (isManualOpen()) render();
+    })();
+  }
+  if (isManualOpen()) render();
   refreshManual();
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) refreshManual();
-  });
+  window.addEventListener("hashchange", refreshManual);
+  document.addEventListener("visibilitychange", refreshManual);
 })();

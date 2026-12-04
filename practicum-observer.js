@@ -3,7 +3,7 @@
   const { el, layout, button, field, input, panel, message, rpc } = window.EorapPracticum;
   const pages = {
     dashboard: { title: "실습 운영 현황", url: "./admin.html" },
-    trainee: { title: "실습생 화면 점검", url: "./trainee.html" }
+    trainee: { title: "가상 업무 체험", url: "./trainee.html" }
   };
   const invalid = "운영 점검 ID 또는 비밀번호를 확인해 주세요.";
   const offline = "운영 점검 서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.";
@@ -98,27 +98,8 @@
       const content = el("div");
       view.replaceChildren(header, content);
       heading.focus();
-      if (mode === "trainee") {
-        header.append(el("p", "조회 전용 가상 실습생 화면입니다.", "pr-note"));
-        preview(content);
-      } else {
-        const result = el("div");
-        const reload = button("새로고침", event => run(refresh, event.currentTarget));
-        content.append(panel(layout("pr-row pr-between", el("h2", "기관별 실습 운영 현황"), reload), result));
-        await run(refresh, reload);
-
-        async function refresh() {
-          result.replaceChildren(el("p", "운영 현황을 불러오고 있습니다.", "pr-muted"));
-          try {
-            const snapshot = await rpc(db, "observer_snapshot", {});
-            if (!snapshot) throw new Error(scopeDenied);
-            drawSnapshot(result, snapshot);
-          } catch (error) {
-            result.replaceChildren();
-            throw error;
-          }
-        }
-      }
+      if (mode === "trainee") await preview(content);
+      else await mountOverview(content, db, run);
     }
 
     db.auth.onAuthStateChange(event => {
@@ -132,40 +113,132 @@
     });
   }
 
-  function drawSnapshot(container, snapshot) {
-    const headers = ["기관", "출석", "퇴근", "출석 수정 요청 대기", "일지 제출 / 검토 대기 / 완료", "보고서 제출 / 검토 대기 / 완료"];
-    const table = el("table", null, "pr-table");
-    const heads = el("thead");
-    const header = el("tr");
-    headers.forEach(label => {
-      const cell = el("th", label);
-      cell.scope = "col";
-      header.append(cell);
+  async function mountOverview(root, db, run) {
+    const form = el("form", null, "pr-overview-filters");
+    const institution = el("select");
+    const cohort = el("select");
+    const from = input("date");
+    const to = input("date");
+    const submit = el("button", "조회", "pr-btn pr-primary");
+    submit.type = "submit";
+    const clear = button("초기화", event => {
+      if (submit.disabled) return;
+      institution.value = "";
+      fillCohorts();
+      from.value = "";
+      to.value = "";
+      run(refresh, submit);
     });
-    heads.append(header);
-    const body = el("tbody");
-    const rows = snapshot.institutions;
-    const numbers = ["arrivals", "departures", "corrections_pending", "diaries_submitted", "diaries_pending",
-      "diaries_reviewed", "reports_submitted", "reports_pending", "reports_reviewed"];
-    const totals = Object.fromEntries(numbers.map(key => [key, rows.reduce((sum, row) => sum + Number(row[key]), 0)]));
-    function entry(row, name) {
-      const line = el("tr");
-      const label = el("th", name);
-      label.scope = "row";
-      line.append(label);
-      for (const value of [
-        row.arrivals, row.departures, row.corrections_pending,
-        [row.diaries_submitted, row.diaries_pending, row.diaries_reviewed].join(" / "),
-        [row.reports_submitted, row.reports_pending, row.reports_reviewed].join(" / ")
-      ]) line.append(el("td", value));
-      return line;
+    let institutions = [];
+    let cohorts = [];
+    const result = el("div");
+    const status = el("p", "", "pr-muted");
+    status.setAttribute("role", "status");
+
+    function setOptions(control, options, value) {
+      control.replaceChildren(...options.map(([id, name]) => {
+        const option = el("option", name);
+        option.value = id;
+        return option;
+      }));
+      control.value = options.some(([id]) => id === value) ? value : "";
     }
-    rows.forEach(row => body.append(entry(row, row.name)));
-    const footer = el("tfoot");
-    footer.append(entry(totals, "합계"));
-    table.append(heads, body, footer);
-    container.replaceChildren(el("p", snapshot.today + " · 출석·퇴근은 오늘 기록, 출석 수정 요청·일지·보고서는 등록 차수 누계", "pr-muted"),
-      layout("pr-scroll", table));
+
+    function fillCohorts(value = "") {
+      const names = new Map(institutions.map(({ id, name }) => [id, name]));
+      const options = cohorts.filter(row => !institution.value || row.institution_id === institution.value)
+        .map(row => [row.id, institution.value ? row.name : names.get(row.institution_id) + " · " + row.name]);
+      setOptions(cohort, [["", "전체 차수"], ...options], value);
+    }
+
+    async function refresh() {
+      if (from.value && to.value && from.value > to.value) {
+        from.focus();
+        throw new Error("조회 시작일은 종료일보다 늦을 수 없습니다.");
+      }
+      const filters = {
+        p_institution: institution.value || null, p_cohort: cohort.value || null,
+        p_from: from.value || null, p_to: to.value || null
+      };
+      const controls = [institution, cohort, from, to, clear];
+      controls.forEach(control => { control.disabled = true; });
+      status.textContent = "운영 현황을 불러오고 있습니다.";
+      result.setAttribute("aria-busy", "true");
+      try {
+        const snapshot = await rpc(db, "observer_overview", filters);
+        if (!snapshot) throw new Error(scopeDenied);
+        institutions = snapshot.institution_options;
+        cohorts = snapshot.cohort_options;
+        setOptions(institution, [["", "조회 가능한 전체 기관"], ...institutions.map(row => [row.id, row.name])],
+          filters.p_institution);
+        fillCohorts(filters.p_cohort);
+        drawOverview(result, snapshot, filters);
+      } finally {
+        status.textContent = "";
+        result.removeAttribute("aria-busy");
+        controls.forEach(control => { control.disabled = false; });
+      }
+    }
+
+    setOptions(institution, [["", "조회 가능한 전체 기관"]], "");
+    fillCohorts();
+    institution.addEventListener("change", () => fillCohorts(cohort.value));
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      if (!submit.disabled) run(refresh, submit);
+    });
+    form.append(layout("pr-grid",
+      field("기관", institution), field("차수", cohort), field("조회 시작일", from), field("조회 종료일", to)),
+      layout("pr-row", submit, clear));
+    root.append(panel(el("h2", "기관·차수별 운영 현황"), form, status, result));
+    await run(refresh, submit);
+  }
+
+  const groups = [
+    ["출석", [["arrivals", "출석"], ["departures", "퇴근"], ["corrections_pending", "정정 대기"]]],
+    ["실습일지", [["diaries_submitted", "제출"], ["diaries_pending", "검토 대기"],
+      ["diaries_changes", "보완 요청"], ["diaries_reviewed", "검토 완료"]]],
+    ["보고서", [["reports_submitted", "제출"], ["reports_pending", "검토 대기"],
+      ["reports_changes", "보완 요청"], ["reports_reviewed", "검토 완료"]]]
+  ];
+
+  function drawOverview(container, snapshot, filters) {
+    const { p_institution: institution, p_cohort: cohort, p_from: from, p_to: to } = filters;
+    const institutionName = snapshot.institution_options.find(row => row.id === institution)?.name || "조회 가능한 전체 기관";
+    const cohortName = snapshot.cohort_options.find(row => row.id === cohort)?.name || "전체 차수";
+    const dates = from || to ? [from || "최초 기록", to || "종료일 미지정"].join(" ~ ") : "";
+    const dateNote = dates
+      ? dates + " · 출석은 실습일, 일지·보고서는 최근 제출일 기준"
+      : "출석·퇴근 " + snapshot.today + " · 출석 정정 요청과 제출은 전체 기간";
+    const updated = new Intl.DateTimeFormat("ko-KR", {
+      timeZone: "Asia/Seoul", dateStyle: "short", timeStyle: "short"
+    }).format(new Date(snapshot.as_of));
+    const rows = snapshot.institutions;
+    const summary = el("p", [institutionName, cohortName, dateNote].join(" · "), "pr-note");
+    const time = el("p", "조회 시각 " + updated, "pr-muted");
+    if (!rows.length) {
+      container.replaceChildren(summary, el("p", "선택한 조건에 해당하는 기관이 없습니다.", "pr-muted"), time);
+      return;
+    }
+    const keys = groups.flatMap(([, counts]) => counts.map(([key]) => key));
+    const totals = Object.fromEntries(keys.map(key => [key, rows.reduce((sum, row) => sum + Number(row[key]), 0)]));
+    container.replaceChildren(summary, time,
+      ...(rows.length > 1 ? [overviewCard("합계", totals)] : []),
+      ...rows.map(row => overviewCard(row.name, row)));
+  }
+
+  function overviewCard(name, row) {
+    const card = el("section", null, "pr-card pr-overview-card");
+    card.append(el("h3", name));
+    const sections = groups.map(([heading, counts]) => {
+      const data = el("dl", null, "pr-overview-counts");
+      for (const [key, label] of counts) {
+        data.append(layout("pr-stat", el("dt", label), el("dd", Number(row[key]).toLocaleString("ko-KR"))));
+      }
+      return layout("pr-overview-section", el("h4", heading), data);
+    });
+    card.append(layout("pr-overview-groups", ...sections));
+    return card;
   }
 
   window.EorapPracticumObserver = Object.freeze({ enabled, start });

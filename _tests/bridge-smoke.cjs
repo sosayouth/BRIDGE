@@ -1,0 +1,141 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { resolve } = require("node:path");
+const { Script, runInNewContext } = require("node:vm");
+
+const read = (path, encoding = "utf8") => readFileSync(resolve(__dirname, "..", path), encoding);
+
+for (const path of ["portal-entry.js", "staff-guide.js", "staff-guide-data.js", "manual-online.js",
+  "practicum-observer.js", "trainee.js"]) {
+  test(path + " syntax", () => assert.doesNotThrow(() => new Script(read(path), { filename: path })));
+}
+
+test("the entrance and staff home do not request manual bodies or HWPX files", async () => {
+  const index = read("index.html");
+  const entry = read("portal-entry.js");
+  assert.match(index, /<script defer src="portal-entry\.js/);
+  assert.doesNotMatch(index, /site-data-|staff-guide-data\.js|manual-baseline\.json|manual-online\.js/);
+  assert.ok(Buffer.byteLength(index + entry) < 60000, "entrance stays within its HTML and JS budget");
+
+  const requested = [];
+  const listeners = new Map();
+  const location = { hash: "" };
+  const document = {
+    createElement: () => ({ setAttribute() {} }),
+    getElementById: () => ({ append() {} }),
+    head: { append(script) { requested.push(script.src); script.onload(); } }
+  };
+  const window = {
+    addEventListener(name, listener) { listeners.set(name, listener); },
+    removeEventListener(name) { listeners.delete(name); }
+  };
+  runInNewContext(entry, { document, location, window, console });
+  assert.deepEqual(requested, []);
+
+  location.hash = "#home";
+  listeners.get("hashchange")();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requested, ["./staff-guide-data.js?v=1", "./staff-guide.js?v=1"]);
+  assert.match(read("staff-guide.js"), /fetch\("\.\/manual-baseline\.json\?v=1"/);
+});
+
+test("the staff catalog keeps its chapters and all eleven downloadable HWPX forms", () => {
+  const window = {};
+  runInNewContext(read("staff-guide-data.js"), { window });
+  const { catalog, sections, forms } = window.EORAPSHOW_GUIDE_DATA;
+  const manual = JSON.parse(read("manual-baseline.json"));
+  assert.equal(catalog.length, 43);
+  assert.equal(manual.length, 23);
+  assert.equal(JSON.stringify(sections.map(row => row.id)), JSON.stringify(manual.map(row => row.id)));
+  assert.ok(sections.every(row => !("text" in row)));
+  assert.ok(manual.every(row => row.text.length > 0));
+  assert.equal(forms.length, 11);
+  for (const form of forms) {
+    assert.ok(!("file" in form));
+    assert.match(form.asset, /^assets\/forms\/3-\d{1,2}\.hwpx$/);
+    assert.deepEqual(Array.from(read(form.asset, null).subarray(0, 4)), [80, 75, 3, 4]);
+  }
+});
+
+function createDemo() {
+  const source = read("practicum-demo.js").replaceAll("export function ", "function ");
+  const makeDemo = runInNewContext(source + "\ncreateDemo;", { structuredClone });
+  return makeDemo("2026-12-04", () => 480);
+}
+
+test("demo drafts, review requests and re-submissions retain separate versions", async () => {
+  const demo = createDemo();
+  const diary = demo.progress().items.find(item => item.id === "demo-today");
+  const submit = await demo.db.rpc("practicum_save", {
+    p_work: diary.id, p_revision: diary.revision, p_submit: true, p_body: diary.draft
+  });
+  assert.ok(!submit.error);
+  assert.equal(demo.progress().items[0].status, "submitted");
+
+  assert.throws(() => demo.review(diary.id, "changes", " "), /보완할 내용을/);
+  demo.review(diary.id, "changes", "역할과 배운 점을 한 문장으로 덧붙여 주세요.");
+  const pending = demo.progress().items[0];
+  assert.equal(pending.status, "changes");
+  assert.equal(pending.versions[0].outcome, "changes");
+  const delta = { ...pending.draft, learning: "참가자의 의견을 들으며 안내 방식을 바꾸었습니다." };
+  const draft = await demo.db.rpc("practicum_save", {
+    p_work: diary.id, p_revision: pending.revision, p_submit: false, p_body: delta
+  });
+  assert.equal(demo.progress().items[0].version, 1);
+  const resubmit = await demo.db.rpc("practicum_save", {
+    p_work: diary.id, p_revision: draft.data.revision, p_submit: true, p_body: delta
+  });
+  assert.ok(!resubmit.error);
+
+  demo.review(diary.id, "reviewed", "검토를 마쳤습니다.");
+  const reviewed = demo.progress().items[0];
+  assert.equal(reviewed.status, "reviewed");
+  assert.equal(reviewed.versions.length, 2);
+  assert.equal(reviewed.versions[0].body.learning, delta.learning);
+  assert.equal(reviewed.versions[1].outcome, "changes");
+  assert.equal(reviewed.minutes, 480);
+  assert.equal(createDemo().progress().items[0].status, "draft");
+});
+
+test("demo rejects activity outside its fixture and stale writes", async () => {
+  const demo = createDemo();
+  const item = demo.progress().items[0];
+  for (const [action, fields] of [
+    ["attendance_stamp", { p_person: demo.person.id }],
+    ["student", { p_person: "production-id" }],
+    ["item", { p_work: "production-record" }],
+    ["save", { p_work: item.id, p_revision: 0, p_submit: true, p_body: item.draft }]
+  ]) {
+    const response = await demo.db.rpc("practicum_" + action, fields);
+    assert.ok(response.error, action);
+  }
+  assert.equal(demo.progress().items[0].status, "draft");
+});
+
+test("the practice diary uses the main print template and sign-off fields", () => {
+  function node(tagName) {
+    return {
+      tagName, children: [], textContent: "",
+      classList: { add() {}, remove() {} },
+      setAttribute() {},
+      append(...children) { this.children.push(...children); },
+      addEventListener(_name, handler) { this.click = handler; }
+    };
+  }
+  function textOf(value) {
+    return typeof value === "string" ? value : value.textContent + " " + value.children.map(textOf).join(" ");
+  }
+  const document = { createElement: node, body: node("body") };
+  let printed = "";
+  const window = { addEventListener() {}, print() { printed = textOf(document.body); } };
+  runInNewContext(read("practicum-ui.js"), { document, window });
+  const demo = createDemo();
+  const printedItem = demo.progress().items.find(work => work.status === "reviewed");
+  const section = window.EorapPracticum.versionList(demo.db, printedItem, node("p"), demo.person);
+  section.children.find(child => child.tagName === "details").children
+    .find(child => child.tagName === "button" && child.textContent === "인쇄 / PDF 저장").click();
+  for (const label of ["연습용 청소년센터", "실습기간", "실습일", "실습시간", "제출일", "담당", "부장", "센터장", "8시간"]) {
+    assert.ok(printed.includes(label), label);
+  }
+});

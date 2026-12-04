@@ -393,7 +393,7 @@
     let submitting = false;
     let timer;
     let queue = Promise.resolve();
-    const status = el("p", "입력하면 서버에 자동 저장됩니다.", "pr-muted");
+    const status = el("p", state.previewBox ? "입력하면 이 연습 화면에 자동 저장됩니다." : "입력하면 서버에 자동 저장됩니다.", "pr-muted");
     status.setAttribute("role", "status");
     const form = el("form");
     const inputs = el("fieldset");
@@ -513,7 +513,7 @@
       }
     });
     if (additional) inputs.append(additional);
-    if (!work.day) {
+    if (!work.day && !state.previewBox) {
       const upload = input("file");
       upload.accept = ".pdf,application/pdf";
       function renderAttachment() {
@@ -630,40 +630,31 @@
   window.addEventListener("focus", syncDiaryDeadlines);
   window.setInterval(syncDiaryDeadlines, 60000);
 
-  function showObserverPreview(target) {
-    const today = koreaDate.format(new Date());
-    const offset = (day, days) => new Date(Date.parse(day) + days * 86400000).toISOString().slice(0, 10);
-    const earlier = offset(today, -1);
-    const dateTime = day => day + "T18:00:00+09:00";
-    const person = { id: "observer-demo", name: "가상 실습생", institution: "점검용 기관", cohort: "점검용 차수" };
-    const works = [
-      ["demo-today", today, "실습일지", "submitted", "청소년 활동 프로그램의 운영 준비를 보조했습니다.", ""],
-      ["demo-diary", earlier, "실습일지", "reviewed", "기관 안내를 듣고 이번 차수의 목표를 정리했습니다.", "실습 목표를 구체적으로 정리했습니다."],
-      ["demo-report", null, "기관 운영분석 보고서", "changes", "주요 프로그램과 기관의 협력 구조를 정리했습니다.", "기관의 역할과 관련 사례를 한 가지 더 정리해 보세요."]
-    ].map(([id, day, title, status, content, feedback]) => ({
-      id, work_id: id, person_name: person.name, day, title, status, version: 1,
-      minutes: day ? 480 : null, can_write: false, due_at: dateTime(offset(day || today, 7)),
-      fields: [{ key: "content", label: day ? "실습 내용" : "분석 내용" }],
-      versions: [{
-        number: 1, submitted_at: dateTime(day || earlier), minutes: day ? 480 : null,
-        outcome: feedback ? status : null, feedback, reviewed_at: feedback ? dateTime(today) : null,
-        body: { content, ...(day ? { start_time: "09:00", end_time: "18:00", break_minutes: "60" } : {}) }
-      }]
-    }));
-    const progress = { today, can_write: false, target_minutes: 7800, items: works };
-    // The existing trainee views use a local sample instead of the production learner APIs here.
-    const sampleDb = { async rpc(name, args) {
-      if (name === "practicum_student") return { data: progress };
-      if (name === "practicum_item") return { data: works.find(work => work.id === args.p_work) };
-      if (name === "practicum_attendance_status") return { data: {
-        configured: true, available: true, day: args.p_day || today, starts: "09:00", ends: "18:00",
-        break_minutes: 60, can_record: false, can_request: false,
-        entry: { start_time: "09:00", end_time: "18:00", history: [] }
-      } };
-      return { error: { message: "점검 화면은 조회 전용입니다." } };
-    } };
-    Object.assign(state, { db: sampleDb, previewBox: target, person, progress, page: "today" });
-    render();
+  async function showObserverPreview(target) {
+    let mountDemo;
+    try {
+      ({ mountDemo } = await import("./practicum-demo.js?v=1"));
+    } catch {
+      target.replaceChildren(panel(el("p", "연습 화면을 불러오지 못했습니다. 새로고침 후 다시 열어 주세요.", "pr-note")));
+      return;
+    }
+    if (!target.isConnected) return;
+    mountDemo(target, {
+      today: koreaDate.format(new Date()),
+      async leaveStudent() {
+        if (state.editor) await state.editor.flush();
+        state.openRequest = null;
+        state.editor = null;
+        message(notice, "");
+      },
+      showStudent(container, demo) {
+        Object.assign(state, {
+          db: demo.db, person: demo.person, memberships: [demo.person], progress: demo.progress(),
+          previewBox: container, page: "today"
+        });
+        render();
+      }
+    });
   }
 
   async function start() {
