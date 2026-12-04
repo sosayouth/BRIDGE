@@ -1063,6 +1063,23 @@
       });message(result.error?"재설정 요청 실패: "+result.error.message:"비밀번호 재설정 메일을 확인해 주세요.",!!result.error);
     });
     state.db.auth.onAuthStateChange(event=>{
+      if(event==="SIGNED_OUT"){
+        show("login");
+        $("identity").textContent="";
+        $("logout").classList.add("hidden");
+        $("content").replaceChildren();
+        $("tabs").replaceChildren();
+        $("role-info").textContent="";
+        const dialog=$("editor"),form=$("editor-form");
+        if(dialog.open)dialog.close();
+        form.replaceChildren();form.onsubmit=null;
+        $("editor-title").textContent="";
+        document.querySelectorAll(".pr-print-only").forEach(node=>node.remove());
+        Object.assign(state,{user:null,profile:null,institutions:[],cohorts:[],rows:[],manualEditor:false,manualChapterId:null,todayTask:null,tab:"summary",filter:"all"});
+        // Full reload discards stale asynchronous render state after sign-out.
+        location.reload();
+        return;
+      }
       if(event!=="PASSWORD_RECOVERY")return;
       setTimeout(()=>{
         const dialog=$("editor"),form=$("editor-form");form.replaceChildren();

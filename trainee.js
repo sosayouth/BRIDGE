@@ -39,6 +39,13 @@
   }
   function login() {
     controls.hidden = true;
+    // Store only a warning flag, never diary text, credentials or identifiers.
+    try {
+      if (sessionStorage.getItem("bridge-trainee-unsaved-warning") === "1") {
+        sessionStorage.removeItem("bridge-trainee-unsaved-warning");
+        message(notice, "인증이 종료되었습니다. 저장되지 않은 내용이 있을 수 있습니다. 다시 로그인하여 마지막 서버 저장 내용을 확인해 주세요.", true);
+      }
+    } catch { /* storage may be unavailable */ }
     const loginId = input("text");
     loginId.autocomplete = "username";
     loginId.autocapitalize = "none";
@@ -396,6 +403,7 @@
     let uploading = false;
     let submitting = false;
     let timer;
+    let stopped = false;
     let queue = Promise.resolve();
     const status = el("p", state.previewBox ? "입력하면 이 연습 화면에 자동 저장됩니다." : "입력하면 서버에 자동 저장됩니다.", "pr-muted");
     status.setAttribute("role", "status");
@@ -409,6 +417,7 @@
     function save(isSubmit = false) {
       clearTimeout(timer);
       const operation = queue.then(async () => {
+        if (stopped) throw new Error("인증이 종료되었습니다. 다시 로그인해 주세요.");
         if (!isSubmit && changed === saved) return;
         const version = changed;
         status.textContent = isSubmit ? "제출 중…" : "자동 저장 중…";
@@ -428,6 +437,7 @@
       return operation;
     }
     function markChanged() {
+      if (stopped) return;
       changed += 1;
       status.textContent = "저장 대기 중…";
       clearTimeout(timer);
@@ -605,7 +615,8 @@
     });
     state.editor = {
       flush: () => uploading || submitting ? Promise.reject(new Error("첨부 또는 제출 처리 중입니다.")) : save(),
-      dirty: () => uploading || submitting || changed !== saved
+      dirty: () => uploading || submitting || changed !== saved,
+      stop: () => { stopped = true; clearTimeout(timer); }
     };
     return panel(el("h2", work.status === "changes" ? "내용 고쳐 쓰기" : "본문 작성"), hint,
       ...(attendanceRecord ? [attendanceRecord] : []), form);
@@ -673,6 +684,21 @@
     }
     state.db = window.supabase.createClient(config.url, config.publishableKey, {
       auth: { storageKey: "eorapshow-trainee-session", detectSessionInUrl: false }
+    });
+    state.db.auth.onAuthStateChange(event => {
+      if (event !== "SIGNED_OUT") return;
+      const unsaved = state.editor?.dirty();
+      state.editor?.stop();
+      window.EorapAttendanceReader?.clear(state.person?.id);
+      Object.assign(state, { editor: null, person: null, progress: null, memberships: [], page: "today", openRequest: null });
+      controls.hidden = true;
+      box.replaceChildren();
+      document.querySelectorAll(".pr-print-only").forEach(node => node.remove());
+      if (unsaved) {
+        try { sessionStorage.setItem("bridge-trainee-unsaved-warning", "1"); } catch {}
+      }
+      // Discard in-flight UI state; do not call Auth APIs from this callback.
+      location.reload();
     });
     const hash = new URLSearchParams(location.hash.slice(1));
     const resetToken = hash.get("reset_token");

@@ -287,3 +287,41 @@ test("unsupported methods never reach upstream authentication", async () => {
   assert.equal((await h.post({}, { method: "GET" })).status, 405);
   assert.equal(h.calls.length, 0);
 });
+
+
+test("staff sign-out event clears private UI before page reload", () => {
+  const source = read("admin.js");
+  assert.doesNotThrow(() => new Script(source));
+  const start = source.indexOf('if(event==="SIGNED_OUT"){');
+  assert.ok(start >= 0);
+  const end = source.indexOf('if(event!=="PASSWORD_RECOVERY")', start);
+  assert.ok(end > start);
+  const block = source.slice(start, end);
+  for (const marker of ['show("login")', '$("identity").textContent=""', '$("content").replaceChildren()', 'form.replaceChildren()', 'profile:null', 'location.reload()']) {
+    assert.ok(block.includes(marker), marker);
+  }
+  assert.ok(block.indexOf('$("content").replaceChildren()') < block.indexOf('location.reload()'));
+});
+
+test("trainee sign-out stops queued autosave and clears personal state", () => {
+  const source = read("trainee.js");
+  assert.doesNotThrow(() => new Script(source));
+  assert.match(source, /if \(stopped\) throw new Error/);
+  assert.match(source, /stop: \(\) => \{ stopped = true; clearTimeout\(timer\); \}/);
+  const start = source.indexOf('if (event !== "SIGNED_OUT") return;');
+  assert.ok(start >= 0);
+  const end = source.indexOf('const hash = new URLSearchParams', start);
+  assert.ok(end > start);
+  const block = source.slice(start, end);
+  for (const marker of ['state.editor?.stop()', 'person: null', 'progress: null', 'box.replaceChildren()', 'location.reload()']) {
+    assert.ok(block.includes(marker), marker);
+  }
+  assert.ok(block.indexOf('state.editor?.stop()') < block.indexOf('location.reload()'));
+  assert.match(block, /sessionStorage\.setItem\("bridge-trainee-unsaved-warning", "1"\)/);
+  assert.doesNotMatch(block, /localStorage\.setItem/);
+});
+
+test("session guard scripts are cache-versioned in both login pages", () => {
+  assert.match(read("admin.html"), /admin\.js\?v=1\.14/);
+  assert.match(read("trainee.html"), /trainee\.js\?v=16/);
+});
