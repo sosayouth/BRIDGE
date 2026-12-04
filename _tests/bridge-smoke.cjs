@@ -22,7 +22,7 @@ test("the entrance and staff home do not request manual bodies or HWPX files", a
   const listeners = new Map();
   const location = { hash: "" };
   const document = {
-    createElement: () => ({ setAttribute() {} }),
+    createElement: () => ({ setAttribute() {}, remove() {} }),
     getElementById: () => ({ append() {} }),
     head: { append(script) { requested.push(script.src); script.onload(); } }
   };

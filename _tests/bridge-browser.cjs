@@ -1,0 +1,179 @@
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const { mkdtemp, readFile, rm } = require("node:fs/promises");
+const { createServer } = require("node:http");
+const { tmpdir } = require("node:os");
+const { join, resolve, sep } = require("node:path");
+const test = require("node:test");
+const { setTimeout: delay } = require("node:timers/promises");
+
+const root = resolve(__dirname, "..");
+const cfg = "window.EORAPSHOW_CONFIG = {url:'https://bridge-fixture.supabase.co',publishableKey:'sb_publishable_fixture'};";
+const sdk = "window.supabase = { createClient() { return {" +
+  "auth:{ getSession:async()=>({data:{session:{}}}), onAuthStateChange(){} }," +
+  "async rpc(name, args) {" +
+  "if(name==='practicum_observer_access') return {data:{login_id:'fixture',scope_name:'재단 전체'}};" +
+  "if(name!=='practicum_observer_overview') throw new Error(name);" +
+  "window.lastOverview = args;" +
+  "const institutions=[{id:'one',name:'검증 기관 하나'},{id:'two',name:'검증 기관 둘'}];" +
+  "const rows=institutions.filter(row=>!args.p_institution||row.id===args.p_institution);" +
+  "const zero={arrivals:0,departures:0,corrections_pending:0,diaries_submitted:0,diaries_pending:0,diaries_changes:0,diaries_reviewed:0,reports_submitted:0,reports_pending:0,reports_changes:0,reports_reviewed:0};" +
+  "return {data:{today:'2026-12-04',as_of:'2026-12-04T05:00:00Z',institution_options:institutions," +
+  "cohort_options:[{id:'sample',institution_id:'two',name:'2026 · 연습 차수'}],institutions:rows.map(row=>({...zero,name:row.name}))}};" +
+  "} }; } };";
+
+function serve() {
+  return createServer(async (req, res) => {
+    const path = new URL(req.url, "http://localhost").pathname;
+    const type = path.endsWith(".js") ? "text/javascript; charset=utf-8"
+      : path.endsWith(".css") ? "text/css; charset=utf-8"
+      : path.endsWith(".json") ? "application/json; charset=utf-8"
+      : path.endsWith(".hwpx") ? "application/octet-stream" : "text/html; charset=utf-8";
+    res.setHeader("Content-Type", type);
+    if (path === "/supabase-config.js") return res.end(cfg);
+    if (path === "/fixture-sdk.js") return res.end(sdk);
+    const file = resolve(root, path === "/" ? "index.html" : "." + path);
+    if (!file.startsWith(root + sep)) return res.writeHead(404).end();
+    try {
+      const content = await readFile(file);
+      const html = path === "/" || path.endsWith(".html");
+      res.end(html ? content.toString("utf8").replace(
+        /https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase\/supabase-js@[\d.]+/g, "/fixture-sdk.js") : content);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+}
+
+async function waitFor(check, description) {
+  for (let i = 0; i < 100; i += 1) {
+    if (await check()) return;
+    await delay(100);
+  }
+  throw new Error("Timed out: " + description);
+}
+
+async function connect(port) {
+  const targets = await fetch("http://127.0.0.1:" + port + "/json/list").then(res => res.json());
+  const ws = new WebSocket(targets.find(target => target.type === "page").webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    ws.addEventListener("open", resolve, { once: true });
+    ws.addEventListener("error", reject, { once: true });
+  });
+  let seq = 0;
+  const pending = new Map();
+  ws.addEventListener("message", event => {
+    const reply = JSON.parse(event.data);
+    const call = pending.get(reply.id);
+    if (!call) return;
+    pending.delete(reply.id);
+    if (reply.error) call.reject(new Error(reply.error.message));
+    else call.resolve(reply.result);
+  });
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++seq;
+    pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  const js = async expression => {
+    const message = await send("Runtime.evaluate", { expression, returnByValue: true });
+    if (message.exceptionDetails) throw new Error(message.exceptionDetails.exception?.description || expression);
+    return message.result.value;
+  };
+  return { send, js, close: () => ws.close() };
+}
+
+test("mobile browser loads guide routes and completes the demo and observer filters", { timeout: 90000 }, async () => {
+  const server = serve();
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = "http://127.0.0.1:" + server.address().port;
+  const profile = await mkdtemp(join(tmpdir(), "bridge-chrome-"));
+  let port;
+  const chrome = spawn(process.env.BRIDGE_CHROME || "google-chrome", [
+    "--headless", "--no-sandbox", "--disable-dev-shm-usage", "--no-first-run", "--remote-debugging-port=0",
+    "--user-data-dir=" + profile, "about:blank"
+  ], { stdio: ["ignore", "ignore", "pipe"] });
+  let browserError;
+  chrome.on("error", error => { browserError = error; });
+  chrome.stderr.on("data", data => { port ||= /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(data)?.[1]; });
+  let cdp;
+  try {
+    await waitFor(() => {
+      if (browserError) throw browserError;
+      return port;
+    }, "Chrome startup");
+    cdp = await connect(port);
+    const { send, js } = cdp;
+    const visible = label => waitFor(async () => (await js("document.body?.innerText || ''")).includes(label), label);
+    const clickText = text => js("Array.from(document.querySelectorAll('button')).find(button => " +
+      "button.textContent.trim() === " + JSON.stringify(text) + " && !button.disabled && button.offsetWidth).click()");
+    const navigate = path => send("Page.navigate", { url: base + path });
+    await send("Page.enable");
+    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await send("Page.addScriptToEvaluateOnNewDocument", { source:
+      "window.confirm=()=>true;window.print=()=>{window.printed=document.querySelector('.pr-print-only')?.textContent};" +
+      "const appFetch=window.fetch; window.fetch=(url,options)=>String(url).startsWith('https://bridge-fixture.supabase.co')?" +
+      "Promise.resolve(new Response(null,{status:503})):appFetch(url,options);"
+    });
+
+    await navigate("/");
+    await visible("이용하실 공간을 선택해 주세요");
+    assert.equal(await js("document.querySelector('#staff-guide').hidden"), true);
+    assert.equal(await js("!!document.querySelector('script[src*=staff-guide-data]')"), false);
+    await js("document.querySelector('#entrance a[href=\"#home\"]').click()");
+    await visible("업무의 흐름을 따라");
+    await js("document.querySelector('button[data-nav=forms]').click()");
+    await visible("전체 11종 중 11종");
+    assert.equal(await js("performance.getEntriesByType('resource').some(e => e.name.includes('.hwpx'))"), false);
+    await js("document.querySelector('button[data-nav=manual]').click()");
+    await visible("전체 목차 23개 장");
+    await js("document.querySelector('button[data-manual]').click()");
+    await visible("담당자 편집");
+    assert.equal(await js("document.documentElement.scrollWidth > innerWidth"), false);
+
+    await navigate("/trainee.html?mode=observer");
+    await visible("역할별 가상 체험");
+    await visible("이어서 작성");
+    await clickText("이어서 작성");
+    await visible("제출하기");
+    await clickText("제출하기");
+    await visible("제출 및 검토 이력");
+    await clickText("실습지도자");
+    await visible("지도 의견");
+    await js("document.querySelector('.pr-demo-review textarea').value='연습용 보완 의견입니다.'");
+    await clickText("보완 요청");
+    await visible("보완을 요청했습니다");
+    await clickText("실습생");
+    await visible("고쳐 쓰기");
+    await clickText("고쳐 쓰기");
+    await visible("다시 제출");
+    await clickText("다시 제출");
+    await visible("제출 2차");
+    await clickText("실습지도자");
+    await visible("지도 의견");
+    await clickText("검토 완료");
+    await visible("검토를 완료했습니다");
+    await clickText("기관관리자");
+    await visible("연습용 차수 현황");
+    await clickText("인쇄 / PDF 저장");
+    assert.match(await js("window.printed"), /담당.*부장.*센터장/);
+
+    await navigate("/admin.html?mode=observer");
+    await visible("검증 기관 둘");
+    await js("const institution=document.querySelector('.pr-overview-filters select'); institution.value='two';" +
+      "institution.dispatchEvent(new Event('change')); document.querySelectorAll('.pr-overview-filters select')[1].value='sample';" +
+      "const dates=document.querySelectorAll('.pr-overview-filters [type=date]');" +
+      "dates[0].value='2026-12-01'; dates[1].value='2026-12-04';");
+    await clickText("조회");
+    await waitFor(() => js("lastOverview?.p_cohort === 'sample' && document.querySelectorAll('.pr-overview-card').length===1"), "filtered overview");
+    assert.deepEqual(await js("lastOverview"), {
+      p_institution: "two", p_cohort: "sample", p_from: "2026-12-01", p_to: "2026-12-04"
+    });
+    assert.equal(await js("document.documentElement.scrollWidth > innerWidth"), false);
+  } finally {
+    cdp?.close();
+    chrome.kill();
+    await new Promise(resolve => server.close(resolve));
+    await rm(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  }
+});
