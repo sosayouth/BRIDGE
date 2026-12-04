@@ -293,6 +293,34 @@
         canEdit()?actions(()=>openEditor("monthly",p)):"조회 전용"]);
     box.append(el("p","미등록 기관은 0건과 구분됩니다. 기관 간 동일 인원이 있을 수 있어 합계에 중복이 생길 수 있습니다.","muted"));
   }
+  function canDeleteCohort(cohort){
+    return canManage()&&(isGlobal()||cohort.institution_id===state.profile.institution_id);
+  }
+  async function deleteCohort(cohort,control){
+    if(control.disabled||!canDeleteCohort(cohort))return;
+    const label=[centerName(cohort.institution_id),cohort.year+"년",cohort.name].join(" · ");
+    if(!window.confirm(label+" 차수를 삭제할까요?\n실습일과 차수별 설정도 함께 삭제됩니다."))return;
+
+    control.disabled=true;
+    message("");
+    try{
+      const {data,error}=await state.db.rpc("practicum_delete_cohort",{p_cohort:cohort.id,p_name:cohort.name});
+      if(error)throw error;
+      if(data!==true)throw Error("차수 삭제 결과를 확인할 수 없습니다. 목록을 새로고침해 주세요.");
+      if(!state.profile)return;
+      await load();
+      if($("message").classList.contains("hidden"))message("‘"+cohort.name+"’ 차수를 삭제했습니다.");
+    }catch(error){
+      if(error.code==="PGRST202"||error.code==="42883"){
+        message("차수 삭제 기능을 사용하려면 운영 서버 설정이 필요합니다.",true);
+      }else{
+        message(/^[가-힣]/.test(error.message||"")?error.message:
+          "차수를 삭제하지 못했습니다. 목록을 새로고침해 상태를 확인해 주세요.",true);
+      }
+    }finally{
+      control.disabled=false;
+    }
+  }
   function cohortView(box){
     const practicum=window.EorapPracticumReview;
     const centers=centerChoices().filter(([id])=>isGlobal()||id===state.profile.institution_id);
@@ -313,6 +341,11 @@
       if(canEdit()&&practicum)settings.append(button("일지·보고서 검토",()=>{
         practicum.mount({db:state.db,box,cohort:c,onBack:load,centers});
       }));
+      if(canDeleteCohort(c)){
+        const remove=button("삭제",event=>deleteCohort(c,event.currentTarget),"btn danger");
+        remove.setAttribute("aria-label",c.name+" 차수 삭제");
+        settings.append(remove);
+      }
       return [centerName(c.institution_id),c.year,c.name,c.start_date||"—",c.end_date||"—",settings];
     });
   }
