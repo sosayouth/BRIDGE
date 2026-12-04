@@ -114,7 +114,7 @@ test("trainee remote sign-out removes unsaved text and shows the warning without
   const second = await context.newPage();
   await second.goto("/healthz");
   await page.goto("/trainee.html");
-  await page.getByRole("button", { name: "이어서 작성", exact: true }).click();
+  await page.locator('article[data-diary-day="2026-12-05"]').getByRole("button", { name: "이어서 작성", exact: true }).click();
   const draft = "가상 미저장 검증 문장";
   await page.locator("textarea").first().fill(draft);
   await second.evaluate(key => localStorage.removeItem(key), keys.trainee);
