@@ -1022,13 +1022,27 @@
     $("center-filter").addEventListener("change",async e=>{state.filter=e.target.value;await load();});
     $("close-editor").addEventListener("click",()=>$("editor").close());
     $("export").addEventListener("click",exportCurrent);
-    $("logout").addEventListener("click",async()=>{await state.db.auth.signOut();location.reload();});
+    $("logout").addEventListener("click",async()=>{
+      try {
+        const result=await state.db.auth.signOut();
+        if(result.error)throw result.error;
+        location.reload();
+      }catch{
+        message("로그아웃을 완료하지 못했습니다. 다시 시도해 주세요.",true);
+      }
+    });
     $("login-form").addEventListener("submit",async e=>{
       e.preventDefault();message("");
-      const result=await state.db.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});
+      const email=$("email").value.trim(),password=$("password").value;
       $("password").value="";
-      if(result.error){message("로그인 실패: "+result.error.message,true);return;}
-      try{await loadProfile();}catch(ex){message(ex.message,true);}
+      try {
+        const result=await state.db.auth.signInWithPassword({email,password});
+        if(result.error){
+          message(result.error.status===429?"로그인 요청이 많습니다. 잠시 후 다시 시도해 주세요.":"로그인 정보를 확인해 주세요.",true);
+          return;
+        }
+        await loadProfile();
+      }catch{message("로그인 또는 접속 확인을 완료하지 못했습니다. 다시 시도해 주세요.",true);}
     });
     $("signup").addEventListener("click",async()=>{
       if(!$("login-form").reportValidity())return;

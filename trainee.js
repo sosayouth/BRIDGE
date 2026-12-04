@@ -56,12 +56,16 @@
       event.preventDefault();
       run(async () => {
         const identifier = loginId.value.trim();
+        const suppliedPassword = password.value;
+        password.value = "";
         if (identifier.includes("@")) {
-          const result = await state.db.auth.signInWithPassword({ email: identifier, password: password.value });
-          if (result.error) throw new Error("로그인 정보를 확인해 주세요. 비밀번호 재설정 링크는 기관 실습담당자에게 요청할 수 있습니다.");
+          const result = await state.db.auth.signInWithPassword({ email: identifier, password: suppliedPassword });
+          if (result.error) throw new Error(result.error.status === 429
+            ? "로그인 요청이 많습니다. 잠시 후 다시 시도해 주세요."
+            : "로그인 정보를 확인해 주세요. 비밀번호 재설정 링크는 기관 실습담당자에게 요청할 수 있습니다.");
         } else {
           const {data, error} = await state.db.functions.invoke("practicum-phone-login", {
-            body: { phone: identifier, password: password.value }
+            body: { phone: identifier, password: suppliedPassword }
           });
           if (error || !data?.access_token || !data?.refresh_token)
             throw new Error("휴대전화 번호 또는 비밀번호를 확인해 주세요.");
