@@ -164,18 +164,22 @@
     return table;
   }
 
-  function printTable(rows, className = "") {
-    const table = el("table", null, "pr-print-table " + className);
-    const body = el("tbody");
-    rows.forEach(([label, ...values]) => {
-      const row = el("tr");
+  function printRow(fields) {
+    const row = el("tr");
+    fields.forEach(([label, ...values]) => {
       const title = el("th", label);
       title.scope = "row";
       const content = el("td");
       content.append(...values);
       row.append(title, content);
-      body.append(row);
     });
+    return row;
+  }
+
+  function printTable(rows, className = "") {
+    const table = el("table", null, "pr-print-table " + className);
+    const body = el("tbody");
+    rows.forEach(entry => body.append(printRow([entry])));
     table.append(body);
     return table;
   }
@@ -185,15 +189,23 @@
     const period = start && end ? formatPaperDate(start) + " ~ " + formatPaperDate(end) : "____________________";
     const offset = start ? Date.parse(item.day) - Date.parse(start) : -1;
     const week = offset >= 0 ? " (" + (Math.floor(offset / 604800000) + 1) + "주차)" : "";
-    const metadata = printTable([
-      ["실습기관 / 차수", [item.institution, item.cohort].filter(Boolean).join(" / ")],
-      ["실습생", item.person_name],
-      ["실습일", formatPaperDate(item.day)],
-      ["실습기간", period + week],
-      ["실습시간", version.outcome === "reviewed" && version.minutes != null
-        ? formatMinutes(version.minutes) : "________ 시간"],
-      ["제출일", formatPaperDate(version.submitted_at) + " · " + version.number + "차 제출"]
-    ], "pr-print-meta");
+    const institution = [item.institution || cohort?.institution, item.cohort || cohort?.cohort]
+      .filter(Boolean).join(" / ") || "—";
+    const duration = version.outcome === "reviewed" && version.minutes != null
+      ? formatMinutes(version.minutes) : "________ 시간";
+    const submitted = formatPaperDate(version.submitted_at) + " · " + version.number + "차 제출";
+
+    const metadata = el("table", null, "pr-print-table pr-print-meta pr-print-diary-meta");
+    metadata.setAttribute("aria-label", "실습일지 기본정보");
+    const columns = el("colgroup");
+    columns.append(el("col"), el("col"), el("col"), el("col"));
+    const body = el("tbody");
+    body.append(
+      printRow([["기관·차수", institution], ["실습생", item.person_name]]),
+      printRow([["실습기간", period + week], ["실습일", formatPaperDate(item.day)]]),
+      printRow([["제출일", submitted], ["실습시간", duration]])
+    );
+    metadata.append(columns, body);
     const activityKeys = new Set(["goal", "activities", "observation"]);
     const activity = item.fields.filter(def => activityKeys.has(def.key));
     const reflection = item.fields.filter(def => !activityKeys.has(def.key));
