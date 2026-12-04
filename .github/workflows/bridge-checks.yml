@@ -21,3 +21,41 @@ jobs:
         run: node --test _tests/bridge-smoke.cjs
       - name: Check browser routes and practice workflow
         run: node --test _tests/bridge-browser.cjs
+      - name: Verify published Pages files
+        run: |
+          node <<'NODE'
+          const { readFile } = require('node:fs/promises');
+          const { setTimeout: delay } = require('node:timers/promises');
+          const origin = 'https://sosayouth.github.io/BRIDGE/';
+          const files = [
+            ['index.html', ''], ['portal-entry.js', 'portal-entry.js'],
+            ['staff-guide-data.js', 'staff-guide-data.js'], ['manual-baseline.json', 'manual-baseline.json'],
+            ['practicum-observer.js', 'practicum-observer.js'], ['practicum-demo.js', 'practicum-demo.js'],
+            ['admin.html', 'admin.html'], ['trainee.html', 'trainee.html'],
+            ...Array.from({ length: 11 }, (_, i) => {
+              const path = 'assets/forms/3-' + (i + 1) + '.hwpx';
+              return [path, path];
+            })
+          ];
+          (async () => {
+            for (let attempt = 0; attempt < 14; attempt += 1) {
+              const results = await Promise.all(files.map(async ([file, route]) => {
+                try {
+                  const address = origin + route + '?verify=' + process.env.GITHUB_SHA.slice(0, 12) + '-' + attempt;
+                  const response = await fetch(address, { signal: AbortSignal.timeout(10000) });
+                  const bytes = Buffer.from(await response.arrayBuffer());
+                  return response.ok && bytes.equals(await readFile(file)) ? null : file + ' HTTP ' + response.status;
+                } catch (error) {
+                  return file + ' ' + error.message;
+                }
+              }));
+              const pending = results.filter(Boolean);
+              if (pending.length === 0) {
+                console.log('Published Pages matches the tested release for all ' + files.length + ' files.');
+                return;
+              }
+              if (attempt === 13) throw new Error(pending.join(', '));
+              await delay(7000);
+            }
+          })().catch(error => { console.error(error.message); process.exitCode = 1; });
+          NODE
