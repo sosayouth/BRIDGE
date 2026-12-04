@@ -1,0 +1,40 @@
+name: BRIDGE Isolated DB Gate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  least-privilege:
+    name: PostgreSQL 17 isolated least-privilege verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-fixture-only
+          POSTGRES_DB: bridge_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bridge_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Verify grants, RLS, and rollback against disposable PostgreSQL
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker cp supabase/tests/isolated/. "$FIXTURE_CONTAINER:/tmp/bridge-fixture"
+          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/instructor-grants-test.sql
