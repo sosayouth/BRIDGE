@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select extensions.plan(12);
+select extensions.plan(20);
 
 select extensions.ok(
   coalesce((select relrowsecurity from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname='people'), false),
@@ -63,6 +63,46 @@ select extensions.ok(
 select extensions.ok(
   exists (select 1 from storage.buckets where id='practicum-submissions' and 'application/pdf'=any(allowed_mime_types)),
   'submission bucket accepts PDF files'
+);
+
+select extensions.ok(
+  exists (select 1 from pg_tables where schemaname='private' and tablename='practicum_members') and not exists (select 1 from pg_tables where schemaname in ('public','private') and not rowsecurity),
+  'all application tables have RLS'
+);
+
+select extensions.ok(
+  not exists (select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='private' and c.relkind in ('r','p') and (has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') or has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))),
+  'private tables deny direct access to client roles'
+);
+
+select extensions.ok(
+  not has_schema_privilege('anon','private','USAGE'),
+  'anonymous role cannot use private schema'
+);
+
+select extensions.ok(
+  not exists (select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname like 'practicum_%' and has_function_privilege('anon',p.oid,'EXECUTE')),
+  'anonymous role cannot execute public practicum RPCs'
+);
+
+select extensions.ok(
+  exists (select 1 from pg_policies where schemaname='public' and tablename='manual_chapters' and cmd='SELECT' and 'anon'=any(roles)) and not exists (select 1 from pg_policies where schemaname='public' and ('anon'=any(roles) or 'public'=any(roles)) and not (tablename='manual_chapters' and cmd='SELECT')),
+  'anonymous policies are limited to manual read'
+);
+
+select extensions.ok(
+  not exists (select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname in ('people','staff_profiles','audit_logs','cohorts','manual_revisions','manual_editors') and has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')),
+  'sensitive public tables deny anonymous direct privileges'
+);
+
+select extensions.ok(
+  not exists (select 1 from (values ('practicum_download','SELECT'),('practicum_upload','INSERT'),('practicum_cohort_cleanup_read','SELECT'),('practicum_cohort_cleanup_delete','DELETE')) as expected(name,command) where not exists (select 1 from pg_policies p where p.schemaname='storage' and p.tablename='objects' and p.policyname=expected.name and p.cmd=expected.command and p.roles=array['authenticated']::name[])),
+  'required submission storage policies exist'
+);
+
+select extensions.ok(
+  not exists (select 1 from pg_policies where schemaname='storage' and tablename='objects' and ('anon'=any(roles) or 'public'=any(roles))),
+  'no anonymous storage policy on submissions'
 );
 
 select * from extensions.finish();
