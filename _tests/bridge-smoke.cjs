@@ -322,6 +322,8 @@ test("trainee sign-out stops queued autosave and clears personal state", () => {
 });
 
 test("session guard scripts are cache-versioned in both login pages", () => {
-  assert.match(read("admin.html"), /admin\.js\?v=1\.14/);
-  assert.match(read("trainee.html"), /trainee\.js\?v=16/);
+  const admin = read("admin.html").match(/admin\.js\?v=(\d+)\.(\d+)"/);
+  const trainee = read("trainee.html").match(/trainee\.js\?v=(\d+)"/);
+  assert.ok(admin && (Number(admin[1]) > 1 || (Number(admin[1]) === 1 && Number(admin[2]) >= 14)), "staff cache version includes session guard");
+  assert.ok(trainee && Number(trainee[1]) >= 16, "trainee cache version includes session guard");
 });
