@@ -58,6 +58,14 @@ test("the staff catalog keeps its chapters and all eleven downloadable HWPX form
   }
 });
 
+test("trainee account links use the current BRIDGE address and support environment configuration", () => {
+  const source = read("backend/practicum-invite/index.js");
+  assert.match(source, /PUBLIC_SITE_URL/);
+  assert.match(source, /https:\/\/sosayouth\.github\.io\/BRIDGE\//);
+  assert.doesNotMatch(source, /github\.io\/eorapshow\/trainee\.html/);
+  assert.match(source, /new URL\("trainee\.html", base\)/);
+});
+
 function createDemo() {
   const source = read("practicum-demo.js").replaceAll("export function ", "function ");
   const makeDemo = runInNewContext(source + "\ncreateDemo;", { structuredClone });
@@ -138,4 +146,91 @@ test("the practice diary uses the main print template and sign-off fields", () =
   for (const label of ["연습용 청소년센터", "실습기간", "실습일", "실습시간", "제출일", "담당", "부장", "센터장", "8시간"]) {
     assert.ok(printed.includes(label), label);
   }
+});
+
+
+// Edge-function contract tests: mocked HTTP only, no live accounts or database writes.
+function inviteHarness({ site, responses = [] } = {}) {
+  const calls = [];
+  let handler;
+  const env = {
+    SUPABASE_URL: "https://example.invalid",
+    SUPABASE_ANON_KEY: "mock-anon",
+    SUPABASE_SERVICE_ROLE_KEY: "mock-service"
+  };
+  if (site !== undefined) env.PUBLIC_SITE_URL = site;
+  runInNewContext(read("backend/practicum-invite/index.js"), {
+    Deno: { env: { get: key => env[key] }, serve: fn => { handler = fn; } },
+    URL, URLSearchParams, Response,
+    fetch: async (url, init) => {
+      calls.push({ url, method: init.method, body: JSON.parse(init.body || "{}") });
+      const result = responses.shift();
+      assert.ok(result, "unexpected upstream request");
+      return new Response(JSON.stringify(result.body), { status: result.status });
+    }
+  });
+  const post = (body, { origin = "https://sosayouth.github.io", auth = "Bearer mock-staff", method = "POST" } = {}) => {
+    const headers = { origin, "content-type": "application/json" };
+    if (auth) headers.authorization = auth;
+    return handler(new Request("https://example.invalid/function", {
+      method, headers, ...(method === "POST" ? { body: JSON.stringify(body) } : {})
+    }));
+  };
+  return { calls, post };
+}
+const invitePerson = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const inviteCohort = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const inviteInput = { personId: invitePerson, email: "mock@example.invalid" };
+
+test("invitation link uses BRIDGE path and keeps token in fragment", async () => {
+  const h = inviteHarness({ responses: [
+    { status: 200, body: { email: inviteInput.email, existing: false, ticket: "fake-ticket" } },
+    { status: 200, body: { hashed_token: "mock-token" } }
+  ] });
+  const response = await h.post(inviteInput);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  const url = new URL(result.url);
+  assert.equal(url.origin + url.pathname, "https://sosayouth.github.io/BRIDGE/trainee.html");
+  assert.equal(url.search, "");
+  assert.equal(new URLSearchParams(url.hash.slice(1)).get("setup_token"), "mock-token");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.ok(h.calls[0].url.endsWith("/rpc/practicum_issue_invite"));
+  assert.ok(h.calls[1].url.endsWith("/admin/generate_link"));
+});
+
+test("reset link honors configured HTTPS site and uses reset fragment", async () => {
+  const h = inviteHarness({ site: "https://bridge.example.invalid/practice", responses: [
+    { status: 200, body: inviteInput.email },
+    { status: 200, body: { hashed_token: "mock-reset" } }
+  ] });
+  const response = await h.post({ action: "reset", personId: invitePerson, cohortId: inviteCohort }, { origin: "https://bridge.example.invalid" });
+  assert.equal(response.status, 200);
+  const url = new URL((await response.json()).url);
+  assert.equal(url.origin + url.pathname, "https://bridge.example.invalid/practice/trainee.html");
+  assert.equal(new URLSearchParams(url.hash.slice(1)).get("reset_token"), "mock-reset");
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://bridge.example.invalid");
+  assert.ok(h.calls[0].url.endsWith("/rpc/practicum_account_link_target"));
+});
+
+test("untrusted origin and anonymous invitation cannot call upstream", async () => {
+  const h = inviteHarness();
+  assert.equal((await h.post(inviteInput, { origin: "https://untrusted.example.invalid" })).status, 403);
+  assert.equal((await h.post(inviteInput, { auth: null })).status, 401);
+  assert.equal(h.calls.length, 0);
+});
+
+test("RPC denial prevents privileged link generation", async () => {
+  const h = inviteHarness({ responses: [{ status: 403, body: {} }] });
+  assert.equal((await h.post(inviteInput)).status, 403);
+  assert.equal(h.calls.length, 1);
+  assert.ok(h.calls[0].url.endsWith("/rpc/practicum_issue_invite"));
+});
+
+test("non-HTTPS site falls back to the canonical BRIDGE origin", async () => {
+  const h = inviteHarness({ site: "http://untrusted.example.invalid" });
+  const response = await h.post({}, { method: "OPTIONS" });
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://sosayouth.github.io");
+  assert.equal(h.calls.length, 0);
 });

@@ -11,8 +11,9 @@
 ## 검증
 
 ```bash
-node --test _tests/bridge-smoke.cjs
-node --test _tests/bridge-browser.cjs
+npm ci
+npm run test
+npm run test:lighthouse
 ```
 
 배포 전후에 다음 흐름을 확인합니다.
@@ -30,10 +31,18 @@ node --test _tests/bridge-browser.cjs
 ## DB 적용
 
 - SQL 변경은 `backend/`에 독립 파일로 기록합니다.
+- Supabase 개발 브랜치가 지원되지 않는 요금제에서는 스키마 변경을 운영 DB에 바로 적용하지 않고, 로컬 검증 또는 별도 검증 프로젝트를 사용합니다.
 - 재실행 여부와 선행 스키마를 파일 설명 또는 변경 문서에 명시합니다.
 - 운영 적용 전 검증 프로젝트에서 권한과 주요 RPC를 확인합니다.
 - service role 권한을 브라우저 코드나 공개 워크플로에 사용하지 않습니다.
 - 적용 후 익명, 실습생, 지도자, 기관관리자, 최고관리자의 허용·차단 범위를 확인합니다.
+
+## Edge Function 공개주소
+
+- 실습생 가입·비밀번호 재설정 링크는 `PUBLIC_SITE_URL` 환경변수를 기준으로 생성합니다.
+- 운영 기본값은 `https://sosayouth.github.io/BRIDGE/`입니다.
+- 주소 이전 시 소스에 새 주소를 반복 입력하지 않고 환경변수를 변경한 뒤 가입·재설정 링크를 모두 검증합니다.
+- 허용 Origin은 공개주소의 Origin과 일치해야 하며 임의의 `*` CORS를 사용하지 않습니다.
 
 ## 백업
 
