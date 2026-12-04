@@ -29,7 +29,7 @@
     db:null,user:null,profile:null,institutions:[],cohorts:[],rows:[],manualEditor:false,manualChapterId:null,
     tab:"summary",filter:"all",todayTask:null,month:new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Seoul"}).slice(0,7)
   };
-  function show(id){ for (const key of ["setup","login","pending","app","observer"]) $(key).classList.toggle("hidden",key!==id); }
+  function show(id){ for (const key of ["setup","login","pending","app","observer","access-check"]) $(key).classList.toggle("hidden",key!==id); }
   function message(value,error=false){
     const box=$("message"); box.textContent=value; box.classList.toggle("error",error);
     box.classList.toggle("hidden",!value);
@@ -100,6 +100,20 @@
     show("app"); buildNavigation(); await load();
   }
   let checkingStaffAccess=false;
+  let accessLocked=false;
+  function lockStaffAccess(){
+    if(!accessLocked){
+      accessLocked=true;
+      $("identity").textContent="";
+      const dialog=$("editor"),form=$("editor-form");
+      if(dialog.open)dialog.close();
+      form.replaceChildren();form.onsubmit=null;
+      $("editor-title").textContent="";
+      document.querySelectorAll(".pr-print-only").forEach(node=>node.remove());
+    }
+    show("access-check");
+    message("계정 권한을 확인할 수 없어 관리 화면을 잠갔습니다. 연결 확인 후 다시 시도해 주세요.",true);
+  }
   async function checkStaffAccess(){
     const previous=state.profile;
     if(document.hidden||checkingStaffAccess||!previous||!state.user)return;
@@ -132,9 +146,16 @@
         document.querySelectorAll(".pr-print-only").forEach(node=>node.remove());
         state.user=null;state.profile=null;
         location.reload();
+        return;
+      }
+      if(accessLocked){
+        accessLocked=false;
+        $("identity").textContent=(previous.display_name||previous.email)+" · "+(roles[previous.role]||"");
+        show(previous.status==="active"?"app":"pending");
+        message("계정 권한을 다시 확인했습니다. 진행 중이던 편집은 다시 열어 주세요.");
       }
     }catch{
-      if(state.profile===previous)message("현재 계정 권한을 다시 확인하지 못했습니다. 연결 상태를 확인해 주세요.",true);
+      if(state.profile===previous)lockStaffAccess();
     }finally{checkingStaffAccess=false;}
   }
   function buildNavigation(){
@@ -1100,6 +1121,8 @@
         redirectTo:location.origin+location.pathname
       });message(result.error?"재설정 요청 실패: "+result.error.message:"비밀번호 재설정 메일을 확인해 주세요.",!!result.error);
     });
+    $("access-retry").addEventListener("click",checkStaffAccess);
+    window.setInterval(checkStaffAccess,60000);
     window.addEventListener("focus",checkStaffAccess);
     document.addEventListener("visibilitychange",checkStaffAccess);
     state.db.auth.onAuthStateChange(event=>{
