@@ -1,23 +1,35 @@
-name: BRIDGE checks
+name: BRIDGE Quality Gate
 
 on:
   push:
-    branches: [main, bridge-ops-rebuild]
+    branches:
+      - main
+      - bridge-ops-rebuild
   pull_request:
-    branches: [main]
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: bridge-quality-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  smoke:
+  quality:
+    name: Static and browser verification
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Check entry files, forms, and demo workflow
+
+      - name: Verify entry files, forms, and submission workflow
         run: node --test _tests/bridge-smoke.cjs
-      - name: Check browser routes and practice workflow
+
+      - name: Verify mobile routes and observer workflow
         run: node --test _tests/bridge-browser.cjs

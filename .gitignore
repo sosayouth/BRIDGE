@@ -1,0 +1,23 @@
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# Dependencies and test output
+node_modules/
+coverage/
+playwright-report/
+test-results/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.swp
+*~
+
+# Editor and operating-system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
