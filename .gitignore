@@ -9,6 +9,7 @@ node_modules/
 coverage/
 playwright-report/
 test-results/
+.lighthouseci/
 
 # Logs and temporary files
 *.log

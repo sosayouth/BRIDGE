@@ -58,6 +58,14 @@ test("the staff catalog keeps its chapters and all eleven downloadable HWPX form
   }
 });
 
+test("trainee account links use the current BRIDGE address and support environment configuration", () => {
+  const source = read("backend/practicum-invite/index.js");
+  assert.match(source, /PUBLIC_SITE_URL/);
+  assert.match(source, /https:\/\/sosayouth\.github\.io\/BRIDGE\//);
+  assert.doesNotMatch(source, /github\.io\/eorapshow\/trainee\.html/);
+  assert.match(source, /new URL\("trainee\.html", base\)/);
+});
+
 function createDemo() {
   const source = read("practicum-demo.js").replaceAll("export function ", "function ");
   const makeDemo = runInNewContext(source + "\ncreateDemo;", { structuredClone });

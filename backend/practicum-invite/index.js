@@ -1,4 +1,19 @@
-const traineePage = "https://sosayouth.github.io/eorapshow/trainee.html";
+const defaultPublicSite = "https://sosayouth.github.io/BRIDGE/";
+
+function resolveTraineePage() {
+  try {
+    const base = new URL(Deno.env.get("PUBLIC_SITE_URL") || defaultPublicSite);
+    if (base.protocol !== "https:") throw new Error("PUBLIC_SITE_URL must use HTTPS");
+    base.search = "";
+    base.hash = "";
+    if (!base.pathname.endsWith("/")) base.pathname += "/";
+    return new URL("trainee.html", base).href;
+  } catch {
+    return new URL("trainee.html", defaultPublicSite).href;
+  }
+}
+
+const traineePage = resolveTraineePage();
 const origin = new URL(traineePage).origin;
 const cors = {
   "access-control-allow-origin": origin,

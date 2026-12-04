@@ -25,7 +25,7 @@
 - 배포: GitHub Pages
 - 인증·데이터베이스·파일: Supabase
 - 데이터베이스 변경: `backend/`의 SQL 마이그레이션
-- 품질검증: Node.js 기본 테스트 러너와 Headless Chrome 기반 모바일 흐름 검증
+- 품질검증: Node.js, Playwright, axe-core, Lighthouse CI와 Headless Chrome 기반 회귀검증
 
 브라우저에는 Supabase publishable key만 제공합니다. 관리자 권한 키, 개인 비밀번호, 백업 파일과 실제 실습생 개인정보는 저장소에 등록하지 않습니다.
 
@@ -48,11 +48,12 @@
 기능 변경은 한 가지 목적 단위로 분리하고, 커밋 메시지는 `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `content`, `design`, `security` 유형을 사용합니다.
 
 ```bash
-node --test _tests/bridge-smoke.cjs
-node --test _tests/bridge-browser.cjs
+npm ci
+npm run test
+npm run test:lighthouse
 ```
 
-두 검증은 GitHub Actions의 **BRIDGE Quality Gate**에서도 실행됩니다. 운영 데이터가 필요한 확인에는 실제 개인정보가 아닌 연습 자료를 사용합니다.
+검증은 GitHub Actions의 **BRIDGE Quality Gate**에서도 실행됩니다. 운영 데이터가 필요한 확인에는 실제 개인정보가 아닌 연습 자료를 사용합니다. DB 권한 계약은 데이터가 없는 Supabase 검증환경에서 pgTAP으로 확인합니다.
 
 ## 운영 원칙
 
@@ -67,6 +68,9 @@ node --test _tests/bridge-browser.cjs
 - [시스템 구조](docs/ARCHITECTURE.md)
 - [운영·배포 기준](docs/OPERATIONS.md)
 - [콘텐츠 등록 기준](docs/CONTENT-STANDARD.md)
+- [자동검증 기준](docs/TESTING.md)
+- [인증 보안 1차 적용안](docs/AUTH-HARDENING.md)
 - [변경 참여 기준](CONTRIBUTING.md)
 - [보안 원칙](SECURITY.md)
+- [제3자 소프트웨어 및 라이선스](THIRD_PARTY_NOTICES.md)
 - [변경 이력](CHANGELOG.md)
