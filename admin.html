@@ -54,7 +54,7 @@
   <script defer src="practicum-attendance.js?v=5"></script>
   <script defer src="practicum-roster.js?v=3"></script>
   <script defer src="practicum-review.js?v=11"></script>
-  <script defer src="admin.js?v=1.14"></script>
+  <script defer src="admin.js?v=1.16"></script>
 </head>
 <body>
   <header><div class="head"><a class="brand" href="./index.html">어랍쇼<small>청소년기관 현장실습 · 공동운영</small></a>
@@ -75,6 +75,11 @@
     </section>
     <section id="observer" class="pr-app hidden" aria-label="운영 점검 공간"></section>
     <section id="pending" class="card auth hidden"><h1>승인 대기</h1><p id="pending-text"></p><p class="muted">이메일 확인과 담당자 승인이 완료되면 접속할 수 있습니다.</p></section>
+    <section id="access-check" class="card auth hidden" aria-labelledby="access-check-title">
+      <h1 id="access-check-title">계정 권한 확인 필요</h1>
+      <p>보안을 위해 관리 화면을 잠갔습니다. 연결을 확인하고 권한을 다시 확인해 주세요. 진행 중이던 편집은 다시 열어야 할 수 있습니다.</p>
+      <button id="access-retry" class="btn primary" type="button">권한 다시 확인</button>
+    </section>
     <section id="app" class="hidden" aria-labelledby="app-title">
       <h1 id="app-title">실습 관리</h1><p id="role-info" class="muted"></p>
       <div class="note">실습생 주민등록번호·민감정보·평가 원문은 입력하지 마세요. 기관과 권한에 따라 서버에서 접근을 제한합니다.</div>

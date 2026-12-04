@@ -1,0 +1,160 @@
+const { test, expect } = require("@playwright/test");
+
+// A synthetic SDK, deliberately backed by browser storage events rather than
+// actual Supabase sessions. No production account, token or API is used.
+const sdk = `
+window.supabase = { createClient(url, publicKey, options = {}) {
+  const key = "fixture-session:" + (options.auth?.storageKey || "staff-default");
+  const handlers = new Set();
+  const active = () => localStorage.getItem(key) === "active";
+  const user = () => active() ? { id: "fixture-user" } : null;
+  const emit = event => handlers.forEach(fn => fn(event, active() ? { user: user() } : null));
+  window.addEventListener("storage", event => {
+    if (event.key === key && event.newValue === null) emit("SIGNED_OUT");
+  });
+  window.__bridgeFixture = { key, emit };
+  let demo;
+  async function getDemo() {
+    if (!demo) {
+      const { createDemo } = await import("/practicum-demo.js");
+      demo = createDemo("2026-12-05", () => 480);
+    }
+    return demo;
+  }
+  function profile() {
+    return active() ? { user_id: "fixture-user", email: "fixture@example.invalid",
+      display_name: "검증용 직원", role: "viewer", institution_id: "fixture-center",
+      status: localStorage.getItem("fixture-staff-status") || "active" } : null;
+  }
+  function from(table) {
+    const row = () => table === "staff_profiles" ? profile() : null;
+    const rows = () => table === "institutions" ? [
+      { id: "fixture-center", name: "검증 기관", is_active: true, sort_order: 1 }
+    ] : [];
+    const builder = {
+      select(){return this;}, eq(){return this;}, limit(){return this;}, order(){return this;},
+      single:async()=>({ data: row(), error: null }),
+      maybeSingle:async()=>({ data: row(), error: null }),
+      then(resolve,reject){return Promise.resolve({ data: rows(), error: null }).then(resolve,reject);}
+    };
+    return builder;
+  }
+  return {
+    auth: {
+      getUser: async () => localStorage.getItem("fixture-auth-offline") === "1"
+        ? ({ data: { user: null }, error: { message: "fixture network unavailable" } })
+        : ({ data: { user: user() }, error: null }),
+      getSession: async () => ({ data: { session: active() ? { user: user() } : null }, error: null }),
+      onAuthStateChange(fn) { handlers.add(fn); return { data: { subscription: { unsubscribe(){handlers.delete(fn);} } } }; },
+      signOut: async () => { localStorage.removeItem(key); emit("SIGNED_OUT"); return { error: null }; }
+    },
+    from,
+    async rpc(name, args) {
+      if (!active()) return { error: { message: "인증이 필요합니다." } };
+      if (name === "practicum_observer_access") return { data: { login_id: "fixture-observer", scope_name: "재단 전체" } };
+      if (name === "practicum_observer_overview") return { data: { today: "2026-12-05",
+        as_of: "2026-12-05T01:00:00Z", institution_options: [], cohort_options: [], institutions: [] } };
+      const model = await getDemo();
+      if (name === "practicum_home") return { data: [model.person] };
+      if (name === "practicum_save") localStorage.setItem("fixture-save-count", String(Number(localStorage.getItem("fixture-save-count") || 0) + 1));
+      return model.db.rpc(name, args || {});
+    }
+  };
+}};`;
+
+const keys = {
+  staff: "fixture-session:staff-default",
+  trainee: "fixture-session:eorapshow-trainee-session",
+  observer: "fixture-session:eorapshow-observer-session"
+};
+
+test.beforeEach(async ({ context }) => {
+  await context.route("**/fixture-sdk.js", route => route.fulfill({
+    status: 200, contentType: "text/javascript; charset=utf-8", body: sdk
+  }));
+  await context.route("https://bridge-fixture.supabase.co/**", route => route.abort());
+});
+
+async function seed(page, roles) {
+  await page.goto("/healthz");
+  await page.evaluate(names => names.forEach(key => localStorage.setItem(key, "active")), roles.map(role => keys[role]));
+}
+
+test("staff sign-out propagates to a second staff tab without ending trainee or observer sessions", async ({ page, context }) => {
+  await seed(page, ["staff", "trainee", "observer"]);
+  const second = await context.newPage();
+  const trainee = await context.newPage();
+  const observer = await context.newPage();
+  await page.goto("/admin.html");
+  await second.goto("/admin.html");
+  await trainee.goto("/trainee.html");
+  await observer.goto("/admin.html?mode=observer");
+  await expect(page.locator("#app")).toBeVisible();
+  await expect(second.locator("#app")).toBeVisible();
+  await expect(trainee.getByText("가상 실습생", { exact: false }).first()).toBeVisible();
+  await expect(observer.getByText("fixture-observer", { exact: false })).toBeVisible();
+  expect(await Promise.all([page, trainee, observer].map(tab => tab.evaluate(() => window.__bridgeFixture.key)))).toEqual([keys.staff, keys.trainee, keys.observer]);
+  await page.getByRole("button", { name: "로그아웃", exact: true }).click();
+  await expect(page.locator("#login")).toBeVisible();
+  await expect(second.locator("#login")).toBeVisible();
+  await expect(second.locator("#identity")).toBeEmpty();
+  await expect(second.locator("#content")).toBeEmpty();
+  await expect(trainee.getByText("가상 실습생", { exact: false }).first()).toBeVisible();
+  await expect(observer.getByText("fixture-observer", { exact: false })).toBeVisible();
+  expect(await second.evaluate(k => [localStorage.getItem(k.trainee), localStorage.getItem(k.observer)], keys)).toEqual(["active", "active"]);
+});
+
+test("trainee remote sign-out removes unsaved text and shows the warning without caching the text", async ({ page, context }) => {
+  // Keep the draft in the deterministic pre-autosave interval.
+  await page.addInitScript(() => {
+    const original = window.setTimeout.bind(window);
+    window.setTimeout = (fn, delay, ...args) => original(fn, delay === 900 ? 60000 : delay, ...args);
+  });
+  await seed(page, ["trainee"]);
+  const second = await context.newPage();
+  await second.goto("/healthz");
+  await page.goto("/trainee.html");
+  await page.locator('article[data-diary-day="2026-12-05"]').getByRole("button", { name: "이어서 작성", exact: true }).click();
+  const draft = "가상 미저장 검증 문장";
+  await page.locator("textarea").first().fill(draft);
+  await second.evaluate(key => localStorage.removeItem(key), keys.trainee);
+  await expect(page.getByRole("heading", { name: "실습생 로그인" })).toBeVisible();
+  await expect(page.getByText("저장되지 않은 내용이 있을 수 있습니다.", { exact: false })).toBeVisible();
+  await expect(page.locator("textarea")).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem("fixture-save-count"))).toBeNull();
+  expect(await page.evaluate(text => [localStorage, sessionStorage].some(store =>
+    Object.keys(store).some(key => String(store.getItem(key)).includes(text))), draft)).toBe(false);
+});
+
+test("staff status change is rechecked on focus and removes the previous management view", async ({ page }) => {
+  await seed(page, ["staff"]);
+  await page.goto("/admin.html");
+  await expect(page.locator("#app")).toBeVisible();
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-staff-status", "rejected");
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page.locator("#pending")).toBeVisible();
+  await expect(page.locator("#pending-text")).toContainText("거절");
+  await expect(page.locator("#app")).toBeHidden();
+  await expect(page.locator("#content")).toBeEmpty();
+});
+
+
+test("staff token refresh failure locks management until access can be checked again", async ({ page }) => {
+  await seed(page, ["staff"]);
+  await page.goto("/admin.html");
+  await expect(page.locator("#app")).toBeVisible();
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-auth-offline", "1");
+    window.__bridgeFixture.emit("TOKEN_REFRESHED");
+  });
+  await expect(page.locator("#access-check")).toBeVisible();
+  await expect(page.locator("#app")).toBeHidden();
+  await expect(page.locator("#identity")).toBeEmpty();
+  await page.evaluate(() => localStorage.removeItem("fixture-auth-offline"));
+  await page.getByRole("button", { name: "권한 다시 확인" }).click();
+  await expect(page.locator("#app")).toBeVisible();
+  await expect(page.locator("#access-check")).toBeHidden();
+  await expect(page.locator("#identity")).toContainText("검증용 직원");
+});
