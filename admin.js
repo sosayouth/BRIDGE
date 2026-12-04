@@ -99,6 +99,44 @@
     if(!state.filter)throw Error("소속기관이 지정되지 않았습니다. 관리자가 계정 설정을 확인해야 합니다.");
     show("app"); buildNavigation(); await load();
   }
+  let checkingStaffAccess=false;
+  async function checkStaffAccess(){
+    const previous=state.profile;
+    if(document.hidden||checkingStaffAccess||!previous||!state.user)return;
+    checkingStaffAccess=true;
+    try{
+      const user=await state.db.auth.getUser();
+      if(state.profile!==previous)return;
+      if(user.error)throw user.error;
+      let next=null;
+      if(user.data?.user?.id===previous.user_id){
+        const profile=await state.db.from("staff_profiles")
+          .select("user_id,role,institution_id,status")
+          .eq("user_id",previous.user_id).maybeSingle();
+        if(state.profile!==previous)return;
+        if(profile.error)throw profile.error;
+        next=profile.data;
+      }
+      if(!next||["user_id","role","institution_id","status"].some(key=>next[key]!==previous[key])){
+        // Rebuild from the server's current authorization; never keep the old private view visible.
+        show("login");
+        $("identity").textContent="";
+        $("logout").classList.add("hidden");
+        $("content").replaceChildren();
+        $("tabs").replaceChildren();
+        $("role-info").textContent="";
+        const dialog=$("editor"),form=$("editor-form");
+        if(dialog.open)dialog.close();
+        form.replaceChildren();form.onsubmit=null;
+        $("editor-title").textContent="";
+        document.querySelectorAll(".pr-print-only").forEach(node=>node.remove());
+        state.user=null;state.profile=null;
+        location.reload();
+      }
+    }catch{
+      if(state.profile===previous)message("현재 계정 권한을 다시 확인하지 못했습니다. 연결 상태를 확인해 주세요.",true);
+    }finally{checkingStaffAccess=false;}
+  }
   function buildNavigation(){
     $("role-info").textContent=(roles[state.profile.role]||"")+" · "+(isGlobal()?"전체기관":centerName(state.profile.institution_id))+" · 서버 저장";
     const tabs=[["summary","운영 홈"],["people","기관별 명단"],["instructors","강의 담당자"],["monthly","월별 실습 실적"],["cohorts","실습 운영"]];
@@ -1062,7 +1100,10 @@
         redirectTo:location.origin+location.pathname
       });message(result.error?"재설정 요청 실패: "+result.error.message:"비밀번호 재설정 메일을 확인해 주세요.",!!result.error);
     });
+    window.addEventListener("focus",checkStaffAccess);
+    document.addEventListener("visibilitychange",checkStaffAccess);
     state.db.auth.onAuthStateChange(event=>{
+      if(event==="TOKEN_REFRESHED")setTimeout(checkStaffAccess,0);
       if(event==="SIGNED_OUT"){
         show("login");
         $("identity").textContent="";
