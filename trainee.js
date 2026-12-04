@@ -490,14 +490,29 @@
     }
     const writingNote = work.day ? "diary" : "report";
     inputs.append(encouragementNote(work.status === "changes" ? "feedback" : writingNote));
+    const diaryLabels = {
+      goal: "오늘의 목표",
+      activities: "오늘 한 일과 맡은 역할",
+      learning: "배운 점과 느낀 점"
+    };
+    const fieldLabel = def => (work.day && diaryLabels[def.key]) || def.label;
+    const additional = work.day && work.fields.some(def => !def.required) ? el("details", null, "pr-detail") : null;
+    if (additional) additional.append(el("summary", "추가 기록(선택)"));
     work.fields.forEach(def => {
       const area = el("textarea");
       area.value = work.draft[def.key] || "";
       area.maxLength = 24000;
       area.addEventListener("input", markChanged);
       controls.set(def.key, area);
-      inputs.append(field(def.label + (def.required ? " *" : ""), area));
+      const entry = field(fieldLabel(def) + (def.required ? " *" : ""), area);
+      if (additional && !def.required) {
+        additional.append(entry);
+        if (area.value.trim()) additional.open = true;
+      } else {
+        inputs.append(entry);
+      }
     });
+    if (additional) inputs.append(additional);
     if (!work.day) {
       const upload = input("file");
       upload.accept = ".pdf,application/pdf";
@@ -555,7 +570,7 @@
       if (!attachment) {
         const empty = work.fields.find(def => def.required && !controls.get(def.key).value.trim());
         if (empty) {
-          message(notice, empty.label + " 항목을 작성해 주세요.", true);
+          message(notice, fieldLabel(empty) + " 항목을 작성해 주세요.", true);
           controls.get(empty.key).focus();
           return;
         }
