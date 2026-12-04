@@ -145,7 +145,12 @@
         state.tab==="monthly"?"*":"*");
       if(state.tab==="people")peopleView(box);
       if(state.tab==="monthly")monthlyView(box);
-      if(state.tab==="cohorts")cohortView(box);
+      if(state.tab==="cohorts"){
+        cohortView(box);
+        if(state.profile?.role==="super_admin"&&!(await cleanupDeletedCohortFiles())){
+          message("삭제된 차수의 첨부파일 정리가 남아 있습니다. 실습 운영을 다시 열면 정리를 재시도합니다.",true);
+        }
+      }
     }catch(e){message("자료를 불러오지 못했습니다: "+e.message,true);}
   }
   function table(box,headers,records,makeCells){
@@ -296,15 +301,52 @@
   function canDeleteCohort(cohort){
     return canManage()&&(isGlobal()||cohort.institution_id===state.profile.institution_id);
   }
+  let cohortCleanupTask;
+  function cleanupDeletedCohortFiles(){
+    if(!cohortCleanupTask){
+      const db=state.db;
+      async function readBatch(){
+        const {data,error}=await db.rpc("practicum_cohort_cleanup_batch");
+        if(error||!Array.isArray(data))throw Error("첨부파일 정리 목록을 확인하지 못했습니다.");
+        return data;
+      }
+      cohortCleanupTask=(async()=>{
+        let batch=await readBatch();
+        while(batch.length){
+          const {error}=await db.storage.from("practicum-submissions").remove(batch);
+          if(error)throw error;
+          const remaining=await readBatch();
+          if(remaining.some(path=>batch.includes(path)))return false;
+          batch=remaining;
+        }
+        return true;
+      })().catch(()=>false).finally(()=>{cohortCleanupTask=null;});
+    }
+    return cohortCleanupTask;
+  }
   async function deleteCohort(cohort,control){
     if(control.disabled||!canDeleteCohort(cohort))return;
     const label=[centerName(cohort.institution_id),cohort.year+"년",cohort.name].join(" · ");
-    if(!window.confirm(label+" 차수를 삭제할까요?\n실습일과 차수별 설정도 함께 삭제됩니다."))return;
-
+    const params={p_cohort:cohort.id,p_name:cohort.name};
+    let operation="practicum_delete_cohort";
+    let details="실습일과 차수별 설정도 함께 삭제됩니다.";
     control.disabled=true;
-    message("");
     try{
-      const {data,error}=await state.db.rpc("practicum_delete_cohort",{p_cohort:cohort.id,p_name:cohort.name});
+      if(state.profile.role==="super_admin"){
+        const {data:impact,error}=await state.db.rpc("practicum_cohort_purge_preview",params);
+        if(error)throw error;
+        if(!impact||typeof impact.people!=="number")throw Error("삭제 범위를 확인하지 못했습니다. 목록을 새로고침해 주세요.");
+        details=["함께 영구 삭제되는 자료",
+          "명단 "+impact.people+"명 · 계정 연결 "+impact.enrollments+"건",
+          "출석 "+impact.attendance+"건 · 출석 수정 요청 "+impact.attendance_requests+"건",
+          "일지·보고서 "+impact.work_items+"건 · 첨부파일 "+impact.files+"개",
+          "실습일·제출 설정과 일지·보고서 제출 및 검토 이력도 함께 삭제됩니다."].join("\n");
+        operation="practicum_purge_cohort";
+        params.p_expected_impact=impact;
+      }
+      if(!window.confirm(label+" 차수를 삭제할까요?\n"+details))return;
+      message("");
+      const {data,error}=await state.db.rpc(operation,params);
       if(error)throw error;
       if(data!==true)throw Error("차수 삭제 결과를 확인할 수 없습니다. 목록을 새로고침해 주세요.");
       if(!state.profile)return;
