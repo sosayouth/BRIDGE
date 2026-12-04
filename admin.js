@@ -306,9 +306,10 @@
     } else toolbar(box,"실습 운영",()=>openEditor("cohorts"));
     table(box,["기관","연도","차수","시작일","종료일","관리"],state.rows,c=>{
       const settings=canEdit()?actions(()=>openEditor("cohorts",c)):"조회 전용";
-      if(canManage()&&practicum)settings.append(button("실습 준비",()=>{
-        practicum.mount({db:state.db,box,cohort:c,onBack:load,centers,initialTab:"prepare"});
-      }));
+      if(canManage()&&practicum){
+        const open=initialTab=>practicum.mount({db:state.db,box,cohort:c,onBack:load,centers,initialTab});
+        settings.append(button("실습 준비",()=>open("prepare")),button("실습 마감 확인",()=>open("closeout")));
+      }
       if(canEdit()&&practicum)settings.append(button("일지·보고서 검토",()=>{
         practicum.mount({db:state.db,box,cohort:c,onBack:load,centers});
       }));

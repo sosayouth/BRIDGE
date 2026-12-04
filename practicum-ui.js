@@ -94,6 +94,34 @@
     return (hours ? hours + "시간 " : "") + rest + "분";
   }
 
+  const practiceStandards = Object.freeze({ days: 15, minutes: 130 * 60, minDayMinutes: 4 * 60, maxDayMinutes: 8 * 60 });
+
+  function confirmedPractice(items, today) {
+    const dates = new Map();
+    for (const item of items) {
+      if (item.status === "reviewed" && item.day && item.day <= today && !dates.has(item.day)) {
+        dates.set(item.day, Number.isInteger(item.minutes) ? item.minutes : 0);
+      }
+    }
+    let days = 0;
+    let minutes = 0;
+    let checkDays = 0;
+    for (const value of dates.values()) {
+      if (value > 0) {
+        days += 1;
+        minutes += value;
+      }
+      if (value < practiceStandards.minDayMinutes || value > practiceStandards.maxDayMinutes) checkDays += 1;
+    }
+    const missingDays = Math.max(0, practiceStandards.days - days);
+    const missingMinutes = Math.max(0, practiceStandards.minutes - minutes);
+    const missing = [
+      ...(missingDays ? [missingDays + "일"] : []),
+      ...(missingMinutes ? [formatMinutes(missingMinutes)] : [])
+    ];
+    return { days, minutes, checkDays, shortfall: missing.length ? missing.join(" · ") + " 부족" : "" };
+  }
+
   function diaryMinutes(start, end, rest) {
     const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
     const pause = rest || "0";
@@ -327,5 +355,5 @@
     });
     return section;
   }
-  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint };
+  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice };
 })();

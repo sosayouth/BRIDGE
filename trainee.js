@@ -2,7 +2,8 @@
   "use strict";
   const ui = window.EorapPracticum;
   const attendance = window.EorapPracticumAttendance;
-  const { el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, download, versionList, formatMinutes, diaryMinutes } = ui;
+  const { el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, download, versionList,
+    formatMinutes, diaryMinutes, practiceStandards, confirmedPractice } = ui;
   const $ = id => document.getElementById(id);
   const box = $("trainee-content");
   const notice = $("trainee-notice");
@@ -250,17 +251,19 @@
       ...urgent.map(item => workCard(item, (item.day ? item.day + " 실습일지" : item.title) +
         " · " + urgentLabel(item, dueDays(item, today))))
     ];
-    const confirmed = eligible.filter(item => item.day && item.status === "reviewed")
-      .reduce((total, item) => total + (item.minutes ?? 0), 0);
+    const { days, minutes: confirmed, shortfall } = confirmedPractice(eligible, today);
     const awaiting = eligible.filter(item => item.day && item.status === "submitted")
       .reduce((total, item) => total + (item.minutes ?? 0), 0);
     const time = panel(el("h2", "내 실습시간"), el("p", "확인 " + formatMinutes(confirmed) +
-      " / 목표 " + formatMinutes(target), "pr-time-total"));
+      " / 차수 목표 " + formatMinutes(target), "pr-time-total"));
     const meter = el("progress", null, "pr-time-meter");
     meter.max = target;
     meter.value = Math.min(confirmed, target);
     meter.setAttribute("aria-label", "목표 대비 확인된 실습시간");
-    time.append(meter);
+    time.append(meter,
+      el("p", "지도자 확인 " + days + "일 · 공식 최소 기준 " + practiceStandards.days + "일과 "
+        + formatMinutes(practiceStandards.minutes), "pr-muted"),
+      el("p", shortfall ? "공식 기준까지 " + shortfall : "최소 일수·시간에 도달했습니다. 이수 여부는 실습기관에서 확인합니다.", "pr-note"));
     if (awaiting) time.append(el("p", "검토 대기 " + formatMinutes(awaiting), "pr-muted"));
     const timeNote = confirmed > 0 ? encouragementNote("time") : null;
     if (timeNote) time.append(timeNote);

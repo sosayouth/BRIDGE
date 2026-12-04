@@ -1,6 +1,7 @@
 (() => {
   "use strict";
-  const { el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, versionList, printBundle } = window.EorapPracticum;
+  const { el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, versionList,
+    printBundle, showPrint, formatMinutes, practiceStandards, confirmedPractice } = window.EorapPracticum;
   const names = {
     missing: "미작성", draft: "임시저장", submitted: "검토 대기",
     changes: "보완 요청", reviewed: "검토 완료", scheduled: "예정"
@@ -41,6 +42,7 @@
   }
 
   const cohortFields = "id,institution_id,year,name,start_date,end_date,target_hours";
+  const minimumLabel = "공식 최소 기준은 " + practiceStandards.days + "일 · " + formatMinutes(practiceStandards.minutes) + "입니다.";
 
   function cohortForm({ centers, institution, record, label, onSave }) {
     const center = select(centers, institution);
@@ -51,7 +53,7 @@
     const start = input("date", record?.start_date || "");
     const end = input("date", record?.end_date || "");
     start.required = end.required = !record;
-    const hours = input("number", String(record?.target_hours ?? 130));
+    const hours = input("number", String(record?.target_hours ?? practiceStandards.minutes / 60));
     hours.min = "1";
     hours.step = "1";
     hours.required = true;
@@ -60,8 +62,17 @@
       year: record?.year ?? Number(start.value.slice(0, 4)), name: name.value.trim(),
       start_date: start.value || null, end_date: end.value || null, target_hours: hours.valueAsNumber
     }, control));
+    const goalNote = el("p");
+    const updateGoalNote = () => {
+      const belowMinimum = hours.valueAsNumber > 0 && hours.valueAsNumber * 60 < practiceStandards.minutes;
+      goalNote.className = belowMinimum ? "pr-alert" : "pr-muted";
+      goalNote.textContent = belowMinimum ? "입력한 목표시간이 " + formatMinutes(practiceStandards.minutes)
+        + "보다 적습니다. 공식 현장실습 차수의 목표시간을 확인해 주세요." : minimumLabel;
+    };
+    hours.addEventListener("input", updateGoalNote);
+    updateGoalNote();
     form.append(layout("pr-grid", field("기관", center), field("차수명", name),
-      field("시작일", start), field("종료일", end), field("목표 실습시간 (시간)", hours)), submit);
+      field("시작일", start), field("종료일", end), field("목표 실습시간 (시간)", hours)), goalNote, submit);
     return form;
   }
 
@@ -150,6 +161,7 @@
       if (state.board.can_manage) tabs.push(["prepare", "실습 준비"], ["access", "실습생 등록·계정"],
         ["calendar", "실습일·일지 마감"], ["reports", "제출할 보고서 설정"]);
       if (state.board.can_manage && attendance) tabs.push(["attendance", "출석·퇴근 기록"]);
+    if (state.board.can_manage) tabs.push(["closeout", "실습 마감 확인"]);
       if (!tabs.some(([key]) => key === state.tab)) state.tab = "progress";
       heading.textContent = cohort.name + " · " + tabs.find(([key]) => key === state.tab)[1];
       const nav = el("nav", null, "pr-row pr-nav");
@@ -166,7 +178,7 @@
         if (state.tab === key) item.setAttribute("aria-current", "page");
         nav.append(item);
       });
-      const view = { progress, prepare, access, calendar, reports,
+      const view = { progress, prepare, access, calendar, reports, closeout,
         attendance: () => attendance.managerPanel({ db, cohort, table, roster: state.board.roster,
           institution: centers.find(([id]) => id === cohort.institution_id)?.[1], selection: attendanceSelection })
       }[state.tab];
@@ -188,6 +200,56 @@
         }, control)
       });
       return layout("", panel(el("h3", "차수와 실습기간"), period), calendar(), reports(), access());
+    }
+
+    function closeout() {
+      const { roster, items, today } = state.board;
+      const learnerItems = new Map(roster.map(person => [person.id, []]));
+      for (const item of items) learnerItems.get(item.person_id)?.push(item);
+      const rows = roster.map(person => {
+        const records = learnerItems.get(person.id);
+        const totals = confirmedPractice(records, today);
+        const outstanding = records.filter(item => (!item.day || item.day <= today) && item.status !== "reviewed").length;
+        return { person, totals, outstanding };
+      });
+      const guide = el("a", "공식 이력 등록·확인서 안내", "pr-btn");
+      guide.href = "./index.html#official";
+      const controls = layout("pr-row", guide);
+      const summary = panel(el("h3", "실습생별 마감 확인"),
+        el("p", minimumLabel + " 검토 완료 일지에 기록된 일수와 시간을 모았습니다.", "pr-note"),
+        el("p", "하루 인정시간은 원칙적으로 4~8시간입니다. 범위를 벗어나거나 시간이 비어 있는 기록은 운영계획과 대조해 주세요.", "pr-muted"),
+        controls);
+      if (!rows.length) {
+        summary.append(el("p", "이 차수에 등록된 실습생이 없습니다.", "pr-muted"));
+        return summary;
+      }
+
+      const status = ({ shortfall, checkDays }) =>
+        [shortfall, checkDays ? "일별 시간 확인 " + checkDays + "일" : ""].filter(Boolean).join(" · ") || "최소 일수·시간 도달";
+      summary.append(table(
+        ["실습생", "확인 일수", "확인 시간", "기준 점검", "미완료 일지·보고서", "기록"],
+        rows, ({ person, totals, outstanding }) => [
+          person.name, totals.days + "일", formatMinutes(totals.minutes), status(totals), outstanding + "건",
+          button("일지·보고서 보기", () => {
+            Object.assign(state, { tab: "progress", learner: person.id, kind: "", filter: "", reviewOnly: false, page: 0 });
+            render();
+            heading.focus();
+          })
+        ]));
+      controls.append(button("마감 점검표 인쇄", event => run(() => {
+        const institution = centers.find(([id]) => id === cohort.institution_id)?.[1] || cohort.institution_id;
+        const record = table(["실습생", "일수", "시간", "기준 점검", "평가서 발송일", "이력 등록일", "확인서 발급일"],
+          rows, ({ person, totals }) => [
+            person.name, totals.days + "일", formatMinutes(totals.minutes), status(totals), "", "", ""
+          ]);
+        const sheet = layout("pr-attendance-print", el("h1", "현장실습 마감 점검표"),
+          el("p", [institution, cohort.name, today].join(" · ")),
+          el("p", "검토 완료 일지 집계입니다. 대학에 평가서를 발송하고 공식 시스템에서 처리한 날짜를 기재하세요."),
+          record);
+        showPrint(layout("pr-print-only", sheet));
+      }, event.currentTarget)));
+      summary.append(el("p", "종료 처리 후 평가서 발송일, 공식 이력 등록일, 확인서 발급일을 점검표에 기재할 수 있습니다.", "pr-muted"));
+      return summary;
     }
 
     function progress() {
@@ -653,8 +715,19 @@
       deadlineForm.append(layout("pr-grid", field("실습일로부터 며칠 뒤", delay),
         field("일지 마감 시각 (한국시간)", time)), deadlineSubmit);
 
+      const plannedDays = days.filter(day => !day.cancelled).length;
+      const dayNote = "저장된 실습일 " + plannedDays + "일 · 최소 " + practiceStandards.days + "일";
+      const scheduleExample = plannedDays
+        ? "저장된 실습일을 하루 8시간으로 운영할 경우 총 " + formatMinutes(plannedDays * 8 * 60) + "입니다."
+        : "예를 들어 하루 8시간씩 15일을 운영하면 총 120시간입니다.";
       const schedule = panel(el("h3", "실습일 등록"),
-        el("p", "센터 운영일인 화~토요일을 기준으로 채우거나, 실제 일정을 직접 입력할 수 있습니다.", "pr-muted"), dateForm);
+        el("p", "센터 운영일인 화~토요일을 기준으로 채우거나, 실제 일정을 직접 입력할 수 있습니다.", "pr-muted"),
+        el("p", plannedDays < practiceStandards.days
+          ? dayNote + " · " + (practiceStandards.days - plannedDays) + "일 추가 필요" : dayNote,
+          plannedDays < practiceStandards.days ? "pr-alert" : "pr-note"),
+        el("p", scheduleExample + " 휴게시간을 빼고 실제 예정시간이 " + formatMinutes(practiceStandards.minutes)
+          + " 이상인지 확인해 주세요.", "pr-muted"),
+        dateForm);
       const settings = panel(el("h3", "일지 마감 기준"),
         el("p", "기본은 실습일 7일 뒤 오후 6시입니다. 0일은 실습일 당일을 뜻합니다. 기준을 바꾸면 이 차수에 등록된 실습일에도 적용됩니다.", "pr-muted"),
         deadlineForm);
