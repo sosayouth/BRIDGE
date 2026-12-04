@@ -41,7 +41,9 @@ window.supabase = { createClient(url, publicKey, options = {}) {
   }
   return {
     auth: {
-      getUser: async () => ({ data: { user: user() }, error: null }),
+      getUser: async () => localStorage.getItem("fixture-auth-offline") === "1"
+        ? ({ data: { user: null }, error: { message: "fixture network unavailable" } })
+        : ({ data: { user: user() }, error: null }),
       getSession: async () => ({ data: { session: active() ? { user: user() } : null }, error: null }),
       onAuthStateChange(fn) { handlers.add(fn); return { data: { subscription: { unsubscribe(){handlers.delete(fn);} } } }; },
       signOut: async () => { localStorage.removeItem(key); emit("SIGNED_OUT"); return { error: null }; }
@@ -136,4 +138,23 @@ test("staff status change is rechecked on focus and removes the previous managem
   await expect(page.locator("#pending-text")).toContainText("거절");
   await expect(page.locator("#app")).toBeHidden();
   await expect(page.locator("#content")).toBeEmpty();
+});
+
+
+test("staff token refresh failure locks management until access can be checked again", async ({ page }) => {
+  await seed(page, ["staff"]);
+  await page.goto("/admin.html");
+  await expect(page.locator("#app")).toBeVisible();
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-auth-offline", "1");
+    window.__bridgeFixture.emit("TOKEN_REFRESHED");
+  });
+  await expect(page.locator("#access-check")).toBeVisible();
+  await expect(page.locator("#app")).toBeHidden();
+  await expect(page.locator("#identity")).toBeEmpty();
+  await page.evaluate(() => localStorage.removeItem("fixture-auth-offline"));
+  await page.getByRole("button", { name: "권한 다시 확인" }).click();
+  await expect(page.locator("#app")).toBeVisible();
+  await expect(page.locator("#access-check")).toBeHidden();
+  await expect(page.locator("#identity")).toContainText("검증용 직원");
 });
