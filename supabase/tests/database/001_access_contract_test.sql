@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select extensions.plan(20);
+select extensions.plan(24);
 
 select extensions.ok(
   coalesce((select relrowsecurity from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname='people'), false),
@@ -103,6 +103,26 @@ select extensions.ok(
 select extensions.ok(
   not exists (select 1 from pg_policies where schemaname='storage' and tablename='objects' and ('anon'=any(roles) or 'public'=any(roles))),
   'no anonymous storage policy on submissions'
+);
+
+select extensions.ok(
+  exists (select 1 from pg_tables where schemaname='public' and tablename='audit_logs' and rowsecurity),
+  'audit log table remains protected by RLS'
+);
+
+select extensions.ok(
+  not has_table_privilege('anon','public.audit_logs','SELECT'),
+  'audit log is not readable by anonymous role'
+);
+
+select extensions.ok(
+  not has_table_privilege('anon','public.audit_logs','INSERT,UPDATE,DELETE,TRUNCATE') and not has_table_privilege('authenticated','public.audit_logs','INSERT,UPDATE,DELETE,TRUNCATE'),
+  'audit log rejects direct client writes'
+);
+
+select extensions.ok(
+  not exists (select 1 from pg_policies where schemaname='public' and tablename='audit_logs' and cmd in ('ALL','INSERT','UPDATE','DELETE') and ('anon'=any(roles) or 'authenticated'=any(roles) or 'public'=any(roles))),
+  'audit log has no client write policy'
 );
 
 select * from extensions.finish();
