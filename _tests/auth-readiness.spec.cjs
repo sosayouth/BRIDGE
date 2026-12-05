@@ -195,3 +195,22 @@ test("the learner UI requires reviewed diary time, at least 15 valid days and 13
   const outlier=confirmedPractice([{...all[0],minutes:600}],"2026-12-05");
   assert.equal(outlier.checkDays,1);
 });
+
+
+test("stale work/review/purge conflicts never use retryable SQLSTATE 40001",()=>{
+  const sources=[
+    "backend/eorapshow_practicum_workflow.sql",
+    "backend/eorapshow_practicum_portal_v1.sql",
+    "backend/eorapshow_practicum_purge_cohort.sql"
+  ];
+  for(const file of sources){
+    const sql=fs.readFileSync(path.resolve(__dirname,"..",file),"utf8");
+    assert.doesNotMatch(sql,/errcode\s*=\s*'40001'/,
+      file+": serialization_failure is retryable by PostgREST");
+    assert.match(sql,/errcode\s*=\s*'PT422'/,
+      file+": stale revisions need non-retryable 422 response");
+  }
+  const original=require("../scripts/render-real-practicum-fixture.cjs").render();
+  assert.doesNotMatch(original,/errcode\s*=\s*'40001'/);
+  assert.match(original,/errcode\s*=\s*'PT422'/);
+});
