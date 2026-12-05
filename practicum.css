@@ -168,6 +168,15 @@
 /* Mobile workspaces: keep navigation visible, actions touch-friendly and tables locally scrollable.
    Screen-only rules leave A4 printing and desktop layouts unchanged. */
 @media screen and (max-width: 640px) {
+  #app #tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:14px 0; }
+  #app #tabs .btn { min-width:0; min-height:44px; padding:9px 6px; font-size:.9rem; overflow-wrap:anywhere; }
+  #app #content, #app #content .card, #app #content .stat { min-width:0; overflow-wrap:anywhere; }
+  #app #content .stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  #app #content .stat { padding:12px; }
+  #app #content .stat strong { font-size:1.3rem; line-height:1.4; }
+  #app #content .scroll { max-width:100%; overscroll-behavior-inline:contain; }
+  #app #content .scroll .btn { min-height:44px; }
+  #app > .toolbar .field { flex:1 1 160px; min-width:0; }
   .pr-shell { padding: 18px 12px 42px; }
   .pr-header-inner { padding: 12px; gap: 8px; }
   .pr-app, .pr-panel, .pr-grid > *, .pr-row > *, .pr-scroll { min-width: 0; }
@@ -188,6 +197,7 @@
   .pr-table :is(th, td) { padding: 8px; overflow-wrap: anywhere; }
 }
 @media screen and (max-width: 360px) {
+  #app #content .stats { grid-template-columns:minmax(0,1fr); }
   .pr-nav { gap: 6px; }
   .pr-grid:has(> .pr-stat):not(:has(> :not(.pr-stat))) { grid-template-columns: minmax(0, 1fr); }
 }
