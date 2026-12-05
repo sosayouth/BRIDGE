@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "system": "eorapshow-bridge",
+  "environment": {
+    "type": "isolated-auth",
+    "separate_from_production": false,
+    "approved": false,
+    "destruction_plan_approved": false,
+    "recovery_drill_passed": false
+  },
+  "approvals": {
+    "operations": false,
+    "security": false
+  },
+  "cases": [
+    {
+      "id": "E2E-01",
+      "role": "trainee",
+      "purpose": "individual invitation link, first password and assigned cohort",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "E2E-02",
+      "role": "trainee",
+      "purpose": "recovery link changes password, previous password rejected",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "E2E-03",
+      "role": "trainee",
+      "purpose": "expired, replayed and wrong-type links rejected",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "E2E-04",
+      "role": "trainee",
+      "purpose": "email and telephone sign-in, rate limit and identity concealment",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "E2E-05",
+      "role": "instructor",
+      "purpose": "institution access and foreign-cohort write denied",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "E2E-06",
+      "role": "super_admin",
+      "purpose": "primary and backup MFA enrollment, loss and recovery drill",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "E2E-07",
+      "role": "observer",
+      "purpose": "read only, scope restriction and immediate revocation",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "E2E-08",
+      "role": "super_admin",
+      "purpose": "server-side purge AAL1 denial and AAL2 active session acceptance",
+      "status": "not_run",
+      "evidence_id": null
+    }
+  ]
+}
