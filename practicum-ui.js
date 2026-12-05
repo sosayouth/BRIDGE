@@ -109,6 +109,30 @@
     return { days: count, targetMinutes: goalMinutes, capacityMinutes, requiredDays,
       missingDays: Math.max(0, requiredDays - count), missingMinutes: Math.max(0, goalMinutes - capacityMinutes) };
   }
+  const taskCalendar = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit"
+  });
+  function traineeTasks(items, today, canWrite, now = Date.now()) {
+    const groups = { overdue: [], corrections: [], today: [], soon: [], later: [], unknown: [] };
+    if (!canWrite) return groups;
+    for (const item of Array.isArray(items) ? items : []) {
+      if (!item || (item.day && item.day > today) ||
+          !["missing", "draft", "changes"].includes(item.status)) continue;
+      const due = typeof item.due_at === "string" ? Date.parse(item.due_at) : NaN;
+      const days = Number.isFinite(due) ? Math.round((Date.parse(taskCalendar.format(new Date(due))) - Date.parse(today)) / 86400000) : NaN;
+      const group = item.status === "changes" ? "corrections"
+        : !Number.isFinite(days) ? "unknown"
+        : due <= now || days < 0 ? "overdue"
+        : item.day === today || days === 0 ? "today"
+        : days <= 2 ? "soon" : "later";
+      groups[group].push({item, due, days});
+    }
+    for (const entries of Object.values(groups)) entries.sort((a,b) =>
+      (Number.isFinite(a.due) ? a.due : Infinity) - (Number.isFinite(b.due) ? b.due : Infinity) ||
+      String(a.item.day || a.item.title || "").localeCompare(String(b.item.day || b.item.title || ""), "ko"));
+    return groups;
+  }
+
   function confirmedPractice(items, today, targetMinutes = practiceStandards.minutes) {
     const goalMinutes = effectiveTargetMinutes(targetMinutes);
     const dates = new Map();
@@ -394,5 +418,5 @@
     });
     return section;
   }
-  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice };
+  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks };
 })();
