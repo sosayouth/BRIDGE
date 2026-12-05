@@ -38,7 +38,11 @@
       body.append(line);
     });
     node.append(head, body);
-    return layout("pr-scroll", node);
+    const scroll = layout("pr-scroll", node);
+    scroll.tabIndex = 0;
+    scroll.setAttribute("role","region");
+    scroll.setAttribute("aria-label",headers.slice(0,3).join(" · ")+" 표 (가로 스크롤 가능)");
+    return scroll;
   }
 
   const cohortFields = "id,institution_id,year,name,start_date,end_date,target_hours";
@@ -175,6 +179,7 @@
           state.profileRequest = null;
           say("");
           render();
+          heading.focus();
         }, state.tab === key);
         if (state.tab === key) item.setAttribute("aria-current", "page");
         nav.append(item);
