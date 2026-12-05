@@ -254,3 +254,21 @@ test("real TOTP MFA gate stays on disposable GoTrue with an unchanged original A
   assert.match(spec,/different-fixture-key-not-real-secret-2026/);
   assert.doesNotMatch(spec,/delete from public\.cohorts|practicum_purge_cohort/);
 });
+
+
+test("isolated GoTrue dual-factor recovery is real MFA, never a production or physical-device claim",()=>{
+  const source=fs.readFileSync(path.resolve(__dirname,"..","_tests","isolated-gotrue-totp-aal2.spec.cjs"),"utf8");
+  const workflow=fs.readFileSync(path.resolve(__dirname,"..",".github","workflows","bridge-gotrue-isolated.yml"),"utf8");
+  assert.match(workflow,/GOTRUE_MFA_MAX_ENROLLED_FACTORS=10/);
+  assert.match(workflow,/node --test _tests\/isolated-gotrue-totp-aal2\.spec\.cjs/);
+  assert.match(source,/two actual GoTrue TOTP factors:/);
+  assert.match(source,/Recovery factor has a different seed/);
+  assert.match(source,/AAL1 cannot remove an already verified second factor/);
+  assert.match(source,/Removed factor can never be challenged again/);
+  assert.match(source,/Surviving recovery factor restores AAL2/);
+  assert.match(source,/Recovered AAL2 never bypasses staff suspension/);
+  assert.match(source,/afterTotpStep\(\)/);
+  assert.match(source,/Refuse MFA testing against non-loopback endpoints/);
+  assert.doesNotMatch(source,/https:\/\/[a-z0-9]{20}\.supabase\.co|SUPABASE_SERVICE_ROLE_KEY/);
+  assert.doesNotMatch(source,/console\.log\([^)]*(?:password|secret|factorId|access_token)/);
+});
