@@ -182,6 +182,135 @@ test("real TOTP MFA yields an AAL2 JWT and enforces the genuine session+role SQL
   console.log("PASS: genuine GoTrue TOTP verified AAL2, old AAL1, role demotion, session expiry and JWT boundary");
 });
 
+
+async function enrollTotp(token,name){
+  const created=await api(auth,"/factors",{
+    body:{factor_type:"totp",friendly_name:name},token
+  });
+  assert.ok([200,201].includes(created.status),"Real GoTrue accepts a distinct TOTP enrollment");
+  assert.ok(created.data?.id);
+  assert.ok(created.data?.totp?.secret);
+  return {id:created.data.id,secret:created.data.totp.secret};
+}
+async function verifyTotp(token,factor) {
+  const challenge=await api(auth,"/factors/"+factor.id+"/challenge",{
+    body:{},token
+  });
+  assert.ok([200,201].includes(challenge.status),"Real GoTrue challenge succeeds");
+  assert.ok(challenge.data?.id);
+  const verified=await api(auth,"/factors/"+factor.id+"/verify",{
+    body:{challenge_id:challenge.data.id,code:totp(factor.secret)},token
+  });
+  assert.equal(verified.status,200,"Real GoTrue verifies selected independent TOTP factor");
+  assert.ok(verified.data?.access_token);
+  return verified.data.access_token;
+}
+async function verifiedFactors(token){
+  const response=await api(auth,"/factors",{method:"GET",token});
+  assert.equal(response.status,200,"Real GoTrue factor listing");
+  const data=response.data;
+  const rows=Array.isArray(data)?data:
+    Array.isArray(data?.factors)?data.factors:
+    Array.isArray(data?.all)?data.all:
+    Array.isArray(data?.totp)?data.totp:[];
+  return rows.filter(f=>f.factor_type==="totp"&&f.status==="verified");
+}
+async function afterTotpStep(){
+  // GoTrue may prohibit reusing a previously verified 30-second code.
+  // Wait for the following counter so this recovery is a new genuine TOTP.
+  const remaining=30000-(Date.now()%30000)+350;
+  await new Promise(resolve=>setTimeout(resolve,remaining));
+}
+
+test("two actual GoTrue TOTP factors: recover through surviving factor after verified-factor removal",
+  {timeout:120000},async()=>{
+    const email="bridge-two-factor-"+randomBytes(8).toString("hex")+"@test.invalid";
+    const password="FixtureDualTotp"+randomBytes(12).toString("base64url")+"Bb2!";
+    const created=await api(auth,"/admin/users",{
+      body:{email,password,email_confirm:true},token:service
+    });
+    assert.ok([200,201].includes(created.status));
+    const uid=created.data?.id;
+    assert.ok(uid);
+    const initial=await api(auth,"/token?grant_type=password",{
+      body:{email,password},token:anon
+    });
+    assert.equal(initial.status,200,"Local password first factor login");
+    const initialAal1=initial.data.access_token;
+    assert.equal(payload(initialAal1).aal,"aal1");
+    const staff=await api(rest,"/staff_profiles",{
+      body:[{user_id:uid,institution_id:null,role:"super_admin",status:"active"}],
+      token:service,prefer:"return=minimal"
+    });
+    assert.equal(staff.status,201);
+    await assertGate(initialAal1,false,"First-factor login cannot perform high-risk action");
+
+    const first=await enrollTotp(initialAal1,"BRIDGE synthetic primary");
+    const firstAal2=await verifyTotp(initialAal1,first);
+    assert.equal(payload(firstAal2).aal,"aal2");
+    await assertGate(firstAal2,true,"Verified primary factor establishes AAL2");
+
+    // Second independent TOTP is enrolled only from an already step-up session.
+    const second=await enrollTotp(firstAal2,"BRIDGE synthetic recovery");
+    assert.notEqual(first.id,second.id,"Recovery factor has its own ID");
+    assert.notEqual(first.secret,second.secret,"Recovery factor has a different seed");
+    const bothAal2=await verifyTotp(firstAal2,second);
+    assert.equal(payload(bothAal2).aal,"aal2");
+    const both=await verifiedFactors(bothAal2);
+    assert.deepEqual(new Set(both.map(f=>f.id)),new Set([first.id,second.id]));
+    await assertGate(bothAal2,true,"AAL2 with two verified factors");
+
+    const ordinaryLogin=await api(auth,"/token?grant_type=password",{
+      body:{email,password},token:anon
+    });
+    assert.equal(ordinaryLogin.status,200,"Fresh password-only session for recovery drill");
+    const recoveryAal1=ordinaryLogin.data.access_token;
+    assert.equal(payload(recoveryAal1).aal,"aal1");
+    await assertGate(recoveryAal1,false,"New AAL1 session cannot skip recovery factor verification");
+
+    const badRemoval=await api(auth,"/factors/"+first.id,{
+      method:"DELETE",token:recoveryAal1
+    });
+    assert.ok([400,401,403,422].includes(badRemoval.status),
+      "AAL1 cannot remove an already verified second factor");
+    assert.equal((await verifiedFactors(bothAal2)).length,2,
+      "Denied AAL1 deletion must not remove any factor");
+
+    const removal=await api(auth,"/factors/"+first.id,{
+      method:"DELETE",token:bothAal2
+    });
+    assert.ok([200,204].includes(removal.status),
+      "AAL2 session can remove lost primary factor after explicit selection");
+    const remaining=await verifiedFactors(bothAal2);
+    assert.deepEqual(remaining.map(x=>x.id),[second.id],
+      "Exactly one independently verified recovery factor remains");
+
+    const removedAttempt=await api(auth,"/factors/"+first.id+"/challenge",{
+      body:{},token:recoveryAal1
+    });
+    assert.ok([400,401,403,404,422].includes(removedAttempt.status),
+      "Removed factor can never be challenged again");
+
+    // Step-up after fresh login must use the surviving second factor, not an old JWT.
+    const newPasswordLogin=await api(auth,"/token?grant_type=password",{
+      body:{email,password},token:anon
+    });
+    assert.equal(newPasswordLogin.status,200);
+    const restoredAal1=newPasswordLogin.data.access_token;
+    assert.equal(payload(restoredAal1).aal,"aal1");
+    await assertGate(restoredAal1,false,"New password session still cannot cross AAL2 boundary");
+    await afterTotpStep();
+    const restoredAal2=await verifyTotp(restoredAal1,second);
+    assert.equal(payload(restoredAal2).aal,"aal2");
+    await assertGate(restoredAal2,true,
+      "Surviving recovery factor restores AAL2 without ever using the lost primary");
+
+    await changeStaff(uid,{status:"inactive"});
+    await assertGate(restoredAal2,false,
+      "Recovered AAL2 never bypasses staff suspension");
+    console.log("PASS: two genuine factors, AAL1 removal refusal, lost-factor removal, recovery AAL2 and revocation");
+});
+
 test("TOTP seed parsing and generated one-time code format are deterministic",()=>{
   assert.equal(totp("JBSWY3DPEHPK3PXP",0),"282760");
   assert.match(totp("JBSWY3DPEHPK3PXP"),/^\d{6}$/);
