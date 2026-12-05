@@ -117,3 +117,63 @@ test("account switch invalidates a previously authenticated pilot session", asyn
   await expect(page.getByRole("alert")).toContainText("계정이 변경되었습니다.");
   expect(await page.evaluate(() => window.__mfaFixture.state.factors.length)).toBe(0);
 });
+
+
+test("MFA module directly rejects removal of the final verified factor", async ({ page }) => {
+  await page.goto("/pilot/admin-mfa-preview.html");
+  const result = await page.evaluate(async () => {
+    const { createMfaPilot } = await import("/pilot/admin-mfa.mjs");
+    const fixture = window.__mfaFixture;
+    fixture.state.level = "aal2";
+    fixture.state.factors.push({
+      id: "only-verified-factor", factor_type: "totp",
+      friendly_name: "유일한 인증 앱", status: "verified"
+    });
+    const api = createMfaPilot(fixture.client);
+    let message = "";
+    try { await api.removeVerified("only-verified-factor"); }
+    catch (error) { message = error.message; }
+    return { message, remaining: fixture.state.factors.length, refreshes: fixture.state.refreshCount };
+  });
+  expect(result.message).toContain("마지막 인증 앱은 이 화면에서 해제할 수 없습니다.");
+  expect(result.remaining).toBe(1);
+  expect(result.refreshes).toBe(0);
+});
+
+test("MFA module directly refuses verified device removal without AAL2", async ({ page }) => {
+  await page.goto("/pilot/admin-mfa-preview.html");
+  const result = await page.evaluate(async () => {
+    const { createMfaPilot } = await import("/pilot/admin-mfa.mjs");
+    const fixture = window.__mfaFixture;
+    fixture.state.level = "aal1";
+    fixture.state.factors.push(
+      { id: "factor-one", factor_type: "totp", status: "verified" },
+      { id: "factor-two", factor_type: "totp", status: "verified" }
+    );
+    const api = createMfaPilot(fixture.client);
+    let message = "";
+    try { await api.removeVerified("factor-one"); }
+    catch (error) { message = error.message; }
+    return { message, remaining: fixture.state.factors.length };
+  });
+  expect(result.message).toContain("추가 인증(AAL2)을 완료");
+  expect(result.remaining).toBe(2);
+});
+
+test("MFA module refuses cleanup of a verified factor mislabeled as pending", async ({ page }) => {
+  await page.goto("/pilot/admin-mfa-preview.html");
+  const result = await page.evaluate(async () => {
+    const { createMfaPilot } = await import("/pilot/admin-mfa.mjs");
+    const fixture = window.__mfaFixture;
+    fixture.state.factors.push({
+      id: "verified-factor", factor_type: "totp", status: "verified"
+    });
+    const api = createMfaPilot(fixture.client);
+    let message = "";
+    try { await api.discardUnverified("verified-factor"); }
+    catch (error) { message = error.message; }
+    return { message, remaining: fixture.state.factors.length };
+  });
+  expect(result.message).toContain("미완료 등록만 정리할 수 있습니다.");
+  expect(result.remaining).toBe(1);
+});
