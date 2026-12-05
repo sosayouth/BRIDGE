@@ -133,6 +133,24 @@
     return groups;
   }
 
+  function reviewQueue(items, now = Date.now()) {
+    const pending = (Array.isArray(items) ? items : []).filter(item =>
+      item && item.status === "submitted" && item.can_review === true && item.work_id);
+    const entries = pending.map(item => {
+      const submitted = typeof item.submitted_at === "string" ? Date.parse(item.submitted_at) : NaN;
+      const valid = Number.isFinite(submitted) && Number.isFinite(now) && submitted <= now;
+      const waitHours = valid ? Math.floor((now - submitted) / 3600000) : null;
+      return { item, submitted: valid ? submitted : null, waitHours,
+        longWait: waitHours !== null && waitHours >= 72, resubmitted: Number.isInteger(item.version) && item.version > 1 };
+    });
+    entries.sort((a,b) => (a.submitted ?? Infinity) - (b.submitted ?? Infinity) ||
+      String(a.item.work_id).localeCompare(String(b.item.work_id)));
+    return { entries, total: entries.length, longWait: entries.filter(e => e.longWait).length,
+      resubmitted: entries.filter(e => e.resubmitted).length,
+      unknown: entries.filter(e => e.waitHours === null).length,
+      learners: new Set(entries.map(e => e.item.person_id).filter(Boolean)).size };
+  }
+
   function confirmedPractice(items, today, targetMinutes = practiceStandards.minutes) {
     const goalMinutes = effectiveTargetMinutes(targetMinutes);
     const dates = new Map();
@@ -418,5 +436,5 @@
     });
     return section;
   }
-  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks };
+  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks, reviewQueue };
 })();
