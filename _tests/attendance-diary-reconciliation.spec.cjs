@@ -254,3 +254,49 @@ test("assigned review queue measures elapsed time from latest submission and exc
   assert.match(review,/filter:"submitted", reviewOnly:true/);
   assert.match(review,/72시간은 내부 점검용 안내 기준/);
 });
+
+test("manager cohort overview keeps personal shortfalls separate, groups assigned workload and excludes out-of-scope items",()=>{
+  const {cohortOverview}=uiFixture();
+  const now=Date.parse("2027-01-05T12:00:00+09:00");
+  const date=i=>"2026-12-"+String(i+1).padStart(2,"0");
+  const reviewed=(id,count)=>Array.from({length:count},(_,i)=>({person_id:id,day:date(i),status:"reviewed",minutes:480,version:1}));
+  const board={can_manage:true,today:"2027-01-05",end_date:"2027-01-20",
+    roster:[{id:"a",name:"A",account:"active",reviewer_id:"r",reviewer_name:"지도자"},
+      {id:"b",name:"B",account:"invited",reviewer_id:"r",reviewer_name:"지도자"},
+      {id:"c",name:"C",account:"active"}],
+    items:[...reviewed("a",18),...reviewed("b",16),
+      {person_id:"b",status:"submitted",version:2,submitted_at:"2027-01-02T12:00:00+09:00"},
+      {person_id:"b",status:"missing",version:0,due_at:"2027-01-04T18:00:00+09:00"},
+      {person_id:"c",status:"changes",version:1},
+      {person_id:"c",status:"submitted",version:1,submitted_at:null},
+      {person_id:"c",day:"2027-01-06",status:"missing",version:0},
+      {person_id:"other",status:"submitted",version:1}]};
+  const data=cohortOverview(board,7800,now);
+  assert.equal(data.learners,3);
+  assert.equal(data.connected,2);
+  assert.equal(data.reviewerMissing,1);
+  assert.equal(data.confirmedMinutes,16320);
+  assert.equal(data.cappedMinutes,15480);
+  assert.equal(data.shortfallMinutes,7920);
+  assert.equal(data.numericReached,1);
+  assert.equal(data.expected,38);
+  assert.equal(data.submitted,37);
+  assert.equal(data.reviewed,34);
+  assert.equal(data.pending,2);
+  assert.equal(data.longWait,1);
+  assert.equal(data.overdue,1);
+  assert.equal(data.changes,1);
+  assert.equal(data.needsReview,2);
+  assert.equal(data.rows.find(r=>r.person.id==="a").flags.length,0);
+  assert.equal(data.rows.find(r=>r.person.id==="b").flags.includes("종료일 기준 실습시간 확인"),false);
+  assert.equal(cohortOverview({...board,end_date:board.today},7800,now).rows.find(r=>r.person.id==="b").flags.includes("종료일 기준 실습시간 확인"),true);
+  assert.equal(data.reviewers.find(r=>r.id==="r").learners,2);
+  assert.equal(data.reviewers.find(r=>r.id==="r").longWait,1);
+  assert.equal(data.reviewers.find(r=>r.id==="").unknownWait,1);
+  assert.equal(cohortOverview({...board,can_manage:false},7800,now),null);
+  assert.equal(cohortOverview({can_manage:true,roster:[],items:[]},7800,now).targetMinutes,0);
+  const review=fs.readFileSync(path.join(root,"practicum-review.js"),"utf8");
+  assert.match(review,/if \(state\.board\.can_manage\) tabs\.unshift\(\["overview", "차수 운영현황"\]\)/);
+  assert.match(review,/cohortOverview\(\{\.\.\.state\.board, end_date:cohort\.end_date\}/);
+  assert.match(review,/초과 실습시간은 다른 실습생의 부족시간을 상쇄하지 않습니다/);
+});
