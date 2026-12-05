@@ -157,6 +157,24 @@ select fixture.require(not public.practicum_purge_test_gate(),
  'revoked session is rejected even if synthetic JWT still claims AAL2');
 reset role;
 
+-- Simulate real-time staff authorization revocation without invalidating JWT.
+update public.staff_profiles
+set status='rejected'
+where user_id='00000000-0000-0000-0000-000000000001';
+set local role authenticated;
+select set_config('request.jwt.claims',
+ '{"sub":"00000000-0000-0000-0000-000000000001","aal":"aal2","session_id":"10000000-0000-0000-0000-000000000011"}',true);
+select fixture.require(not public.practicum_purge_test_gate(),
+ 'fresh staff revocation denies an otherwise valid live AAL2 session');
+reset role;
+update public.staff_profiles
+set status='active',role='viewer'
+where user_id='00000000-0000-0000-0000-000000000001';
+set local role authenticated;
+select fixture.require(not public.practicum_purge_test_gate(),
+ 'fresh staff role demotion denies an otherwise valid live AAL2 session');
+reset role;
+
 select fixture.require((select count(*) from auth.sessions)=5,
  'revocation test affects only isolated fixture rows');
 rollback;
