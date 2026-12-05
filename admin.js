@@ -429,7 +429,7 @@
       const factorLabel=el("label",undefined,"field");
       factorLabel.append(el("span","인증 앱 선택"),factorChoice);
       const codeInput=el("input");
-      codeInput.type="text";codeInput.inputMode="numeric";
+      codeInput.type="password";codeInput.inputMode="numeric";
       codeInput.autocomplete="one-time-code";codeInput.maxLength=6;
       codeInput.required=true;codeInput.pattern="[0-9]{6}";
       codeInput.setAttribute("aria-label","인증 앱의 6자리 코드");
