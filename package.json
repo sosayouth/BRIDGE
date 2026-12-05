@@ -12,7 +12,7 @@
     "test:browser": "node --test _tests/bridge-browser.cjs",
     "test:a11y": "playwright test _tests/accessibility.spec.cjs",
     "test:lighthouse": "lhci autorun --config=lighthouserc.cjs",
-    "test:session": "playwright test _tests/session-security.spec.cjs _tests/setup-activation.spec.cjs"
+    "test:session": "playwright test _tests/session-security.spec.cjs _tests/setup-activation.spec.cjs _tests/mfa-preview.spec.cjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
