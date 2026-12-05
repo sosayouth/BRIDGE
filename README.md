@@ -64,6 +64,7 @@ npm run test:lighthouse
 5. 장애 시 직전 정상 커밋과 DB 백업을 기준으로 복구합니다.
 
 ## 관리 문서
+- [2027년 현장실습 시범운영 사용자 매뉴얼](docs/PILOT-USER-MANUAL-2027.md)
 
 - [시스템 구조](docs/ARCHITECTURE.md)
 - [운영·배포 기준](docs/OPERATIONS.md)

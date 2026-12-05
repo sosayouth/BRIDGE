@@ -161,6 +161,7 @@
   function buildNavigation(){
     $("role-info").textContent=(roles[state.profile.role]||"")+" · "+(isGlobal()?"전체기관":centerName(state.profile.institution_id))+" · 서버 저장";
     const tabs=[["summary","운영 홈"],["people","기관별 명단"],["instructors","강의 담당자"],["monthly","월별 실습 실적"],["cohorts","실습 운영"]];
+    if(isGlobal()&&state.profile.status==="active")tabs.push(["foundation-overview","재단 종합 운영현황"]);
     if(state.manualEditor)tabs.push(["manual","매뉴얼 편집"]);
     if(canManage())tabs.push(["staff","직원 계정 관리"]);
     if(state.profile?.role==="super_admin")tabs.push(["security","계정 보안 점검"]);
@@ -188,6 +189,9 @@
     try{
       message("");buildNavigation();const box=$("content");box.replaceChildren();
       $("export").classList.toggle("hidden",!["people","monthly"].includes(state.tab));
+      if(state.tab==="foundation-overview"){
+        const region=el("div");box.append(region);foundationOverviewView(region);return;
+      }
       if(state.tab==="staff"){await staffView(box);return;}
       if(state.tab==="security"){await securityView(box);return;}
       if(state.tab==="audit"){await auditView(box);return;}
@@ -318,6 +322,79 @@
       }
     }
   }
+  function foundationOverviewView(box){
+    if(!isGlobal()||state.profile?.status!=="active"||accessLocked)return;
+    const ui=window.EorapPracticum;
+    const profile=state.profile, userId=state.user?.id, scope=state.filter;
+    const visible=()=>!accessLocked&&box.isConnected&&state.tab==="foundation-overview"&&
+      state.profile===profile&&state.user?.id===userId&&state.filter===scope&&isGlobal()&&profile.status==="active";
+    const today=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Seoul"});
+    const year=field("실습 연도","number",today().slice(0,4),"overview-year");
+    year.querySelector("input").min="2000";
+    year.querySelector("input").max="2100";
+    year.querySelector("input").step="1";
+    const result=el("div"),status=el("p","","muted");
+    status.setAttribute("role","status");
+    const runButton=button("선택 연도 운영현황 조회",async()=>{
+      if(!visible())return;
+      const selectedYear=Number(year.querySelector("input").value);
+      if(!Number.isInteger(selectedYear)||selectedYear<2000||selectedYear>2100){
+        status.textContent="조회 연도를 확인해 주세요.";return;
+      }
+      runButton.disabled=true;year.querySelector("input").disabled=true;
+      result.replaceChildren();status.textContent="조회 가능한 차수를 확인하고 있습니다.";
+      const date=today(),now=Date.now();
+      try{
+        const response=await scoped(state.db.from("cohorts").select("id,institution_id,year,name,start_date,end_date,target_hours"))
+          .eq("year",selectedYear).order("id").limit(51);
+        if(!visible())return;
+        if(response.error||!Array.isArray(response.data))throw Error("차수 목록을 확인하지 못했습니다.");
+        const cohorts=response.data;
+        if(cohorts.length>50){status.textContent="조회 범위가 50개 차수를 초과합니다. 기관을 선택하여 범위를 좁혀 주세요. 집계하지 않았습니다.";return;}
+        const entries=[];
+        for(const cohort of cohorts){
+          if(!visible())return;
+          let summary=null;
+          try{
+            const board=await state.db.rpc("practicum_board",{p_cohort:cohort.id});
+            if(!visible())return;
+            if(!board.error)summary=ui.aggregateCohort(board.data,cohort,date,now);
+          }catch{/* Unavailable is not a zero-valued success. */}
+          if(!visible())return;
+          entries.push({cohort,summary});
+          status.textContent="차수 조회 "+entries.length+" / "+cohorts.length+"건";
+        }
+        if(!visible())return;
+        if(today()!==date){status.textContent="조회 중 기준일이 변경되었습니다. 다시 조회해 주세요.";return;}
+        const data=ui.foundationOverview(entries),t=data.totals;
+        const pct=(n,d)=>d>0?(n/d*100).toFixed(1)+"%":"—";
+        status.textContent=selectedYear+"년 · "+date+" 기준 · 조회 성공 "+t.checked+" / "+t.cohorts+"차수";
+        if(data.partial)result.append(el("p","일부 차수를 조회하지 못했습니다. 아래 수치는 조회 성공 차수만의 부분 집계이며 전체 실적이 아닙니다.","error"));
+        if(!t.checked){result.append(el("p",t.cohorts?"조회에 성공한 차수가 없습니다.":"선택 연도에 조회 가능한 차수가 없습니다.","muted"));return;}
+        const stats=el("div",undefined,"stats");
+        for(const [label,value] of [["차수별 실습생 등록",t.learners+"명"],["계정 연결",pct(t.connected,t.learners)],
+          ["지도자 배정",pct(t.learners-t.reviewerMissing,t.learners)],["개인별 목표시간 달성률",pct(t.cappedMinutes,t.targetMinutes)],
+          ["개인별 부족시간 합계",ui.formatMinutes(t.shortfallMinutes)],["제출 이력 비율",pct(t.submitted,t.expected)],
+          ["검토 완료 비율",pct(t.reviewed,t.expected)],["검토대기 / 장기대기",t.pending+" / "+t.longWait+"건"],
+          ["시간·일수 수치 기준 도달",t.numericReached+"명"],["확인 필요 실습생",t.needsReview+"명"]]){
+          const card=el("div",undefined,"stat");card.append(el("span",label),el("strong",value));stats.append(card);
+        }
+        result.append(stats);
+        table(result,["기관","조회 차수","실습생 등록","계정 연결","지도자 배정","목표시간 달성률","제출 이력","검토 완료","대기 / 장기","확인 필요"],data.institutions,row=>[
+          centerName(row.institutionId),row.checked+" / "+row.cohorts,row.checked?row.learners+"명":"—",
+          pct(row.connected,row.learners),pct(row.learners-row.reviewerMissing,row.learners),pct(row.cappedMinutes,row.targetMinutes),
+          pct(row.submitted,row.expected),pct(row.reviewed,row.expected),row.checked?row.pending+" / "+row.longWait+"건":"—",
+          row.checked?row.needsReview+"명":"—"]);
+        if(data.partial)result.append(el("p","미조회 차수: "+t.unavailable+"건. 권한·연결·응답 기준일을 확인해 다시 조회해 주세요.","muted"));
+      }catch{
+        if(visible())status.textContent="종합 운영현황 조회를 완료하지 못했습니다. 다시 시도해 주세요.";
+      }finally{runButton.disabled=false;year.querySelector("input").disabled=false;}
+    },"btn primary");
+    year.querySelector("input").addEventListener("input",()=>{result.replaceChildren();status.textContent="변경된 연도로 다시 조회해 주세요.";});
+    box.append(el("h2","재단 종합 운영현황"),el("p","현재 기관 필터와 선택 연도를 기준으로 기존 조회 권한 안에서 집계합니다. 실습생 수는 차수별 등록 건수이며 중복 참여자를 통합한 실인원은 아닙니다. 출결정정·공식 행정 마감 증빙은 차수별 화면에서 확인합니다.","muted"),
+      year,runButton,status,result);
+  }
+
   async function summaryView(box){
     const tasks=canEdit()&&window.EorapPracticum&&window.EorapPracticumReview?todayTasksView(box):null;
     const [people,metrics,cohorts]=await Promise.all([

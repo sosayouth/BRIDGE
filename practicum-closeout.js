@@ -30,6 +30,30 @@
     // No "ready" state is interpreted as a government-issued or university-approved certificate.
     return {reviewNeeded:notes.length>0,notes};
   }
+  // Printable checklist only: no external action or storage is implied.
+  function administrativeChecklist(row, crossCheck, today, endDate) {
+    const totals=row?.totals;
+    const validTotals=totals && Number.isInteger(totals.days) && Number.isInteger(totals.minutes) &&
+      Number.isInteger(totals.targetMinutes) && totals.targetMinutes>=7800 &&
+      totals.days>=0 && totals.minutes>=0 && Number.isInteger(totals.checkDays) && totals.checkDays>=0 &&
+      typeof totals.shortfall==="string" && Number.isInteger(row.outstanding) && row.outstanding>=0;
+    const numericClear=Boolean(validTotals && totals.days>=15 && totals.minutes>=totals.targetMinutes &&
+      totals.checkDays===0 && !totals.shortfall && row.outstanding===0);
+    const crossClear=Boolean(crossCheck?.available===true && crossCheck.needsVerification===false);
+    const ended=typeof today==="string" && typeof endDate==="string" && /^\d{4}-\d{2}-\d{2}$/.test(today) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(endDate) && today>=endDate;
+    const firstStatus=!validTotals ? "집계 확인 필요" : !numericClear ? "기록 보완 필요" :
+      !crossCheck?.available ? "교차점검 미확인" : !crossClear ? "추가 확인 필요" :
+      !ended ? "종료 일정 확인" : "조회 자료 추가 경고 없음";
+    return [
+      {title:"실습기록 및 교차점검",status:firstStatus,evidence:"출석부·일지·보고서·정정 내역 및 종료 일정"},
+      {title:"실습평가 및 평가서 작성·검토",status:"담당자 확인 필요",evidence:"지도자 평가서·기관 승인 증빙"},
+      {title:"실습평가서 발송",status:"실제 처리 확인 필요",evidence:"대학 등 제출처·발송일·내부 증빙번호"},
+      {title:"공식 이력 등록",status:"실제 처리 확인 필요",evidence:"공식 시스템 등록일·확인 증빙"},
+      {title:"실습확인서 발급",status:"실제 처리 확인 필요",evidence:"발급일·발급 또는 전달 확인 증빙"},
+      {title:"종료 후 권한 및 기록관리",status:"담당자 확인 필요",evidence:"접근권한 회수·보존 분류 및 승인 근거"}
+    ];
+  }
   function mount({db,cohort,rows}) {
     const ui=window.EorapPracticum;
     const {el,layout,button,field,input,select,panel,message,rpc}=ui;
@@ -179,5 +203,5 @@
     refresh().catch(error=>{available=false;message(notice,errText(error),true);draw();});
     return root;
   }
-  window.EorapCloseout=Object.freeze({steps,stepState,stageWarnings,readiness,mount});
+  window.EorapCloseout=Object.freeze({steps,stepState,stageWarnings,readiness,administrativeChecklist,mount});
 })();
