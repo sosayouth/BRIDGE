@@ -309,6 +309,74 @@ test("two actual GoTrue TOTP factors: recover through surviving factor after ver
     console.log("PASS: two genuine factors, AAL1 removal refusal, lost-factor removal, recovery AAL2 and revocation");
 });
 
+
+test("total TOTP loss: privileged recovery, global logout and fresh enrollment remain fail-closed",
+  {timeout:120000},async()=>{
+    // This is a synthetic incident in the existing disposable loopback fixture.
+    // It does not implement a production recovery endpoint or simulate human approvals.
+    const email="bridge-total-loss-"+randomBytes(8).toString("hex")+"@test.invalid";
+    const password="FixtureLoss"+randomBytes(12).toString("base64url")+"Cc3!";
+    const created=await api(auth,"/admin/users",{body:{email,password,email_confirm:true},token:service});
+    assert.ok([200,201].includes(created.status));
+    const uid=created.data?.id;
+    assert.ok(uid);
+    const staff=await api(rest,"/staff_profiles",{body:[{user_id:uid,institution_id:null,role:"super_admin",status:"active"}],token:service,prefer:"return=minimal"});
+    assert.equal(staff.status,201);
+    async function login(){
+      const r=await api(auth,"/token?grant_type=password",{body:{email,password},token:anon});
+      assert.equal(r.status,200);
+      assert.equal(payload(r.data.access_token).aal,"aal1");
+      return r.data;
+    }
+    const initial=await login();
+    const primary=await enrollTotp(initial.access_token,"synthetic lost primary");
+    const primaryAal2=await verifyTotp(initial.access_token,primary);
+    const backup=await enrollTotp(primaryAal2,"synthetic lost backup");
+    const oldAal2=await verifyTotp(primaryAal2,backup);
+    await assertGate(oldAal2,true,"Pre-incident AAL2");
+    const lost=await login();
+    await assertGate(lost.access_token,false,"Password alone cannot recover high-risk access");
+    const adminPath="/admin/users/"+uid+"/factors";
+    for(const factor of [primary,backup]){
+      const denied=await api(auth,adminPath+"/"+factor.id,{method:"DELETE",token:lost.access_token});
+      assert.ok([401,403].includes(denied.status),"AAL1 user cannot use administrative recovery");
+    }
+    assert.equal((await verifiedFactors(oldAal2)).length,2,"Denied admin calls preserve factors");
+    // Incident containment precedes factor removal. Role state must also block old JWTs.
+    await changeStaff(uid,{status:"inactive"});
+    await assertGate(oldAal2,false,"Suspension blocks previously elevated token");
+    const logout=await api(auth,"/logout?scope=global",{token:lost.access_token});
+    assert.ok([200,204].includes(logout.status),"Actual GoTrue global logout");
+    const refresh=await api(auth,"/token?grant_type=refresh_token",{body:{refresh_token:lost.refresh_token},token:anon});
+    assert.ok([400,401,403].includes(refresh.status),"Revoked refresh token cannot renew session");
+    for(const factor of [primary,backup]){
+      const removed=await api(auth,adminPath+"/"+factor.id,{method:"DELETE",token:service});
+      assert.ok([200,204].includes(removed.status),"Official admin factor removal succeeds in disposable Auth");
+    }
+    const list=await api(auth,adminPath,{method:"GET",token:service});
+    assert.equal(list.status,200);
+    assert.ok(Array.isArray(list.data),"Admin factor list is a JSON array");
+    assert.equal(list.data.length,0,"Both lost factors removed");
+    const fresh=await login();
+    await assertGate(fresh.access_token,false,"Recovery login still AAL1");
+    for(const factor of [primary,backup]){
+      const rejected=await api(auth,"/factors/"+factor.id+"/challenge",{body:{},token:fresh.access_token});
+      assert.ok([400,401,403,404,422].includes(rejected.status),"Lost factors cannot be challenged");
+    }
+    const replacement=await enrollTotp(fresh.access_token,"synthetic new primary");
+    const replacementAal2=await verifyTotp(fresh.access_token,replacement);
+    const spare=await enrollTotp(replacementAal2,"synthetic new backup");
+    assert.notEqual(replacement.secret,spare.secret,"Replacement factors have independent seeds");
+    const newAal2=await verifyTotp(replacementAal2,spare);
+    assert.equal((await verifiedFactors(newAal2)).length,2);
+    await assertGate(newAal2,false,"Re-enrollment alone cannot bypass suspension");
+    // Simulates the final approved fixture role restoration, not human approval evidence.
+    await changeStaff(uid,{status:"active"});
+    await assertGate(oldAal2,false,"Revoked pre-incident session cannot revive after reactivation");
+    await assertGate(newAal2,true,"Only newly verified active session restores high-risk gate");
+    console.log("PASS: total factor loss, admin-only reset, global logout, fresh MFA and stale-session denial");
+});
+
 test("TOTP seed parsing and generated one-time code format are deterministic",()=>{
   assert.equal(totp("JBSWY3DPEHPK3PXP",0),"282760");
   assert.match(totp("JBSWY3DPEHPK3PXP"),/^\d{6}$/);
