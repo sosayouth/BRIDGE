@@ -96,7 +96,9 @@
 
   const practiceStandards = Object.freeze({ days: 15, minutes: 130 * 60, minDayMinutes: 4 * 60, maxDayMinutes: 8 * 60 });
 
-  function confirmedPractice(items, today) {
+  function confirmedPractice(items, today, targetMinutes = practiceStandards.minutes) {
+    const goalMinutes = Number.isSafeInteger(targetMinutes) && targetMinutes > 0
+      ? Math.max(practiceStandards.minutes, targetMinutes) : practiceStandards.minutes;
     const dates = new Map();
     for (const item of items) {
       if (item.status !== "reviewed" || !item.day || item.day > today) continue;
@@ -123,7 +125,7 @@
       if (value < practiceStandards.minDayMinutes || value > practiceStandards.maxDayMinutes) checkDays += 1;
     }
     const missingDays = Math.max(0, practiceStandards.days - days);
-    const missingMinutes = Math.max(0, practiceStandards.minutes - minutes);
+    const missingMinutes = Math.max(0, goalMinutes - minutes);
     const missing = [
       ...(missingDays ? [missingDays + "일"] : []),
       ...(missingMinutes ? [formatMinutes(missingMinutes)] : [])
@@ -132,7 +134,7 @@
       ...(missing.length ? [missing.join(" · ") + " 부족"] : []),
       ...(duplicateDays ? ["중복 검토 완료 실습일 " + duplicateDays + "일 확인"] : [])
     ].join(" · ");
-    return { days, minutes, checkDays, duplicateDays, shortfall };
+    return { days, minutes, checkDays, duplicateDays, shortfall, targetMinutes: goalMinutes };
   }
 
   function diaryMinutes(start, end, rest) {
