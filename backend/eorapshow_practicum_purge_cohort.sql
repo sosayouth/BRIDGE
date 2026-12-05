@@ -87,7 +87,7 @@ begin
 
   if p_expected_impact is distinct from private.practicum_cohort_purge_impact(p_cohort) then
     raise exception '차수의 기록이 변경되었습니다. 삭제 버튼을 다시 눌러 범위를 확인해 주세요.'
-      using errcode = '40001';
+      using errcode='PT422';
   end if;
 
   if exists (
