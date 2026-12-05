@@ -43,7 +43,7 @@ async function request(base,path,method="GET",body,token,extraHeaders={}){
   const headers={"content-type":"application/json",...extraHeaders};
   if(token)headers.authorization="Bearer "+token;
   const resp=await fetch(base+path,{
-    method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})
+    method,headers,signal:AbortSignal.timeout(12000),...(body===undefined?{}:{body:JSON.stringify(body)})
   });
   return {status:resp.status,ok:resp.ok,data:await resp.json().catch(()=>null)};
 }
@@ -249,7 +249,8 @@ test("exactly authorized institution manager can issue links; foundation access 
 });
 
 
-test("original BRIDGE diary SQL: attendance, draft, revision, correction, review and 130-hour recognition",async()=>{
+test("original BRIDGE diary SQL: attendance, draft, revision, correction, review and 130-hour recognition",{timeout:120000},async()=>{
+  console.log("fixture-workflow: preparing synthetic role and account");
   const {tokens,rows}=await prepare();
   const call=edgeHandler();
   const traineeBEmail="fixture-b-"+prefix+"@test.invalid";
@@ -279,6 +280,7 @@ test("original BRIDGE diary SQL: attendance, draft, revision, correction, review
     days:beginning.data.confirmed_days
   },{target:7800,confirmed:0,days:0});
 
+  console.log("fixture-workflow: preparing attendance and first real diary");
   const day="2026-11-01";
   const present=await postRest("/rpc/fixture_seed_presence",{p_person:personB,p_day:day},service);
   assert.equal(present.data,true);
@@ -307,6 +309,7 @@ test("original BRIDGE diary SQL: attendance, draft, revision, correction, review
       p_work:id,p_version:version,p_outcome:outcome,p_feedback:feedback
     },who);
 
+  console.log("fixture-workflow: validating diary submission and review transitions");
   const missing=await save(workId,0,{...body,next:""},true);
   assert.ok(missing.status>=400,"Required diary fields must be rejected");
   const badTime=await save(workId,0,{...body,end_time:"08:00"},true);
@@ -350,7 +353,9 @@ test("original BRIDGE diary SQL: attendance, draft, revision, correction, review
 
   // Remaining synthetic days: fourteen 8-hour days + two 5-hour days.
   // Total = 15*480 + 2*300 = 7800 minutes = 130 hours, all within 4–8h/day.
+  console.log("fixture-workflow: validating 130-hour reviewed timeline");
   for(let i=1;i<17;i++){
+    if(i===1||i===8||i===15)console.log("fixture-workflow: reviewed day "+(i+1)+" / 17");
     const date="2026-11-"+String(i+1).padStart(2,"0");
     const daily=await postRest("/rpc/practicum_open",{
       p_person:personB,p_day:date,p_assignment:null
