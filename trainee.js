@@ -3,7 +3,7 @@
   const ui = window.EorapPracticum;
   const attendance = window.EorapPracticumAttendance;
   const { el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, download, versionList,
-    formatMinutes, diaryMinutes, practiceStandards, confirmedPractice, traineeTasks, failureInfo } = ui;
+    formatMinutes, diaryMinutes, practiceStandards, confirmedPractice, traineeTasks, failureInfo, draftRecovery } = ui;
   const $ = id => document.getElementById(id);
   const box = $("trainee-content");
   const notice = $("trainee-notice");
@@ -523,6 +523,7 @@
       if (attendance) attendanceRecord = attendance.studentPanel({
         db, person: state.person.id, day: work.day,
         importTimes(start, end, defaultRest) {
+          if(stopped||leaving||checking||uploading||submitting)return;
           controls.get("start_time").value = start;
           controls.get("end_time").value = end;
           if (!restEdited) {
@@ -606,22 +607,6 @@
       renderAttachment();
     }
     const localSnapshot=()=>Object.fromEntries([...controls].map(([key,control])=>[key,control.value]));
-    function differences(current) {
-      if(!current.draft||typeof current.draft!=="object"||Array.isArray(current.draft))return null;
-      let count=0;
-      for(const [key,value] of Object.entries(localSnapshot())){
-        const remote=current.draft[key];
-        if(remote!=null&&typeof remote!=="string"&&typeof remote!=="number")return null;
-        if(String(remote??"")!==value)count++;
-      }
-      if((current.attachment_key??null)!==(attachment?.key??null)||(current.attachment_name??null)!==(attachment?.name??null))count++;
-      return count;
-    }
-    function validCurrent(current){
-      return current?.id===work.id && Number.isInteger(current.revision) && current.revision>=revision &&
-        typeof current.can_write==="boolean" && Array.isArray(current.fields) && Array.isArray(current.versions) &&
-        current.draft && typeof current.draft==="object" && !Array.isArray(current.draft);
-    }
     function stop(){stopped=true;clearTimeout(timer);}
     function openServer(current){
       stop();
@@ -640,24 +625,26 @@
         if(stopped||!form.isConnected)return;
         const current=await rpc(db,"item",{p_work:work.id});
         if(stopped||!form.isConnected)return;
-        if(!validCurrent(current)){
+        const recovery=draftRecovery(current,{id:work.id,revision,body:localSnapshot(),
+          attachmentKey:attachment?.key??null,attachmentName:attachment?.name??null});
+        if(recovery.kind==="invalid"){
           status.textContent="서버 저장 상태를 확인하지 못했습니다. 현재 입력 내용을 유지하고 담당자에게 문의하세요.";
           return;
         }
-        const count=differences(current);
+        const count=recovery.differences;
         if(reload){
           if(!window.confirm("현재 입력 내용은 최신 서버 기록으로 바뀝니다. 저장되지 않은 내용은 없어질 수 있습니다. 최신 서버 기록을 여시겠습니까?"))return;
           openServer(current);
           return;
         }
-        if(current.can_write===true && current.revision===revision){
+        if(recovery.kind==="retry"){
           savePaused=false;
           checkServer.hidden=true;
           reloadServer.hidden=true;
           status.textContent="최신 서버 개정번호가 일치합니다. 입력 내용을 확인한 뒤 임시저장 또는 제출을 선택하세요.";
           return;
         }
-        if(count===0&&current.can_write===true){
+        if(recovery.kind==="saved"){
           revision=current.revision;
           saved=changed;
           savePaused=false;
@@ -666,7 +653,7 @@
           status.textContent="최신 서버 기록과 현재 입력이 일치합니다. 저장 상태를 확인했습니다.";
           return;
         }
-        if(count===0&&current.can_write===false){
+        if(recovery.kind==="readonly"){
           openServer(current);
           return;
         }
@@ -722,6 +709,14 @@
             return;
           }
           if (stopped) return;
+          const recovery=draftRecovery(result,{id:work.id,revision,body:localSnapshot(),
+            attachmentKey:attachment?.key??null,attachmentName:attachment?.name??null});
+          if(recovery.kind!=="readonly"){
+            savePaused=true;
+            checkServer.hidden=false;
+            status.textContent="제출 응답은 확인했으나 최신 화면을 불러오지 못했습니다. 다시 제출하지 말고 서버 저장 상태를 확인하세요.";
+            return;
+          }
           stop();
           drawWork(result);
           main.focus();

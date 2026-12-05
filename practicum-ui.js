@@ -8,7 +8,11 @@
   const clock = new Intl.DateTimeFormat("ko-KR", {
     timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
   });
-  const dateLabel = value => value ? clock.format(new Date(value)) : "—";
+  const dateLabel = value => {
+    if(value==null||value==="")return "—";
+    const date=new Date(typeof value==="string"||typeof value==="number"?value:NaN);
+    return Number.isFinite(date.getTime())?clock.format(date):"확인 필요";
+  };
   const el = (tag, label, cls) => {
     const node = document.createElement(tag);
     if (label !== undefined && label !== null) node.textContent = label;
@@ -86,6 +90,31 @@
     target.hidden = !value;
     target.className = error ? "pr-alert" : "pr-note";
     target.setAttribute("role", error ? "alert" : "status");
+  }
+  // Pure recovery decisions shared by editors and regression checks.
+  // Only compare scalar fields and attachment identifiers, never cache bodies.
+  function draftRecovery(current,{id,revision,body,attachmentKey=null,attachmentName=null}){
+    const object=v=>!!v&&typeof v==="object"&&!Array.isArray(v);
+    if(current?.id!==id||!Number.isSafeInteger(revision)||!Number.isSafeInteger(current.revision)||
+      current.revision<revision||typeof current.can_write!=="boolean"||
+      !Array.isArray(current.fields)||!Array.isArray(current.versions)||!object(current.draft)||!object(body))
+      return {kind:"invalid",differences:null};
+    let differences=0;
+    for(const key of new Set([...Object.keys(body),...Object.keys(current.draft)])){
+      const left=body[key],right=current.draft[key];
+      if([left,right].some(v=>v!=null&&typeof v!=="string"&&typeof v!=="number"))
+        return {kind:"invalid",differences:null};
+      if(String(left??"")!==String(right??""))differences++;
+    }
+    if((current.attachment_key??null)!==attachmentKey||(current.attachment_name??null)!==attachmentName)differences++;
+    if(current.revision===revision&&current.can_write===true)return {kind:"retry",differences};
+    if(differences===0)return {kind:current.can_write?"saved":"readonly",differences};
+    return {kind:"conflict",differences};
+  }
+  function reviewRecovery(current,{id,version}){
+    if(current?.id!==id||!Number.isSafeInteger(version)||!Number.isSafeInteger(current.version)||
+      current.version<version||typeof current.can_review!=="boolean")return "invalid";
+    return current.version===version&&current.status==="submitted"&&current.can_review===true?"retry":"changed";
   }
   function failureInfo(error, mode = "read") {
     const source = error?.cause || error || {};
@@ -583,5 +612,5 @@
     });
     return section;
   }
-  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, failureInfo, loadQrCode, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks, reviewQueue, cohortOverview, foundationOverview, aggregateCohort };
+  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, failureInfo, draftRecovery, reviewRecovery, loadQrCode, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks, reviewQueue, cohortOverview, foundationOverview, aggregateCohort };
 })();

@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const { el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, versionList,
-    printBundle, showPrint, formatMinutes, practiceStandards, confirmedPractice, plannedPractice, reviewQueue, cohortOverview } = window.EorapPracticum;
+    printBundle, showPrint, formatMinutes, practiceStandards, confirmedPractice, plannedPractice, reviewQueue, cohortOverview, reviewRecovery } = window.EorapPracticum;
   const names = {
     missing: "미작성", draft: "임시저장", submitted: "검토 대기",
     changes: "보완 요청", reviewed: "검토 완료", scheduled: "예정"
@@ -468,8 +468,13 @@
       return content;
     }
 
+    let openSequence=0;
     async function open(workId) {
+      const sequence=++openSequence,view=body.firstChild;
       const item = await rpc(db, "item", { p_work: workId });
+      if(!root.isConnected||sequence!==openSequence||body.firstChild!==view)return;
+      if(item?.id!==workId||!Array.isArray(item.fields)||!Array.isArray(item.versions))
+        throw new Error("최신 제출본을 확인하지 못했습니다.");
       const overview = panel(layout("pr-row pr-between",
         el("h3", item.person_name + " · " + item.title + (item.day ? " · " + item.day : "")),
         button("현황으로", () => { say(""); render(); })),
@@ -502,10 +507,12 @@
       const checkReview = button("검토 처리 상태 확인", event=>run(async()=>{
         const current = await rpc(db,"item",{p_work:item.id});
         if (!form.isConnected) return;
-        if (current?.id !== item.id || !Number.isInteger(current.version)) throw new Error("최신 제출 상태를 확인하지 못했습니다.");
-        if (current.version === item.version && current.status === "submitted" && current.can_review === true) {
+        const decision=reviewRecovery(current,{id:item.id,version:item.version});
+        if(decision==="invalid")throw new Error("최신 제출 상태를 확인하지 못했습니다.");
+        if(decision==="retry"){
           reviewPaused = false;
           checkReview.hidden = true;
+          openLatest.hidden=true;
           say("같은 제출본이 검토 대기 중입니다. 의견을 확인한 뒤 저장해 주세요.");
         } else {
           openLatest.hidden=false;
