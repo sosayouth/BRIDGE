@@ -451,7 +451,7 @@ begin
     where id=p_work and private.practicum_owner(person_id,true) for update;
   if not found then raise exception '본인 실습 기록만 저장할 수 있습니다.' using errcode='42501'; end if;
   if w.status not in ('draft','changes') or p_revision is distinct from w.revision then
-    raise exception '다른 화면에서 이 기록이 변경됐습니다. 입력 내용을 복사한 뒤 새로고침해 주세요.' using errcode='40001';
+    raise exception '다른 화면에서 이 기록이 변경됐습니다. 입력 내용을 복사한 뒤 새로고침해 주세요.' using errcode='PT422';
   end if;
   select * into details from private.practicum_context(p_work);
   if p_body is null or jsonb_typeof(p_body)<>'object' or octet_length(p_body::text)>240000 then
@@ -492,7 +492,7 @@ begin
   select * into w from private.practicum_work where id=p_work and private.practicum_reviewer(person_id) for update;
   if not found then raise exception '배정된 실습생의 제출물만 검토할 수 있습니다.' using errcode='42501'; end if;
   if w.status<>'submitted' or p_version is distinct from w.submitted_version
-  then raise exception '제출 상태가 변경됐습니다. 다시 열어 확인해 주세요.' using errcode='40001'; end if;
+  then raise exception '제출 상태가 변경됐습니다. 다시 열어 확인해 주세요.' using errcode='PT422'; end if;
   if p_outcome is null or p_outcome not in ('changes','reviewed') or length(feedback)>4000
     or (p_outcome='changes' and feedback !~ '[^[:space:]]')
   then raise exception '검토 결과와 보완 안내를 확인해 주세요.'; end if;
