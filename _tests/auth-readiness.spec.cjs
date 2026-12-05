@@ -272,3 +272,26 @@ test("isolated GoTrue dual-factor recovery is real MFA, never a production or ph
   assert.doesNotMatch(source,/https:\/\/[a-z0-9]{20}\.supabase\.co|SUPABASE_SERVICE_ROLE_KEY/);
   assert.doesNotMatch(source,/console\.log\([^)]*(?:password|secret|factorId|access_token)/);
 });
+
+
+test("purge AAL2 candidate preserves original business SQL and fails closed on source drift",()=>{
+  const {candidate,render,anchor,guard}=require("../scripts/render-purge-aal2-fixture.cjs");
+  const sql=fs.readFileSync(path.resolve(__dirname,"..","backend","eorapshow_practicum_purge_cohort.sql"),"utf8");
+  const {original,body}=candidate(sql);
+  assert.equal(body.replace(guard,""),original,"Only AAL2 guard may be inserted");
+  assert.ok(body.indexOf("if not private.practicum_can_purge_cohort()")<body.indexOf(guard));
+  assert.ok(body.indexOf(guard)<body.indexOf(anchor));
+  assert.ok(body.indexOf(anchor)<body.indexOf("insert into private.practicum_cohort_file_cleanup"));
+  assert.ok(body.indexOf(anchor)<body.indexOf("delete from private.practicum_reviews"));
+  assert.match(body,/p_expected_impact is distinct from private\.practicum_cohort_purge_impact/);
+  assert.match(body,/errcode='PT422'/);
+  assert.match(body,/return private\.practicum_delete_cohort\(p_cohort, p_name\)/);
+  assert.throws(()=>candidate(sql.replace(anchor,"  perform 2;")),/anchor drift/);
+  assert.throws(()=>candidate(sql.replace("if not private.practicum_can_purge_cohort() then","if false then")),/business guard drift/);
+  assert.throws(()=>candidate(sql.replace(anchor,guard+anchor)),/Already modified/);
+  const artifact=render();
+  assert.match(artifact,/current_database\(\) <> 'bridge_auth_fixture'/);
+  assert.match(artifact,/to_regprocedure\('private\.practicum_high_risk_aal2_allowed\(\)'\)/);
+  assert.match(artifact,/revoke all on function private\.practicum_purge_cohort/);
+  assert.doesNotMatch(artifact,/create (?:or replace )?function public\./i);
+});
