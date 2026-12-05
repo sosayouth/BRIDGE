@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>어랍쇼 | 추가 인증 시범 화면 (가상)</title>
+<style>
+:root { color-scheme: light; font-family:"Malgun Gothic",system-ui,sans-serif; background:#f5f8f6; color:#1c312b }
+* { box-sizing:border-box }
+body {margin:0}
+main {max-width:740px;padding:24px;margin:0 auto}
+h1 {font-size:1.5rem} h2 {font-size:1.15rem}
+.pilot-label {background:#fef9e7;padding:12px;border:1px solid #ad871a;border-radius:9px}
+.pilot-layout {background:#fff;border:1px solid #c7dbd2;border-radius:13px;padding:24px}
+.pilot-status {color:#176456;min-height:1.5em}
+.pilot-status[role=alert] {color:#a03030}
+section {padding:12px 0;border-top:1px solid #d8e7df}
+button {min-height:42px;background:#176456;color:#fff;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;margin:4px}
+button:disabled {opacity:.6;cursor:wait}
+button:focus-visible,input:focus-visible {outline:3px solid #f0b83e;outline-offset:2px}
+input {display:block;min-height:42px;padding:9px;border:1px solid #648778;border-radius:6px;max-width:100%;margin:8px 0}
+code {display:block;overflow-wrap:anywhere;background:#f2f7f4;padding:12px;margin:8px 0;border-radius:6px}
+.pilot-device {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+</style>
+</head>
+<body>
+<main>
+<p class="pilot-label" role="note"><strong>가상 MFA 시범 화면</strong> · 실제 계정이나 Supabase 운영 서버에 연결되지 않습니다. 인증코드는 <code style="display:inline;padding:2px">123456</code>으로만 검증합니다.</p>
+<div id="pilot-root"></div>
+</main>
+<script type="module">
+import { mountMfaPilot } from "./admin-mfa-panel.mjs";
+const state={level:"aal1",factors:[],listeners:new Set()};
+const db={
+ auth:{
+  getUser:async()=>({data:{user:{id:"synthetic-admin"}}}),
+  onAuthStateChange(fn){state.listeners.add(fn);return {data:{subscription:{unsubscribe(){state.listeners.delete(fn)}}}};},
+  mfa:{
+   listFactors:async()=>({data:{all:state.factors}}),
+   getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:state.level}}),
+   enroll:async()=>{
+    state.factors.push({id:"synthetic-factor",factor_type:"totp",status:"unverified",friendly_name:"BRIDGE 추가 인증"});
+    return {data:{id:"synthetic-factor",totp:{secret:"SYNTHETIC-TEST-ONLY"}}};
+   },
+   challenge:async()=>({data:{id:"synthetic-challenge"}}),
+   verify:async({factorId,code})=>{
+    if(code!=="123456")return {error:{message:"synthetic mismatch"}};
+    const factor=state.factors.find(f=>f.id===factorId);
+    if(!factor)return {error:{message:"missing factor"}};
+    factor.status="verified";state.level="aal2";return {data:{}};
+   },
+   unenroll:async({factorId})=>{
+    state.factors=state.factors.filter(f=>f.id!==factorId);
+    return {data:{}};
+   }
+  }
+ },
+ from(){return {select(){return this},eq(){return this},maybeSingle:async()=>({data:{user_id:"synthetic-admin",role:"super_admin",status:"active"}})}}
+};
+const view=mountMfaPilot(document.getElementById("pilot-root"),db);
+window.__mfaFixture={state,signOut:()=>{for(const fn of state.listeners)fn("SIGNED_OUT")},destroy:view.destroy};
+</script>
+</body>
+</html>
