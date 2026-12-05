@@ -25,6 +25,11 @@
     const view = el("div");
     root.replaceChildren(notice, view);
     root.removeAttribute("aria-busy");
+    let accessIdentity = null;
+    let accessUserId = null;
+    let accessLocked = false;
+    let accessChecking = false;
+    let accessEpoch = 0;
 
     async function run(task, control) {
       if (control) control.disabled = true;
@@ -78,12 +83,19 @@
     }
 
     async function connected() {
+      const epoch = accessEpoch;
+      const verified = await db.auth.getUser();
+      if (verified.error || !verified.data?.user?.id) throw new Error(offline);
       const identity = await rpc(db, "observer_access", {});
+      if (epoch !== accessEpoch) return; // A concurrent sign-out must never repaint private data.
       if (!identity) {
-        await db.auth.signOut({ scope: "local" });
-        showLogin();
+        denyAccess();
+        void db.auth.signOut({ scope: "local" });
         throw new Error(scopeDenied);
       }
+      accessUserId = verified.data.user.id;
+      accessIdentity = { login_id: identity.login_id, scope_name: identity.scope_name };
+      accessLocked = false;
       const heading = el("h1", pages[mode].title);
       heading.tabIndex = -1;
       const other = mode === "dashboard" ? "trainee" : "dashboard";
@@ -102,8 +114,72 @@
       else await mountOverview(content, db, run);
     }
 
+    function denyAccess() {
+      accessEpoch += 1;
+      accessIdentity = null;
+      accessUserId = null;
+      accessLocked = false;
+      view.replaceChildren(); // Immediately clear all previously visible observer data.
+      showLogin();
+      message(notice, scopeDenied, true);
+    }
+
+    function lockAccess() {
+      accessLocked = true;
+      const retry = button("권한 다시 확인", () => run(checkObserverAccess, retry));
+      view.replaceChildren(panel(
+        el("h1", "운영 점검 권한 확인 필요"),
+        el("p", "계정 권한을 확인할 수 없어 화면을 잠갔습니다. 연결을 확인한 뒤 다시 시도해 주세요."),
+        retry
+      ));
+      message(notice, offline, true);
+    }
+
+    async function checkObserverAccess() {
+      if (!accessIdentity || accessChecking || document.hidden) return;
+      accessChecking = true;
+      const epoch = accessEpoch;
+      try {
+        const current = await db.auth.getUser();
+        if (epoch !== accessEpoch) return;
+        if (current.error) throw new Error(offline);
+        if (!current.data?.user?.id || current.data.user.id !== accessUserId) {
+          denyAccess();
+          void db.auth.signOut({ scope: "local" });
+          return;
+        }
+        const identity = await rpc(db, "observer_access", {});
+        if (epoch !== accessEpoch) return;
+        if (!identity || identity.login_id !== accessIdentity.login_id ||
+            identity.scope_name !== accessIdentity.scope_name) {
+          denyAccess();
+          void db.auth.signOut({ scope: "local" });
+          return;
+        }
+        if (accessLocked) {
+          // Rebuild from server data only; never restore a stale DOM snapshot.
+          await connected();
+          if (epoch === accessEpoch) message(notice, "계정 권한을 다시 확인했습니다.");
+        }
+      } catch {
+        if (epoch === accessEpoch) lockAccess();
+      } finally {
+        accessChecking = false;
+      }
+    }
+
+    window.addEventListener("focus", checkObserverAccess);
+    document.addEventListener("visibilitychange", checkObserverAccess);
+    window.setInterval(checkObserverAccess, 60000);
     db.auth.onAuthStateChange(event => {
-      if (event === "SIGNED_OUT") showLogin();
+      if (event === "TOKEN_REFRESHED") setTimeout(checkObserverAccess, 0);
+      if (event === "SIGNED_OUT") {
+        accessEpoch += 1;
+        accessIdentity = null;
+        accessUserId = null;
+        accessLocked = false;
+        showLogin();
+      }
     });
     showLogin();
     await run(async () => {

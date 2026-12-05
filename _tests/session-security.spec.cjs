@@ -51,7 +51,14 @@ window.supabase = { createClient(url, publicKey, options = {}) {
     from,
     async rpc(name, args) {
       if (!active()) return { error: { message: "인증이 필요합니다." } };
-      if (name === "practicum_observer_access") return { data: { login_id: "fixture-observer", scope_name: "재단 전체" } };
+      if (name === "practicum_observer_access") {
+        if (localStorage.getItem("fixture-observer-offline") === "1")
+          return { data: null, error: { message: "synthetic observer service outage" } };
+        if (localStorage.getItem("fixture-observer-denied") === "1")
+          return { data: null, error: null };
+        return { data: { login_id: "fixture-observer",
+          scope_name: localStorage.getItem("fixture-observer-scope") || "재단 전체" } };
+      }
       if (name === "practicum_observer_overview") return { data: { today: "2026-12-05",
         as_of: "2026-12-05T01:00:00Z", institution_options: [], cohort_options: [], institutions: [] } };
       const model = await getDemo();
@@ -183,4 +190,67 @@ test("observer logout propagates to both observer views without ending staff or 
   await expect(trainee.getByText("가상 실습생", { exact: false }).first()).toBeVisible();
   expect(await page.evaluate(k => [localStorage.getItem(k.staff), localStorage.getItem(k.trainee), localStorage.getItem(k.observer)], keys))
     .toEqual(["active", "active", null]);
+});
+
+
+test("observer access removal on focus hides private overview and preserves other role sessions", async ({ page, context }) => {
+  await seed(page, ["observer", "staff", "trainee"]);
+  const staff = await context.newPage();
+  const trainee = await context.newPage();
+  await page.goto("/admin.html?mode=observer");
+  await staff.goto("/admin.html");
+  await trainee.goto("/trainee.html");
+  await expect(page.getByText("fixture-observer", { exact: false })).toBeVisible();
+  await page.bringToFront(); // The focus guard intentionally skips hidden tabs.
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-observer-denied", "1");
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page.getByRole("heading", { name: "운영 점검 로그인" })).toBeVisible();
+  await expect(page.getByText("fixture-observer", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("운영 점검 권한을 확인해 주세요.")).toBeVisible();
+  await expect(staff.locator("#app")).toBeVisible();
+  await expect(trainee.getByText("가상 실습생", { exact: false }).first()).toBeVisible();
+  expect(await page.evaluate(key => localStorage.getItem(key), keys.observer)).toBeNull();
+});
+
+test("observer service outage locks existing overview and retry rebuilds authorized screen", async ({ page }) => {
+  await seed(page, ["observer"]);
+  await page.goto("/admin.html?mode=observer");
+  await expect(page.getByText("fixture-observer", { exact: false })).toBeVisible();
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-observer-offline", "1");
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page.getByRole("heading", { name: "운영 점검 권한 확인 필요" })).toBeVisible();
+  await expect(page.getByText("fixture-observer", { exact: false })).toHaveCount(0);
+  expect(await page.evaluate(key => localStorage.getItem(key), keys.observer)).toBe("active");
+  await page.evaluate(() => localStorage.removeItem("fixture-observer-offline"));
+  await page.getByRole("button", { name: "권한 다시 확인" }).click();
+  await expect(page.getByText("fixture-observer", { exact: false })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "운영 점검 권한 확인 필요" })).toHaveCount(0);
+});
+
+test("observer scope change forces a new login instead of showing stale organization scope", async ({ page }) => {
+  await seed(page, ["observer"]);
+  await page.goto("/admin.html?mode=observer");
+  await expect(page.getByText("재단 전체", { exact: false })).toBeVisible();
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-observer-scope", "기관 한정");
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(page.getByRole("heading", { name: "운영 점검 로그인" })).toBeVisible();
+  await expect(page.getByText("fixture-observer", { exact: false })).toHaveCount(0);
+});
+
+test("observer token refresh triggers access validation and local logout on revocation", async ({ page }) => {
+  await seed(page, ["observer"]);
+  await page.goto("/trainee.html?mode=observer");
+  await expect(page.getByText("fixture-observer", { exact: false })).toBeVisible();
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-observer-denied", "1");
+    window.__bridgeFixture.emit("TOKEN_REFRESHED");
+  });
+  await expect(page.getByRole("heading", { name: "운영 점검 로그인" })).toBeVisible();
+  await expect(page.getByText("fixture-observer", { exact: false })).toHaveCount(0);
 });

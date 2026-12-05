@@ -11,6 +11,7 @@ window.supabase={createClient(){
   return {
     auth:{
       getSession:async()=>({data:{session:observer?{}:null}}),
+      getUser:async()=>({data:{user:observer?{id:'fixture-observer-user'}:null},error:null}),
       onAuthStateChange(){return {data:{subscription:{unsubscribe(){}}}}}
     },
     async rpc(name,args){
