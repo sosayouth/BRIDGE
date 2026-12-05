@@ -41,10 +41,10 @@ export function mountMfaPilot(root, db) {
     busy = true;
     for (const button of body.querySelectorAll("button")) button.disabled = true;
     try { await fn(); } catch (error) {
-      notify(error?.message && /^[가-힣]/.test(error.message) ? error.message : "인증을 확인하지 못했습니다.", true);
+      if (!closed) notify(error?.message && /^[가-힣]/.test(error.message) ? error.message : "인증을 확인하지 못했습니다.", true);
     } finally {
       busy = false;
-      for (const button of body.querySelectorAll("button")) button.disabled = false;
+      if (!closed) for (const button of body.querySelectorAll("button")) button.disabled = false;
     }
   }
   function button(value, callback) {
@@ -68,6 +68,7 @@ export function mountMfaPilot(root, db) {
   async function refresh() {
     cleanSecret();
     const info = await api.inspect();
+    if (closed) return null;
     devices.replaceChildren(node("h2", "인증 기기"));
     const message = info.level === "aal2"
       ? "이 세션은 추가 인증(AAL2)이 완료되었습니다."
@@ -87,11 +88,43 @@ export function mountMfaPilot(root, db) {
           notify("추가 인증이 완료되었습니다.");
         }));
       }));
+      if (info.devices.length > 1 && info.level === "aal2") {
+        item.append(button("인증 앱 해제", async () => {
+          cleanSecret();
+          action.replaceChildren(
+            node("h2", "인증 앱 해제 확인"),
+            node("p", factor.name + " 인증 앱의 등록을 해제하시겠습니까? 이 작업은 인증된 기기가 2개 이상일 때만 가능합니다."),
+            button("해제 확정", async () => {
+              await api.removeVerified(factor.id);
+              await refresh();
+              notify("인증 앱 등록을 해제했습니다.");
+            }),
+            button("해제 취소", refresh)
+          );
+        }));
+      }
       devices.append(item);
+    }
+    if (info.devices.length === 1) {
+      devices.append(node("p", "마지막 인증 앱은 직접 해제할 수 없습니다. 인증 앱을 분실했다면 관리자 복구 절차를 이용해 주세요."));
+    }
+    if (info.pending.length) {
+      devices.append(node("h2", "미완료 등록"));
+      devices.append(node("p", "중단되거나 완료되지 않은 인증 앱 등록이 있습니다. 확인 후 정리할 수 있습니다."));
+      for (const factor of info.pending) {
+        const item = node("div", null, "pilot-device");
+        item.append(node("span", factor.name), button("미완료 등록 정리", async () => {
+          await api.discardUnverified(factor.id);
+          await refresh();
+          notify("미완료 인증 앱 등록을 정리했습니다.");
+        }));
+        devices.append(item);
+      }
     }
     action.replaceChildren(node("h2", "새 기기 등록"));
     const begin = button("인증 앱 등록 시작", async () => {
       const result = await api.beginEnrollment("BRIDGE 추가 인증");
+      if (closed) return; // Do not render a secret after sign-out.
       pending = true;
       action.replaceChildren(node("h2", "새 기기 인증"));
       action.append(node("p", "인증 앱에 다음 일회성 설정키를 입력한 후 6자리 코드를 확인해 주세요. 설정키를 화면 밖에 기록하거나 공유하지 마세요."));
