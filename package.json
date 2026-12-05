@@ -8,7 +8,7 @@
   },
   "scripts": {
     "test": "npm run test:unit && npm run test:browser && npm run test:a11y && npm run test:session",
-    "test:unit": "node --test _tests/bridge-smoke.cjs _tests/trainee-lifecycle.cjs _tests/auth-readiness.spec.cjs _tests/attendance-reader.spec.cjs _tests/attendance-diary-reconciliation.spec.cjs _tests/closeout-records.spec.cjs _tests/staging-boundary.spec.cjs _tests/pilot-field-acceptance.spec.cjs",
+    "test:unit": "node --test _tests/bridge-smoke.cjs _tests/trainee-lifecycle.cjs _tests/auth-readiness.spec.cjs _tests/attendance-reader.spec.cjs _tests/attendance-diary-reconciliation.spec.cjs _tests/closeout-records.spec.cjs _tests/staging-boundary.spec.cjs _tests/pilot-field-acceptance.spec.cjs _tests/attachment-restore.spec.cjs",
     "test:browser": "node --test _tests/bridge-browser.cjs",
     "test:a11y": "playwright test _tests/accessibility.spec.cjs",
     "test:lighthouse": "lhci autorun --config=lighthouserc.cjs",

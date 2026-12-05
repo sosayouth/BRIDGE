@@ -91,13 +91,19 @@ jobs:
           fixture_psql() { local database="$1"; shift; docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d "$database" -v ON_ERROR_STOP=1 "$@"; }
           # No hosted service, network DSN, secrets, or production data are used.
           fixture_psql bridge_attendance_fixture -f /tmp/bridge-attendance-committed-fixture.sql
-          fixture_psql bridge_attendance_fixture -At -f /tmp/attendance-restore-fingerprint.sql > /tmp/bridge-attendance-source.txt
+          fixture_psql bridge_attendance_fixture -qAt -f /tmp/attendance-restore-fingerprint.sql > /tmp/bridge-attendance-source.txt
+          echo "Source fingerprint created."
           docker exec "$FIXTURE_CONTAINER" pg_dump -U postgres -Fc bridge_attendance_fixture > /tmp/bridge-attendance-fixture.dump
           test -s /tmp/bridge-attendance-fixture.dump
           docker exec "$FIXTURE_CONTAINER" createdb -U postgres bridge_attendance_restored
           docker exec -i "$FIXTURE_CONTAINER" pg_restore -U postgres -d bridge_attendance_restored --exit-on-error --single-transaction < /tmp/bridge-attendance-fixture.dump
-          fixture_psql bridge_attendance_restored -At -f /tmp/attendance-restore-fingerprint.sql > /tmp/bridge-attendance-restored.txt
+          echo "Synthetic database restored."
+          fixture_psql bridge_attendance_restored -qAt -f /tmp/attendance-restore-fingerprint.sql > /tmp/bridge-attendance-restored.txt
           test -s /tmp/bridge-attendance-source.txt
-          cmp -s /tmp/bridge-attendance-source.txt /tmp/bridge-attendance-restored.txt
+          if ! cmp -s /tmp/bridge-attendance-source.txt /tmp/bridge-attendance-restored.txt; then
+            echo "::error::Synthetic fixture fingerprints differ. Only counts, hashes and public fixture catalog metadata follow."
+            diff -u /tmp/bridge-attendance-source.txt /tmp/bridge-attendance-restored.txt || true
+            exit 1
+          fi
           echo "PASS: committed synthetic attendance, correction history, schema constraints and permission metadata match after restore."
           echo "Fixture only: real Auth users, Storage bytes, hosted backups, PITR, RTO/RPO and field F-12 are not certified."
