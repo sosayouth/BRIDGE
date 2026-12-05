@@ -234,16 +234,26 @@
     showPrint(layout("pr-print-only", block));
   }
 
+  function auditReport(report, cohort) {
+    const audit = window.EorapAttendanceAudit;
+    if (!audit) throw new Error("출결·일지 대조 기능을 불러오지 못했습니다. 화면을 새로고침해 주세요.");
+    return audit.reconcile(report, { targetHours: cohort.target_hours });
+  }
+
   function printReport(report, cohort, table) {
-    const minutes = report.rows.reduce((total, row) => total + (row.minutes ?? 0), 0);
-    const record = table(["실습일", "출석", "실습 종료", "인정시간"], report.rows, row => [
-      row.day, row.entry.start_time || "미기록", row.entry.end_time || "미기록",
-      row.minutes == null ? "검토 전" : formatMinutes(row.minutes)
-    ]);
+    const audit = auditReport(report, cohort);
+    const outputRows = report.rows.map((row, index) => ({ ...row, auditRow: audit.rows[index] }));
+    const record = table(["실습일", "출석", "실습 종료", "검토 완료 일지시간", "대조"], outputRows,
+      row => [
+        row.day, row.entry?.start_time || "미기록", row.entry?.end_time || "미기록",
+        row.minutes == null ? "검토 전" : formatMinutes(row.minutes),
+        row.auditRow.flags.map(flag => flag.label).join(" · ") || "—"
+      ]);
     const block = layout("pr-attendance-print", el("h1", "현장실습 출석부"),
       el("p", [report.institution, cohort.name, report.name].join(" · ")),
-      record, el("p", "인정시간 합계 " + formatMinutes(minutes)),
-      el("p", "인정시간은 지도자가 검토 완료한 실습일지를 기준으로 표시합니다."));
+      record, el("p", "중복 일자 제외 검토 완료 일지시간 " + formatMinutes(audit.confirmedMinutes)),
+      el("p", "출결·일지 대조: 확인 필요 " + audit.flaggedDays + "일 · " + audit.issues.length + "건"),
+      el("p", "출결 시각과 승인 일지시간의 차이를 점검하기 위한 참고자료이며, 공식 실습이수 확정 문서가 아닙니다."));
     showPrint(layout("pr-print-only", block));
   }
 
@@ -368,13 +378,40 @@
 
     function reportPanel() {
       const learner = select(roster.map(person => [person.id, person.name]), selection.learner);
-      learner.addEventListener("change", () => { selection.learner = learner.value; });
+      const findings = el("div");
+      learner.addEventListener("change", () => {
+        selection.learner = learner.value;
+        findings.replaceChildren();
+      });
+      const inspect = button("출결·일지 불일치 점검", event => run(async () => {
+        const expectedPerson = learner.value;
+        const report = await rpc(db, "attendance_report", { p_cohort: cohort.id, p_person: expectedPerson });
+        if (learner.value !== expectedPerson) return;
+        if (!report.rows.length) throw new Error("점검할 실습일이 아직 없습니다.");
+        const result = auditReport(report, cohort);
+        const messageText = result.issues.length
+          ? "확인 필요 " + result.flaggedDays + "일 · " + result.issues.length + "건"
+          : "현재 출결·일지 대조에서 확인할 불일치가 없습니다.";
+        const warnings = result.rows.filter(row => row.flags.length);
+        const summary = panel(el("h4", "출결·일지 대조 결과"),
+          el("p", "검토 완료 일지 " + result.confirmedDays + "일 · " + formatMinutes(result.confirmedMinutes)
+            + " (같은 날짜 중복기록 제외)"),
+          el("p", messageText, result.issues.length ? "pr-alert" : "pr-note"),
+          el("p", "출결 누락·불일치·정정 대기 여부를 점검하는 안내입니다. 공식 이수 확정이 아닙니다.", "pr-muted"));
+        if (warnings.length) summary.append(table(["실습일", "검토 완료 일지시간", "확인 사유"],
+          warnings, row => [
+            row.day || "날짜 오류", row.minutes == null ? "미검토" : formatMinutes(row.minutes),
+            row.flags.map(flag => flag.label).join(" · ")
+          ]));
+        findings.replaceChildren(summary);
+      }, event.currentTarget, notice));
       const print = button("출석부 인쇄 / PDF 저장", event => run(async () => {
         const report = await rpc(db, "attendance_report", { p_cohort: cohort.id, p_person: learner.value });
         if (!report.rows.length) throw new Error("출력할 실습일이 아직 없습니다.");
         printReport(report, cohort, table);
       }, event.currentTarget, notice));
-      return panel(el("h3", "개인별 출석부"), field("실습생", learner), print);
+      return panel(el("h3", "개인별 출석부"), field("실습생", learner),
+        layout("pr-row", inspect, print), findings);
     }
 
     function draw() {

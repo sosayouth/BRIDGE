@@ -99,14 +99,23 @@
   function confirmedPractice(items, today) {
     const dates = new Map();
     for (const item of items) {
-      if (item.status === "reviewed" && item.day && item.day <= today && !dates.has(item.day)) {
-        dates.set(item.day, Number.isInteger(item.minutes) ? item.minutes : 0);
-      }
+      if (item.status !== "reviewed" || !item.day || item.day > today) continue;
+      const prior = dates.get(item.day);
+      if (prior) prior.count += 1;
+      else dates.set(item.day, { count: 1, minutes: Number.isInteger(item.minutes) ? item.minutes : 0 });
     }
     let days = 0;
     let minutes = 0;
     let checkDays = 0;
-    for (const value of dates.values()) {
+    let duplicateDays = 0;
+    for (const record of dates.values()) {
+      // Never count the arbitrary first copy when two reviewed diaries share one practice day.
+      if (record.count > 1) {
+        duplicateDays += 1;
+        checkDays += 1;
+        continue;
+      }
+      const value = record.minutes;
       if (value > 0) {
         days += 1;
         minutes += value;
@@ -119,7 +128,11 @@
       ...(missingDays ? [missingDays + "일"] : []),
       ...(missingMinutes ? [formatMinutes(missingMinutes)] : [])
     ];
-    return { days, minutes, checkDays, shortfall: missing.length ? missing.join(" · ") + " 부족" : "" };
+    const shortfall = [
+      ...(missing.length ? [missing.join(" · ") + " 부족"] : []),
+      ...(duplicateDays ? ["중복 검토 완료 실습일 " + duplicateDays + "일 확인"] : [])
+    ].join(" · ");
+    return { days, minutes, checkDays, duplicateDays, shortfall };
   }
 
   function diaryMinutes(start, end, rest) {
