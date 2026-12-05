@@ -420,6 +420,7 @@
     let timer;
     let stopped = false;
     let savePaused = false;
+    let submittedAck = null;
     let leaving = false;
     let checking = false;
     let queue = Promise.resolve();
@@ -442,12 +443,20 @@
         status.textContent = isSubmit ? "제출 중…" : "자동 저장 중…";
         let result;
         try {
+          const snapshot=Object.fromEntries([...controls].map(([key,control])=>[key,control.value]));
+          const attachmentKey=attachment?.key??null,attachmentName=attachment?.name??null;
           result = await rpc(db, "save", {
             p_work: work.id, p_revision: revision,
-            p_body: Object.fromEntries([...controls].map(([key, control]) => [key, control.value])),
-            p_file_key: attachment?.key || null, p_file_name: attachment?.name || null, p_submit: isSubmit
+            p_body: snapshot, p_file_key: attachmentKey, p_file_name: attachmentName, p_submit: isSubmit
           });
-          if (!Number.isInteger(result?.revision) || result.revision <= revision) throw new Error("저장 응답을 확인하지 못했습니다.");
+          if (!Number.isSafeInteger(result?.revision) || result.revision <= revision) throw new Error("저장 응답을 확인하지 못했습니다.");
+          if(isSubmit){
+            if(!Number.isSafeInteger(work.version)||work.version<0||
+              result.status!=="submitted"||result.revision!==revision+1||result.version!==work.version+1)
+              throw new Error("제출 응답을 확인하지 못했습니다.");
+            if(!stopped)submittedAck={id:work.id,revision:result.revision,version:result.version,
+              body:snapshot,attachmentKey,attachmentName};
+          }
         } catch (error) {
           if (stopped) throw error;
           savePaused = true;
@@ -458,7 +467,7 @@
         if(stopped)return;
         revision = result.revision;
         saved = version;
-        status.textContent = isSubmit ? "제출 완료" : "저장됨 · " + dateLabel(result.saved_at);
+        status.textContent = isSubmit ? "제출 응답 확인 · 최신 이력 확인 중…" : "저장됨 · " + dateLabel(result.saved_at);
         return result;
       });
       queue = operation.catch(error => {
@@ -607,7 +616,22 @@
       renderAttachment();
     }
     const localSnapshot=()=>Object.fromEntries([...controls].map(([key,control])=>[key,control.value]));
-    function stop(){stopped=true;clearTimeout(timer);}
+    function stop(){stopped=true;clearTimeout(timer);submittedAck=null;}
+    function hasSubmittedVersion(current){
+      const ack=submittedAck;
+      if(!ack||current?.id!==ack.id||!Number.isSafeInteger(current.revision)||current.revision<ack.revision||
+        !Number.isSafeInteger(current.version)||current.version!==ack.version||
+        !["submitted","reviewed","changes"].includes(current.status)||
+        typeof current.can_write!=="boolean"||!Array.isArray(current.fields)||!Array.isArray(current.versions)||
+        !current.draft||typeof current.draft!=="object"||Array.isArray(current.draft))return false;
+      if(current.can_write&&current.status!=="changes")return false;
+      const matches=current.versions.filter(v=>v?.number===ack.version);
+      if(matches.length!==1||typeof matches[0].submitted_at!=="string"||
+        !Number.isFinite(Date.parse(matches[0].submitted_at)))return false;
+      const v=matches[0];
+      return draftRecovery({...current,can_write:false,draft:v.body,
+        attachment_key:v.attachment_key??null,attachment_name:v.attachment_name??null},ack).kind==="readonly";
+    }
     function openServer(current){
       stop();
       state.editor=null;
@@ -627,6 +651,12 @@
         if(stopped||!form.isConnected)return;
         const recovery=draftRecovery(current,{id:work.id,revision,body:localSnapshot(),
           attachmentKey:attachment?.key??null,attachmentName:attachment?.name??null});
+        if(submittedAck){
+          if(hasSubmittedVersion(current)){openServer(current);return;}
+          status.textContent="제출 응답과 최신 제출 이력이 일치하지 않습니다. 재제출하지 말고 담당자에게 확인하세요.";
+          reloadServer.hidden=true;
+          return;
+        }
         if(recovery.kind==="invalid"){
           status.textContent="서버 저장 상태를 확인하지 못했습니다. 현재 입력 내용을 유지하고 담당자에게 문의하세요.";
           return;
@@ -700,6 +730,7 @@
         inputs.disabled = true;
         try {
           await save(true);
+          if(stopped||!form.isConnected)return;
           let result;
           try { result = await rpc(db, "item", { p_work: work.id }); }
           catch {
@@ -708,10 +739,8 @@
             status.textContent = "제출 응답은 확인했으나 최신 화면을 불러오지 못했습니다. 다시 제출하지 말고 서버 저장 상태를 확인하세요.";
             return;
           }
-          if (stopped) return;
-          const recovery=draftRecovery(result,{id:work.id,revision,body:localSnapshot(),
-            attachmentKey:attachment?.key??null,attachmentName:attachment?.name??null});
-          if(recovery.kind!=="readonly"){
+          if(stopped||!form.isConnected)return;
+          if(!hasSubmittedVersion(result)){
             savePaused=true;
             checkServer.hidden=false;
             status.textContent="제출 응답은 확인했으나 최신 화면을 불러오지 못했습니다. 다시 제출하지 말고 서버 저장 상태를 확인하세요.";
@@ -720,7 +749,7 @@
           stop();
           drawWork(result);
           main.focus();
-          message(notice, "제출했습니다. 검토 결과는 ‘지도자 의견’에서 확인할 수 있습니다.");
+          message(notice, "제출 이력을 확인했습니다. 검토 결과는 ‘지도자 의견’에서 확인할 수 있습니다.");
         } finally {
           submitting = false;
           inputs.disabled = false;
@@ -782,7 +811,7 @@
   async function showObserverPreview(target) {
     let mountDemo;
     try {
-      ({ mountDemo } = await import("./practicum-demo.js?v=3"));
+      ({ mountDemo } = await import("./practicum-demo.js?v=4"));
     } catch {
       target.replaceChildren(panel(el("p", "연습 화면을 불러오지 못했습니다. 새로고침 후 다시 열어 주세요.", "pr-note")));
       return;
