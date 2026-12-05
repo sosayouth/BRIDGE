@@ -372,3 +372,24 @@ test("foundation overview sums successful cohort registrations and marks failed 
   assert.match(admin,/state\.profile===profile&&state\.user\?\.id===userId&&state\.filter===scope/);
   assert.match(admin,/조회 성공 차수만의 부분 집계/);
 });
+
+test("failure classification separates access, conflict, rate limit and uncertain writes without exposing raw error text",()=>{
+  const {failureInfo}=uiFixture();
+  assert.equal(failureInfo({status:401}).kind,"session");
+  assert.equal(failureInfo({code:"42501"}).kind,"permission");
+  assert.equal(failureInfo({context:{status:429}}).kind,"limited");
+  assert.equal(failureInfo({cause:{code:"PT422"}},"write").kind,"conflict");
+  assert.equal(failureInfo({status:503},"read").kind,"connection");
+  assert.equal(failureInfo({status:503},"write").kind,"uncertain");
+  assert.equal(failureInfo(new Error("private diagnostic"),"write").kind,"uncertain");
+  assert.match(failureInfo({status:503},"write").text,/마지막 서버 저장 상태/);
+  assert.doesNotMatch(failureInfo({message:"private diagnostic"}).text,/private diagnostic/);
+  const trainee=fs.readFileSync(path.join(root,"trainee.js"),"utf8");
+  assert.match(trainee,/if \(savePaused\) throw new Error\("서버 저장 상태를 먼저 확인해 주세요\."\)/);
+  assert.match(trainee,/current\.revision === revision && current\.can_write === true/);
+  assert.match(trainee,/제출 응답은 확인했으나 최신 화면을 불러오지 못했습니다/);
+  const review=fs.readFileSync(path.join(root,"practicum-review.js"),"utf8");
+  assert.match(review,/if \(reviewPaused\) throw new Error/);
+  assert.match(review,/current\.version === item\.version && current\.status === "submitted" && current\.can_review === true/);
+  assert.match(review,/검토 저장 응답은 확인했으나 최신 목록을 불러오지 못했습니다/);
+});
