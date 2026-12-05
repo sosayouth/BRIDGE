@@ -60,7 +60,9 @@
         ]),
         ...stageWarnings(records,person).map(note=>el("p",note,"pr-alert")));
       if(!available) {
-        content.append(el("p","영구 이력 저장 기능은 운영 DB 반영·승인 전입니다. 현재 마감 점검표는 인쇄할 수 있지만, 여기서 처리 이력을 저장하지는 않습니다.","pr-muted"));
+        const preview=el("ol");
+        for(const [,title] of steps)preview.append(el("li",title+" · 서버 기록 미설치","pr-muted"));
+        content.append(el("p","영구 이력 저장 기능은 운영 DB 반영·승인 전입니다. 현재 마감 점검표는 인쇄할 수 있지만, 여기서 처리 이력을 저장하지는 않습니다.","pr-muted"),preview);
         return;
       }
       if(!selected)return;
@@ -141,7 +143,9 @@
               const title=steps.find(([key])=>key===item.stage)?.[1]||item.stage;
               list.append(el("li",title+" · "+(item.status==="recorded"?"처리":"재검토")
                 +" · "+(item.event_date||"처리일 미입력")
-                +" · 개정 "+item.revision+" · "+(item.note||""), "pr-muted"));
+                +" · 개정 "+item.revision+" · 처리자 "+String(item.actor_user_id||"").slice(0,8)
+                +" · 등록시각 "+(item.occurred_at||"—")
+                +" · 증빙 "+(item.evidence_ref||"—")+" · "+(item.note||""), "pr-muted"));
             }
             historyBox.append(list);
           }
