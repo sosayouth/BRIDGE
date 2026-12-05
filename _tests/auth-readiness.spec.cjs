@@ -147,3 +147,51 @@ test("real PostgREST gate verifies GoTrue JWTs against disposable institution RL
   assert.match(suite,/Revocation must affect old valid JWT immediately/);
   assert.doesNotMatch(sql,/yopweozdrvhfiiqohkwe|@bwyf\.or\.kr/);
 });
+
+
+test("review workflow fixture runs original stored SQL, not a hand-written copy of privileged functions",()=>{
+  const {render,selected,extractFunction}=require("../scripts/render-real-practicum-fixture.cjs");
+  const sql=render();
+  assert.equal(selected.length,8);
+  for(const name of ["practicum_diary_minutes","practicum_open","practicum_save",
+    "practicum_review","practicum_attendance_minutes","practicum_reviewer"]) {
+    assert.match(sql,new RegExp("FUNCTION private\\."+name+"\\("));
+  }
+  assert.match(sql,/current_database\(\) <> 'bridge_auth_fixture'/);
+  assert.match(sql,/private\.practicum_owner\(person_id,true\)/);
+  assert.match(sql,/w\.status not in \('draft','changes'\)/);
+  assert.match(sql,/private\.practicum_reviewer\(person_id\)/);
+  assert.match(sql,/w\.status = 'reviewed'/);
+  assert.match(sql,/private\.practicum_diary_minutes\(v\.body\)/);
+  assert.throws(()=>extractFunction("create function private.practicum_save() returns text as $$ select 'x' $$;","practicum_save"),/Search path unset/);
+  assert.throws(()=>extractFunction("","practicum_save"),/exactly one/);
+  const wf=fs.readFileSync(path.resolve(__dirname,"..",".github","workflows","bridge-gotrue-isolated.yml"),"utf8");
+  for(const name of ["diary-130hours-schema.sql","render-real-practicum-fixture.cjs","diary-130hours-rpc.sql"])
+    assert.ok(wf.includes(name),"Workflow must install "+name);
+});
+
+test("the learner UI requires reviewed diary time, at least 15 valid days and 130 hours",()=>{
+  const {runInNewContext}=require("node:vm");
+  const window={};
+  runInNewContext(fs.readFileSync(path.resolve(__dirname,"..","practicum-ui.js"),"utf8"),{window});
+  const {practiceStandards,confirmedPractice}=window.EorapPracticum;
+  assert.equal(practiceStandards.days,15);
+  assert.equal(practiceStandards.minutes,7800);
+  assert.equal(practiceStandards.minDayMinutes,240);
+  assert.equal(practiceStandards.maxDayMinutes,480);
+  const all=Array.from({length:17},(_,i)=>({
+    day:"2026-11-"+String(i+1).padStart(2,"0"),
+    status:"reviewed",
+    minutes:i<15?480:300
+  }));
+  const complete=confirmedPractice(all,"2026-12-05");
+  assert.equal(complete.days,17);
+  assert.equal(complete.minutes,7800);
+  assert.equal(complete.checkDays,0);
+  assert.equal(complete.shortfall,"");
+  const pending=confirmedPractice([...all.slice(0,16),{...all[16],status:"submitted"}],"2026-12-05");
+  assert.equal(pending.minutes,7500);
+  assert.match(pending.shortfall,/5시간/);
+  const outlier=confirmedPractice([{...all[0],minutes:600}],"2026-12-05");
+  assert.equal(outlier.checkDays,1);
+});
