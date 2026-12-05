@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const { el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, versionList,
-    printBundle, showPrint, formatMinutes, practiceStandards, confirmedPractice, plannedPractice } = window.EorapPracticum;
+    printBundle, showPrint, formatMinutes, practiceStandards, confirmedPractice, plannedPractice, reviewQueue } = window.EorapPracticum;
   const names = {
     missing: "미작성", draft: "임시저장", submitted: "검토 대기",
     changes: "보완 요청", reviewed: "검토 완료", scheduled: "예정"
@@ -283,7 +283,13 @@
         ["보완 요청", due.filter(i => i.status === "changes").length + "건"],
         ["검토 완료", due.filter(i => i.status === "reviewed").length + "건"]
       ];
+      const queue = reviewQueue(relevant);
+      const queueByWork = new Map(queue.entries.map(entry => [entry.item.work_id, entry]));
       const matching = relevant.filter(i => !state.filter || rowStatus(i, today) === state.filter);
+      if (state.filter === "submitted") {
+        const rank = new Map(queue.entries.map((entry,index) => [entry.item.work_id,index]));
+        matching.sort((a,b) => (rank.get(a.work_id) ?? Infinity) - (rank.get(b.work_id) ?? Infinity));
+      }
       const size = 30;
       const count = Math.ceil(matching.length / size);
       state.page = Math.min(state.page, Math.max(0, count - 1));
@@ -294,6 +300,18 @@
         mineLabel,
         layout("pr-grid", ...stats.map(([title, value]) =>
           layout("pr-stat", el("span", title), el("strong", value)))));
+      const queueStats = [["검토 가능 대기", queue.total + "건"], ["72시간 이상 대기", queue.longWait + "건"],
+        ["재제출", queue.resubmitted + "건"], ["대상 실습생", queue.learners + "명"]];
+      const queuePanel = panel(el("h4", "나의 검토 업무"),
+        el("p", "현재 실습생·종류 조회 조건 기준입니다. 대기기간은 최신 제출시각부터 계산하며, 72시간은 내부 점검용 안내 기준입니다.", "pr-muted"),
+        layout("pr-grid", ...queueStats.map(([title,value]) => layout("pr-stat", el("span",title), el("strong",value)))),
+        button("내 검토대기 전체 보기", () => {
+          Object.assign(state, {learner:"", kind:"", filter:"submitted", reviewOnly:true, page:0});
+          render();
+          heading.focus();
+        }, state.filter === "submitted" && state.reviewOnly && !state.learner && !state.kind));
+      if (queue.unknown) queuePanel.append(el("p", "제출시각 확인 필요 " + queue.unknown + "건", "pr-note"));
+      content.append(queuePanel);
       if (state.learner && items.some(item => item.person_id === state.learner && item.can_review)) {
         content.append(layout("pr-row pr-print-actions", button("일지·보고서 모아 인쇄", event => run(async () => {
           say("선택한 실습생의 제출본과 첨부 PDF를 준비하고 있습니다.");
@@ -310,11 +328,20 @@
             : "이 차수에 배정된 실습생이 없습니다.", "pr-muted"));
         return content;
       }
-      content.append(table(["실습생", "일지·보고서", "기한", "상태", "제출본"], shown, item => [
+      content.append(table(["실습생", "일지·보고서", "기한", "상태", "최근 제출·대기", "제출본"], shown, item => [
         item.person_name,
         item.day ? item.day + " 일지" : item.title + (item.individual ? " · 개별" : ""),
         dateLabel(item.due_at),
         layout("pr-row", badge(rowStatus(item, today)), ...(item.late ? [el("small", "제출 당시 기한 후")] : [])),
+        (() => {
+          const entry = queueByWork.get(item.work_id);
+          if (!entry) return "—";
+          const wait = entry.waitHours === null ? "제출시각 확인 필요" : entry.waitHours < 1 ? "1시간 미만 대기"
+            : Math.floor(entry.waitHours / 24) + "일 " + (entry.waitHours % 24) + "시간 대기";
+          return layout("", el("span", entry.submitted === null ? "—" : dateLabel(item.submitted_at)),
+            el("small", wait + (entry.longWait ? " · 장기대기" : ""), entry.longWait ? "pr-alert" : "pr-muted"),
+            ...(entry.resubmitted ? [el("small", "재제출 · " + item.version + "차")] : []));
+        })(),
         item.can_review ? button(item.status === "submitted" ? "검토하기" : "이력 보기", event =>
           run(() => open(item.work_id), event.currentTarget), item.status === "submitted") : "—"
       ]));
