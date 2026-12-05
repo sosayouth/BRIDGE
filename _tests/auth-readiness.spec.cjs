@@ -93,3 +93,17 @@ test("all eight distinct role scenarios are mandatory",()=>{
   data.cases.pop();
   assert.throws(()=>validateAcceptance(data),/Exactly eight/);
 });
+
+
+test("public deployment smoke derives the trainee/admin cache references from the checked-out revision",()=>{
+  const workflow=fs.readFileSync(path.resolve(__dirname,"..",".github","workflows","bridge-public-deployment.yml"),"utf8");
+  assert.match(workflow,/Checkout the exact source revision under test/);
+  assert.match(workflow,/expected_trainee_ref/);
+  assert.match(workflow,/expected_observer_ref/);
+  assert.match(workflow,/expected_admin_ref/);
+  assert.match(workflow,/grep -Fq "\$expected_trainee_ref"/);
+  assert.match(workflow,/grep -Fq "\$expected_admin_ref"/);
+  assert.doesNotMatch(workflow,/grep -Fq 'trainee\.js\?v=18'/);
+  const currentHtml=fs.readFileSync(path.resolve(__dirname,"..","trainee.html"),"utf8");
+  assert.match(currentHtml,/trainee\.js\?v=19/);
+});
