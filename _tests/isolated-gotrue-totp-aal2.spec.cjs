@@ -206,14 +206,12 @@ async function verifyTotp(token,factor) {
   return verified.data.access_token;
 }
 async function verifiedFactors(token){
-  const response=await api(auth,"/factors",{method:"GET",token});
-  assert.equal(response.status,200,"Real GoTrue factor listing");
-  const data=response.data;
-  const rows=Array.isArray(data)?data:
-    Array.isArray(data?.factors)?data.factors:
-    Array.isArray(data?.all)?data.all:
-    Array.isArray(data?.totp)?data.totp:[];
-  return rows.filter(f=>f.factor_type==="totp"&&f.status==="verified");
+  // GoTrue exposes the user's factors through GET /user. GET /factors is 405
+  // on the pinned GoTrue v2.197.0 (enrollment uses POST /factors).
+  const response=await api(auth,"/user",{method:"GET",token});
+  assert.equal(response.status,200,"Real GoTrue authenticated user profile");
+  assert.ok(Array.isArray(response.data?.factors),"Actual Auth response must list MFA factors");
+  return response.data.factors.filter(f=>f.factor_type==="totp"&&f.status==="verified");
 }
 async function afterTotpStep(){
   // GoTrue may prohibit reusing a previously verified 30-second code.
