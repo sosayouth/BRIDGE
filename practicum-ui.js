@@ -47,6 +47,30 @@
     if (value != null && options.some(([id]) => id === value)) node.value = value;
     return node;
   }
+  let qrLoading;
+  function loadQrCode() {
+    if (window.QRCode) return Promise.resolve(window.QRCode);
+    if (qrLoading) return qrLoading;
+    qrLoading = new Promise((resolve, reject) => {
+      const script = el("script");
+      script.src = new URL("./vendor/qrcode.min.js?v=1",document.baseURI).href;
+      let timer;
+      const fail = () => {
+        clearTimeout(timer);
+        script.remove();
+        reject(new Error("QR 생성 기능을 불러오지 못했습니다. 연결 상태를 확인하고 다시 시도해 주세요."));
+      };
+      script.onload = () => {
+        clearTimeout(timer);
+        if (typeof window.QRCode !== "function") { fail(); return; }
+        resolve(window.QRCode);
+      };
+      script.onerror = fail;
+      timer = setTimeout(fail,15000);
+      document.head.append(script);
+    }).catch(error => { qrLoading = undefined; throw error; });
+    return qrLoading;
+  }
   function badge(status) {
     const node = el("span", labels[status] || status, "pr-badge");
     node.dataset.state = status;
@@ -559,5 +583,5 @@
     });
     return section;
   }
-  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, failureInfo, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks, reviewQueue, cohortOverview, foundationOverview, aggregateCohort };
+  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, failureInfo, loadQrCode, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks, reviewQueue, cohortOverview, foundationOverview, aggregateCohort };
 })();
