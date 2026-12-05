@@ -24,15 +24,25 @@ create table public.staff_profiles(
 );
 create function auth.uid() returns uuid language sql stable set search_path=''
 as $$ select nullif(current_setting('fixture.user_id',true),'')::uuid $$;
-create function private.practicum_manager(p_org text)
-returns boolean language sql stable set search_path='' as $$
- select exists(
-   select 1 from public.staff_profiles s
-   where s.user_id=(select auth.uid()) and s.status='active'
-     and (s.role in ('super_admin','foundation_admin')
-       or (s.role='institution_admin' and s.institution_id=p_org))
- )
-$$;
+-- Mirror production manager's current active role and institution lookups for preflight.
+create function private.current_role() returns text
+language sql stable security definer set search_path='' as $closeout$
+ select role from public.staff_profiles
+ where user_id=(select auth.uid()) and status='active' limit 1
+$closeout$;
+create function private.current_institution() returns text
+language sql stable security definer set search_path='' as $closeout$
+ select institution_id from public.staff_profiles
+ where user_id=(select auth.uid()) and status='active' limit 1
+$closeout$;
+create function private.practicum_manager(p_institution text)
+returns boolean language sql stable security definer set search_path='' as $closeout$
+ select (select auth.uid()) is not null and coalesce(
+   private.current_role() in ('super_admin','foundation_admin') or
+   (private.current_role()='institution_admin'
+    and private.current_institution()=p_institution),false)
+$closeout$;
+grant usage on schema private to authenticated;
 insert into public.cohorts(id,institution_id) values
  ('11111111-1111-4111-8111-111111111111','A'),
  ('22222222-2222-4222-8222-222222222222','B');

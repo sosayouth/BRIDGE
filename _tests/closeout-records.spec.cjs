@@ -99,3 +99,43 @@ test("the isolated CI gate refuses any non-disposable PostgreSQL database",()=>{
  assert.match(candidate,/create table private\.practicum_closeout_state/);
  assert.doesNotMatch(wf,/SUPABASE_SERVICE_ROLE_KEY|\.supabase\.co/);
 });
+
+
+test("release preflight is read-only and fail-closed on existing functions, schema drift and grants",()=>{
+ const sql=fs.readFileSync(path.join(root,"backend","eorapshow_practicum_closeout_preflight_readonly.sql"),"utf8");
+ assert.match(sql,/people\/cohorts target columns/);
+ assert.match(sql,/staff profile authorization fields/);
+ assert.match(sql,/active institution manager SQL signature/);
+ assert.match(sql,/authenticated has private schema usage; anon denied/);
+ assert.match(sql,/no existing closeout tables \(refuse partial rollout\)/);
+ assert.match(sql,/no existing closeout RPCs \(refuse conflicting release\)/);
+ assert.match(sql,/p\.prosecdef=true/);
+ assert.match(sql,/private\.current_role\(\)/);
+ assert.match(sql,/private\.current_institution\(\)/);
+ assert.match(sql,/auth\.uid\(\)/);
+ assert.doesNotMatch(sql,/^\s*(?:create|alter|insert|update|delete|truncate|drop|grant|revoke)\s/mi);
+});
+test("rollback is opt-in, takes an exclusive lock, and blocks any preserved administrative evidence",()=>{
+ const sql=fs.readFileSync(path.join(root,"backend","eorapshow_practicum_closeout_rollback_empty_only.sql"),"utf8");
+ assert.match(sql,/bridge\.closeout_rollback_approved/);
+ assert.match(sql,/<> 'YES'/);
+ assert.match(sql,/lock table private\.practicum_closeout_state,private\.practicum_closeout_events/);
+ assert.match(sql,/in access exclusive mode/);
+ assert.match(sql,/exists\(select 1 from private\.practicum_closeout_state limit 1\)/);
+ assert.match(sql,/exists\(select 1 from private\.practicum_closeout_events limit 1\)/);
+ assert.match(sql,/using errcode='PT422'/);
+ assert.match(sql,/lock_timeout='5s'/);
+ assert.doesNotMatch(sql,/\bcascade\b/i);
+});
+test("isolated closeout CI exercises preflight before and after install and denies populated rollback",()=>{
+ const wf=fs.readFileSync(path.join(root,".github","workflows","bridge-closeout-isolated.yml"),"utf8");
+ assert.match(wf,/POSTGRES_DB: bridge_closeout_fixture/);
+ assert.match(wf,/preflight-before\.txt/);
+ assert.match(wf,/preflight-after\.txt/);
+ assert.match(wf,/preflight-restored\.txt/);
+ assert.match(wf,/Rollback deleted historical closeout evidence/);
+ assert.match(wf,/Rollback unexpectedly bypassed explicit approval/);
+ assert.match(wf,/bridge\.closeout_rollback_approved='YES'/);
+ assert.match(wf,/closeout-ledger-test\.sql/);
+ assert.doesNotMatch(wf,/SUPABASE_SERVICE_ROLE_KEY|\.supabase\.co/);
+});
