@@ -206,4 +206,5 @@ select fixture.require(
   (select count(*) from fixture.high_risk_records)=1
   and exists(select 1 from fixture.high_risk_records where id='synthetic-b'),
   'only explicitly authorized synthetic mutation changed data');
+\ir purge-compatibility-test.sql
 rollback;
