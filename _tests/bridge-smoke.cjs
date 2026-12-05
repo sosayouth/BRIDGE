@@ -327,3 +327,102 @@ test("session guard scripts are cache-versioned in both login pages", () => {
   assert.ok(admin && (Number(admin[1]) > 1 || (Number(admin[1]) === 1 && Number(admin[2]) >= 14)), "staff cache version includes session guard");
   assert.ok(trainee && Number(trainee[1]) >= 16, "trainee cache version includes session guard");
 });
+
+
+function phoneLoginHarness(responses = []) {
+  let handler;
+  const calls = [];
+  const env = {
+    SUPABASE_URL: "https://mock-supabase.invalid",
+    SUPABASE_ANON_KEY: "synthetic-anon",
+    SUPABASE_SERVICE_ROLE_KEY: "synthetic-service"
+  };
+  runInNewContext(read("backend/practicum-phone-login/index.js"), {
+    Deno: { env: { get: key => env[key] }, serve: fn => { handler = fn; } },
+    Response,
+    fetch: async (url, init) => {
+      calls.push({ url, method: init.method, body: JSON.parse(init.body || "{}") });
+      const result = responses.shift();
+      assert.ok(result, "unexpected upstream request");
+      return new Response(JSON.stringify(result.body || {}), { status: result.status });
+    }
+  });
+  async function post(body = {}, options = {}) {
+    const method = options.method || "POST";
+    return handler(new Request("https://mock-supabase.invalid/functions/v1/practicum-phone-login", {
+      method,
+      headers: {
+        origin: options.origin || "https://sosayouth.github.io",
+        ...(method === "POST" ? { "content-type": "application/json" } : {})
+      },
+      ...(method === "POST" ? { body: JSON.stringify(body) } : {})
+    }));
+  }
+  return { calls, post };
+}
+
+test("phone login propagates upstream alias resolver throttling without calling Auth", async () => {
+  const h = phoneLoginHarness([{ status: 429 }]);
+  const result = await h.post({ phone: "01000000000", password: "synthetic-test" });
+  assert.equal(result.status, 429);
+  assert.match((await result.json()).error, /로그인 시도/);
+  assert.equal(result.headers.get("cache-control"), "no-store");
+  assert.equal(h.calls.length, 1);
+  assert.ok(h.calls[0].url.endsWith("/rpc/practicum_phone_login_target"));
+});
+
+test("phone login propagates Auth throttle without revealing whether a phone account exists", async () => {
+  const h = phoneLoginHarness([
+    { status: 200, body: { user_id: "synthetic-id", email: "synthetic@example.invalid" } },
+    { status: 429 }
+  ]);
+  const result = await h.post({ phone: "01000000000", password: "synthetic-test" });
+  assert.equal(result.status, 429);
+  const data = await result.json();
+  assert.equal(data.email, undefined);
+  assert.equal(data.access_token, undefined);
+  assert.match(data.error, /로그인 시도/);
+  assert.equal(h.calls.length, 2);
+});
+
+test("phone login returns generic errors for invalid credentials or unknown aliases", async () => {
+  const missing = phoneLoginHarness([{ status: 200, body: null }, { status: 400 }]);
+  const a = await missing.post({ phone: "01011111111", password: "incorrect-test" });
+  assert.equal(a.status, 401);
+  assert.deepEqual(await a.json(), { error: "휴대전화 번호 또는 비밀번호를 확인해 주세요." });
+  const invalid = phoneLoginHarness([
+    { status: 200, body: { user_id: "mock-user", email: "synthetic@example.invalid" } },
+    { status: 400 }
+  ]);
+  const b = await invalid.post({ phone: "01011111111", password: "incorrect-test" });
+  assert.equal(b.status, 401);
+  assert.deepEqual(await b.json(), { error: "휴대전화 번호 또는 비밀번호를 확인해 주세요." });
+});
+
+test("phone login rejects invalid input and unsupported origins before service access", async () => {
+  const h = phoneLoginHarness();
+  assert.equal((await h.post({ phone: "", password: "test" })).status, 400);
+  assert.equal((await h.post({ phone: "01000000000", password: "test" }, { origin: "https://untrusted.invalid" })).status, 403);
+  assert.equal((await h.post({}, { method: "GET" })).status, 405);
+  assert.equal(h.calls.length, 0);
+});
+
+test("phone login preserves valid synthetic token flow", async () => {
+  const h = phoneLoginHarness([
+    { status: 200, body: { user_id: "synthetic-id", email: "synthetic@example.invalid" } },
+    { status: 200, body: { user: { id: "synthetic-id" }, access_token: "synthetic-access", refresh_token: "synthetic-refresh" } }
+  ]);
+  const result = await h.post({ phone: "01022222222", password: "valid-synthetic" });
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), { access_token: "synthetic-access", refresh_token: "synthetic-refresh" });
+  assert.equal(result.headers.get("cache-control"), "no-store");
+  assert.equal(h.calls.length, 2);
+});
+
+test("trainee phone login distinguishes rate limit and service errors", () => {
+  const source = read("trainee.js");
+  assert.doesNotThrow(() => new Script(source));
+  assert.match(source, /error\?\.context\?\.status === 429/);
+  assert.match(source, /error\?\.context\?\.status >= 500/);
+  assert.match(source, /로그인 요청이 많습니다/);
+});
