@@ -614,7 +614,7 @@ test("conflicting local changes remain until user explicitly opens latest server
   await expect(page.getByRole("button",{name:"서버 저장 상태 확인",exact:true})).toBeVisible();
   await page.locator("textarea").first().fill("합성 추가 입력");
   await page.evaluate(()=>window.__bridgeFixture.saveMode=null);
-  await page.getByRole("button",{name:"서버 저장 상태 확인",exact:true})).click();
+  await page.getByRole("button",{name:"서버 저장 상태 확인",exact:true}).click();
   await expect(page.getByText("현재 입력과 다른 항목 1개.",{exact:false})).toBeVisible();
   const latest=page.getByRole("button",{name:"최신 서버 기록 열기",exact:true});
   await expect(latest).toBeVisible();
