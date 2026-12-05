@@ -201,3 +201,56 @@
   .pr-nav { gap: 6px; }
   .pr-grid:has(> .pr-stat):not(:has(> :not(.pr-stat))) { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Screen design system: shared status semantics and dashboard hierarchy.
+   Status labels remain visible; color never determines the meaning by itself. */
+@media screen {
+  :root {
+    --pr-status-neutral-bg: #eef2f3; --pr-status-neutral-ink: #40575d;
+    --pr-status-progress-bg: #e8f0fa; --pr-status-progress-ink: #244b79;
+    --pr-status-success-bg: #e4f3e9; --pr-status-success-ink: #19543b;
+    --pr-status-attention-bg: #fff1d9; --pr-status-attention-ink: #80510a;
+    --pr-status-restricted-bg: #fceaea; --pr-status-restricted-ink: #962e2e;
+  }
+  .pr-badge {
+    max-width:100%; white-space:normal; overflow-wrap:anywhere;
+    font-weight:650; line-height:1.45;
+    background:var(--pr-status-neutral-bg); color:var(--pr-status-neutral-ink);
+  }
+  .pr-badge:is([data-state="draft"],[data-state="submitted"],[data-state="invited"],[data-state="registered"]) {
+    background:var(--pr-status-progress-bg); color:var(--pr-status-progress-ink);
+  }
+  .pr-badge:is([data-state="reviewed"],[data-state="active"]) {
+    background:var(--pr-status-success-bg); color:var(--pr-status-success-ink);
+  }
+  .pr-badge:is([data-state="changes"],[data-state="unlinked"]) {
+    background:var(--pr-status-attention-bg); color:var(--pr-status-attention-ink);
+  }
+  .pr-badge[data-state="revoked"] {
+    background:var(--pr-status-restricted-bg); color:var(--pr-status-restricted-ink);
+  }
+  .pr-stat, #app #content .stat {
+    background:#f2f7f4; border:1px solid var(--pr-edge);
+    border-radius:10px; min-width:0; overflow-wrap:anywhere;
+  }
+  .pr-stat :is(span,dt), #app #content .stat > span {
+    color:var(--pr-muted); font-weight:600; line-height:1.4;
+  }
+  .pr-stat :is(strong,dd), #app #content .stat > strong {
+    color:var(--pr-accent); font-weight:750; font-variant-numeric:tabular-nums;
+    line-height:1.35; margin-top:.2rem;
+  }
+  .pr-panel :is(h2,h3,h4) { color:var(--pr-ink); overflow-wrap:anywhere; }
+  .pr-panel h4 { font-size:1rem; line-height:1.4; }
+  .pr-nav > [aria-current="page"], #app #tabs > [aria-selected="true"] {
+    background:var(--pr-accent); border-color:var(--pr-accent); color:#fff;
+  }
+  .pr-table thead th, #app #content .scroll thead th {
+    background:var(--pr-fill); color:var(--pr-ink); font-weight:700;
+  }
+  .pr-table tbody tr:nth-child(even), #app #content .scroll tbody tr:nth-child(even) { background:#f8faf9; }
+  .pr-table tbody tr:focus-within, #app #content .scroll tbody tr:focus-within { background:#edf5f1; }
+  .pr-alert { border-inline-start:3px solid #b34a2d; }
+  .pr-note { border-inline-start:3px solid var(--pr-accent); }
+  .pr-btn:focus-visible, #app .btn:focus-visible { outline:3px solid #c07b20; outline-offset:2px; }
+}
