@@ -343,32 +343,48 @@
       box.replaceChildren(el("p","활성 최고관리자 계정만 확인할 수 있습니다.","muted"));return;
     }
     const card=el("section",undefined,"card");
-    const status=el("div");
+    const status=el("div"),verifyBox=el("div");
     const check=button("현재 MFA 상태 확인",readMfaStatus,"btn primary");
+    let challengeEpoch=0;
+    const visible=userId=>box.isConnected&&state.tab==="security"&&
+      state.user?.id===userId&&state.profile?.role==="super_admin"&&state.profile?.status==="active";
+    function clearChallenge(){
+      challengeEpoch++;
+      for(const input of verifyBox.querySelectorAll("input"))input.value="";
+      verifyBox.replaceChildren();
+    }
     card.append(el("h2","최고관리자 MFA 사전점검"),
-      el("p","현재 관리자 계정의 인증 앱 등록 상태와 추가 인증 수준을 읽기 전용으로 확인합니다."),
-      el("p","이 기능은 MFA 등록·인증·해제를 수행하지 않으며 영구 삭제 기능의 MFA 강제를 의미하지 않습니다.","muted"),
-      check,status);
+      el("p","실제 인증 앱 등록 상태와 현재 세션의 추가 인증 수준을 확인할 수 있습니다."),
+      el("p","등록된 인증 앱이 있는 경우에만 선택적으로 추가 인증(AAL2)을 수행합니다. 새 기기 등록·해제 또는 서버 중요 기능의 MFA 강제는 제공하지 않습니다.","muted"),
+      check,status,verifyBox);
     box.append(card);
     status.replaceChildren(el("p","상태 확인 버튼을 눌러 조회해 주세요.","muted"));
 
+    async function verifyActiveAdmin(userId){
+      if(!visible(userId))return false;
+      const current=await state.db.auth.getUser();
+      if(current.error)throw Error("인증 정보를 확인할 수 없습니다.");
+      if(!current.data?.user?.id||current.data.user.id!==userId){
+        clearChallenge();lockStaffAccess();return false;
+      }
+      const profile=await state.db.from("staff_profiles")
+        .select("user_id,role,status").eq("user_id",userId).maybeSingle();
+      if(profile.error)throw Error("계정 권한 확인에 실패했습니다.");
+      if(!profile.data||profile.data.user_id!==userId||
+          profile.data.role!=="super_admin"||profile.data.status!=="active"){
+        clearChallenge();lockStaffAccess();return false;
+      }
+      return visible(userId);
+    }
+
     async function readMfaStatus(){
       if(check.disabled)return;
+      clearChallenge();
       check.disabled=true;
       status.replaceChildren(el("p","현재 인증 상태를 확인하고 있습니다.","muted"));
       const expectedUser=state.user?.id;
       try{
-        const current=await state.db.auth.getUser();
-        if(current.error||!current.data?.user?.id||current.data.user.id!==expectedUser){
-          lockStaffAccess();return;
-        }
-        const verifiedProfile=await state.db.from("staff_profiles")
-          .select("user_id,role,status").eq("user_id",expectedUser).maybeSingle();
-        if(verifiedProfile.error)throw verifiedProfile.error;
-        if(!verifiedProfile.data||verifiedProfile.data.user_id!==expectedUser||
-            verifiedProfile.data.role!=="super_admin"||verifiedProfile.data.status!=="active"){
-          lockStaffAccess();return;
-        }
+        if(!await verifyActiveAdmin(expectedUser))return;
         const [factorsResult,levelResult]=await Promise.all([
           state.db.auth.mfa.listFactors(),
           state.db.auth.mfa.getAuthenticatorAssuranceLevel()
@@ -378,23 +394,106 @@
             !["aal1","aal2"].includes(levelResult.data?.currentLevel)){
           throw Error("MFA 상태 확인을 완료하지 못했습니다.");
         }
-        if(!box.isConnected||state.tab!=="security"||state.user?.id!==expectedUser)return;
-        const verified=factorsResult.data.all.filter(f=>
-          f.factor_type==="totp"&&f.status==="verified").length;
+        if(!visible(expectedUser))return;
+        const factors=factorsResult.data.all.filter(f=>
+          f.factor_type==="totp"&&f.status==="verified"&&typeof f.id==="string"&&f.id);
         const pending=factorsResult.data.all.filter(f=>
           f.factor_type==="totp"&&f.status==="unverified").length;
         const aal=levelResult.data.currentLevel.toUpperCase();
-        const recommendation=verified<2?"독립된 예비 인증 앱을 포함해 검증된 기기 2개를 준비해야 합니다.":
+        const recommendation=factors.length<2?"독립된 예비 인증 앱을 포함해 검증된 기기 2개를 준비해야 합니다.":
           aal!=="AAL2"?"등록 기기는 확인되었으나 현재 세션은 추가 인증을 완료하지 않았습니다.":
           "인증 앱과 현재 세션의 추가 인증 상태를 확인했습니다. 운영 서버 강제 적용 여부와는 별개입니다.";
-        status.replaceChildren(line("검증된 인증 앱",verified+"개"),line("미완료 등록",pending+"개"),
+        status.replaceChildren(line("검증된 인증 앱",factors.length+"개"),line("미완료 등록",pending+"개"),
           line("현재 세션 인증수준",aal),el("p",recommendation),
           el("p","서버 중요 RPC의 MFA 강제: 미적용 · 계정 복구 실증: 미완료","muted"));
+        if(factors.length&&aal==="AAL1"){
+          status.append(button("등록된 인증 앱으로 추가 인증",()=>startStepUp(factors,expectedUser),"btn primary"));
+        }
       }catch{
-        if(box.isConnected&&state.tab==="security"){
+        if(visible(expectedUser)){
           status.replaceChildren(el("p","MFA 상태를 확인할 수 없습니다. 연결 또는 인증 상태를 점검한 뒤 다시 시도해 주세요.","error"));
         }
       }finally{check.disabled=false;}
+    }
+
+    function startStepUp(factors,expectedUser){
+      if(!visible(expectedUser)||!factors.length)return;
+      clearChallenge();
+      const attempt=challengeEpoch;
+      const form=el("form");
+      const factorChoice=el("select");
+      for(let i=0;i<factors.length;i++){
+        const choice=el("option","인증 앱 "+(i+1));
+        choice.value=String(i);factorChoice.append(choice);
+      }
+      const factorLabel=el("label",undefined,"field");
+      factorLabel.append(el("span","인증 앱 선택"),factorChoice);
+      const codeInput=el("input");
+      codeInput.type="text";codeInput.inputMode="numeric";
+      codeInput.autocomplete="one-time-code";codeInput.maxLength=6;
+      codeInput.required=true;codeInput.pattern="[0-9]{6}";
+      codeInput.setAttribute("aria-label","인증 앱의 6자리 코드");
+      const codeLabel=el("label",undefined,"field");
+      codeLabel.append(el("span","인증 앱 6자리 코드"),codeInput);
+      const submit=el("button","추가 인증 확인","btn primary");
+      submit.type="submit";
+      const cancel=button("추가 인증 취소",clearChallenge);
+      const controls=el("div",undefined,"row");
+      controls.append(submit,cancel);
+      const feedback=el("p",undefined,"muted");
+      feedback.setAttribute("role","status");
+      form.append(el("h3","현재 세션 추가 인증"),factorLabel,codeLabel,controls,feedback);
+      verifyBox.replaceChildren(form);
+      form.addEventListener("submit",async event=>{
+        event.preventDefault();
+        if(submit.disabled||!codeInput.checkValidity()||!visible(expectedUser)||attempt!==challengeEpoch)return;
+        const selected=factors[Number(factorChoice.value)];
+        if(!selected)return;
+        const code=codeInput.value;
+        codeInput.value="";
+        submit.disabled=true;
+        feedback.textContent="추가 인증을 확인하고 있습니다.";
+        try{
+          if(!await verifyActiveAdmin(expectedUser)||attempt!==challengeEpoch)return;
+          const [level,fresh]=await Promise.all([
+            state.db.auth.mfa.getAuthenticatorAssuranceLevel(),
+            state.db.auth.mfa.listFactors()
+          ]);
+          if(level.error||fresh.error||!Array.isArray(fresh.data?.all))throw Error("MFA 점검 실패");
+          if(!fresh.data.all.some(f=>f.id===selected.id&&f.factor_type==="totp"&&f.status==="verified")){
+            throw Error("등록된 인증 앱을 확인할 수 없습니다.");
+          }
+          if(level.data?.currentLevel==="aal2"){
+            clearChallenge();await readMfaStatus();return;
+          }
+          if(level.data?.currentLevel!=="aal1")throw Error("세션 인증상태 점검 실패");
+          if(!visible(expectedUser)||attempt!==challengeEpoch)return;
+          const challenge=await state.db.auth.mfa.challenge({factorId:selected.id});
+          if(challenge.error||!challenge.data?.id)throw Error("추가 인증 요청에 실패했습니다.");
+          if(!visible(expectedUser)||attempt!==challengeEpoch)return;
+          const verification=await state.db.auth.mfa.verify({
+            factorId:selected.id,challengeId:challenge.data.id,code
+          });
+          if(verification.error)throw Error("인증 코드를 확인하지 못했습니다.");
+          if(!visible(expectedUser)||attempt!==challengeEpoch)return;
+          const result=await state.db.auth.mfa.getAuthenticatorAssuranceLevel();
+          if(result.error||result.data?.currentLevel!=="aal2"){
+            throw Error("추가 인증 결과를 확인하지 못했습니다.");
+          }
+          clearChallenge();
+          await readMfaStatus();
+          if(visible(expectedUser)){
+            status.append(el("p","현재 세션의 추가 인증(AAL2)이 완료되었습니다. 서버 중요 기능의 MFA 강제는 아직 미적용입니다.","muted"));
+          }
+        }catch{
+          if(visible(expectedUser)&&attempt===challengeEpoch)
+            feedback.textContent="추가 인증을 완료하지 못했습니다. 인증 앱 코드와 연결 상태를 확인한 뒤 다시 시도해 주세요.";
+        }finally{
+          codeInput.value="";
+          if(visible(expectedUser)&&attempt===challengeEpoch)submit.disabled=false;
+        }
+      });
+      codeInput.focus();
     }
   }
   function peopleView(box){
