@@ -123,3 +123,31 @@ test("Chromium prints synthetic diary and report bundles to multi-page A4 PDF", 
   await page.evaluate(()=>window.dispatchEvent(new Event("afterprint")));
   await expect(page.locator(".pr-print-only")).toHaveCount(0);
 });
+
+test("QR library is not fetched at startup and loads once after an explicit request",async({page})=>{
+  let requests=0;
+  await page.route("**/vendor/qrcode.min.js*",async route=>{
+    requests++;
+    if(requests===1)await route.abort();
+    else await route.continue();
+  });
+  await page.goto("/trainee.html?mode=observer",{waitUntil:"domcontentloaded"});
+  await expect(page.getByText("역할별 가상 체험",{exact:false}).first()).toBeVisible();
+  expect(requests).toBe(0);
+  const failure=await page.evaluate(async()=>{
+    try{await window.EorapPracticum.loadQrCode();return false;}catch{return true;}
+  });
+  expect(failure).toBe(true);
+  const loaded=await page.evaluate(async()=>{
+    const ui=window.EorapPracticum;
+    const [a,b]=await Promise.all([ui.loadQrCode(),ui.loadQrCode()]);
+    const host=document.createElement("div");
+    document.body.append(host);
+    new a(host,{text:"https://example.invalid/fixture",width:100,height:100,correctLevel:a.CorrectLevel.M});
+    return {same:a===b,rendered:!!host.querySelector("canvas,img,table")};
+  });
+  expect(loaded).toEqual({same:true,rendered:true});
+  expect(requests).toBe(2);
+  await page.evaluate(()=>window.EorapPracticum.loadQrCode().then(()=>true));
+  expect(requests).toBe(2);
+});
