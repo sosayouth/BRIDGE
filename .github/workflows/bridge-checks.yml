@@ -28,6 +28,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Validate non-credentialed production smoke syntax (without calling live service)
+        run: bash -n _tests/live-auth-boundary.sh
+
       - name: Use Node.js 24
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
