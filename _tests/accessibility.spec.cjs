@@ -26,3 +26,31 @@ for (const route of routes) {
     expect(overflow).toBe(false);
   });
 }
+
+test("mobile practicum navigation and metric grids adapt at 390 and 320 CSS pixels", async ({page})=>{
+  await page.goto("/trainee.html?mode=observer",{waitUntil:"domcontentloaded"});
+  await expect(page.getByText("역할별 가상 체험",{exact:false}).first()).toBeVisible();
+  await page.evaluate(()=>{
+    const fixture=document.createElement("section");
+    fixture.id="mobile-layout-fixture";
+    fixture.className="pr-app pr-panel";
+    fixture.innerHTML='<nav class="pr-nav pr-row"><button class="pr-btn" aria-current="page">차수 운영현황</button><button class="pr-btn">일지·보고서 검토</button><button class="pr-btn">실습 마감 확인</button></nav><div class="pr-grid"><div class="pr-stat"><span>개인별 목표시간 달성률</span><strong>84.5%</strong></div><div class="pr-stat"><span>확인 필요 실습생</span><strong>20명</strong></div></div><div class="pr-scroll"><table class="pr-table"><thead><tr><th scope="col">실습생</th><th scope="col">일지·보고서</th></tr></thead><tbody><tr><td>가상 실습생</td><td>검증 기록</td></tr></tbody></table></div>';
+    document.querySelector("main").append(fixture);
+  });
+  for(const width of [390,320]){
+    await page.setViewportSize({width,height:844});
+    const metrics=await page.locator("#mobile-layout-fixture").evaluate(root=>{
+      const nav=root.querySelector(".pr-nav"),grid=root.querySelector(".pr-grid"),scroll=root.querySelector(".pr-scroll");
+      return {navCols:getComputedStyle(nav).gridTemplateColumns.split(" ").length,
+        statCols:getComputedStyle(grid).gridTemplateColumns.split(" ").length,
+        heights:[...nav.querySelectorAll("button")].map(b=>b.getBoundingClientRect().height),
+        localScroll:scroll.scrollWidth>scroll.clientWidth,
+        documentOverflow:document.documentElement.scrollWidth>innerWidth+1};
+    });
+    expect(metrics.navCols).toBe(2);
+    expect(metrics.statCols).toBe(width===320?1:2);
+    expect(metrics.heights.every(h=>h>=44)).toBe(true);
+    expect(metrics.localScroll).toBe(true);
+    expect(metrics.documentOverflow).toBe(false);
+  }
+});
