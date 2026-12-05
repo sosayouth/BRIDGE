@@ -1,0 +1,146 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const path=require("node:path");
+const vm=require("node:vm");
+const root=path.resolve(__dirname,"..");
+function auditFixture(){
+  const window={};
+  vm.runInNewContext(fs.readFileSync(path.join(root,"practicum-attendance-audit.js"),"utf8"),{window});
+  return window.EorapAttendanceAudit;
+}
+function uiFixture(){
+  const window={};
+  vm.runInNewContext(fs.readFileSync(path.join(root,"practicum-ui.js"),"utf8"),{window});
+  return window.EorapPracticum;
+}
+function record(day,minutes,start="09:00",end="18:00",history=[]){
+  return {day,minutes,entry:{start_time:start,end_time:end,history}};
+}
+function days130(){
+  return Array.from({length:17},(_,i)=>record(
+    "2026-11-"+String(i+1).padStart(2,"0"),
+    i<15?480:300,"09:00",i<15?"18:00":"15:00"
+  ));
+}
+test("exactly 130h on 17 unique approved dates passes numerical check without certifying completion",()=>{
+  const result=auditFixture().reconcile({rows:days130()});
+  assert.equal(result.confirmedDays,17);
+  assert.equal(result.confirmedMinutes,7800);
+  assert.equal(result.targetMinutes,7800);
+  assert.equal(result.issues.length,0);
+  assert.equal(result.flaggedDays,0);
+  assert.equal(result.meetsNumbers,true);
+  assert.equal(result.numericallyClear,true);
+});
+test("a higher cohort target preserves the minimum 130h and requires the actual target",()=>{
+  const audit=auditFixture();
+  const rows=days130();
+  assert.equal(audit.reconcile({rows},{targetHours:140}).targetMinutes,8400);
+  assert.equal(audit.reconcile({rows},{targetHours:140}).numericallyClear,false);
+  assert.equal(audit.reconcile({rows},{targetHours:30}).targetMinutes,7800);
+});
+test("approved diary without checked-in and checked-out times flags a risk even if the 130h sum is met",()=>{
+  const rows=days130();
+  rows[0]=record(rows[0].day,480,null,null);
+  const result=auditFixture().reconcile({rows});
+  assert.equal(result.meetsNumbers,true);
+  assert.equal(result.numericallyClear,false);
+  assert.deepEqual(Array.from(new Set(result.issues.map(x=>x.code))),["no_attendance"]);
+  assert.equal(result.flaggedDays,1);
+});
+test("approved diary minutes exceeding physical presence time is flagged; equal duration is not",()=>{
+  const rows=days130();
+  rows[0]=record(rows[0].day,480,"09:00","13:00");
+  const result=auditFixture().reconcile({rows});
+  assert.equal(result.issues.some(x=>x.code==="diary_exceeds_presence"),true);
+  assert.equal(result.numericallyClear,false);
+  assert.equal(auditFixture().reconcile({rows:[record("2026-11-01",240,"09:00","13:00")]}).issues.length,0);
+});
+test("malformed, reversed and absent times are distinct from pending corrections",()=>{
+  const audit=auditFixture();
+  const rows=[
+    record("2026-11-01",480,"10:00","09:00"),
+    record("2026-11-02",480,"24:01","18:00"),
+    record("2026-11-03",null,"09:00","18:00",[{status:"pending"}])
+  ];
+  const result=audit.reconcile({rows});
+  assert.equal(result.rows[0].flags.some(x=>x.code==="invalid_attendance"),true);
+  assert.equal(result.rows[1].flags.some(x=>x.code==="no_attendance"),true);
+  assert.equal(result.rows[2].flags.some(x=>x.code==="unreviewed_attendance"),true);
+  assert.equal(result.rows[2].flags.some(x=>x.code==="pending_correction"),true);
+});
+test("only attendance records, unapproved diaries and pending approval never qualify as confirmed hours",()=>{
+  const rows=days130();
+  rows[3]=record(rows[3].day,null,"09:00","18:00",[{status:"pending"}]);
+  const result=auditFixture().reconcile({rows});
+  assert.equal(result.confirmedMinutes,7320);
+  assert.equal(result.confirmedDays,16);
+  assert.equal(result.numericallyClear,false);
+  assert.equal(result.rows[3].flags.some(x=>x.code==="unreviewed_attendance"),true);
+});
+test("duplicate reviewed dates are excluded regardless of row order; no double counting into 130h",()=>{
+  const audit=auditFixture();
+  const rows=days130();
+  rows.push(record(rows[0].day,240,"09:00","13:00"));
+  const first=audit.reconcile({rows});
+  const reversed=audit.reconcile({rows:rows.slice().reverse()});
+  assert.equal(first.confirmedMinutes,7320);
+  assert.equal(reversed.confirmedMinutes,7320);
+  assert.equal(first.confirmedDays,16);
+  assert.equal(first.issues.filter(x=>x.code==="duplicate_day").length,2);
+  assert.equal(first.flaggedDays,1);
+  assert.equal(first.numericallyClear,false);
+});
+test("4-to-8h daily boundary, zero, invalid minutes and submitted pending records are never treated as clear",()=>{
+  const audit=auditFixture();
+  const rows=[
+    record("2026-11-01",239),
+    record("2026-11-02",481),
+    record("2026-11-03",0),
+    record("2026-11-04","480"),
+    record("2026-11-05",null)
+  ];
+  const result=audit.reconcile({rows});
+  assert.equal(result.rows[0].flags.some(x=>x.code==="daily_range"),true);
+  assert.equal(result.rows[1].flags.some(x=>x.code==="daily_range"),true);
+  assert.equal(result.rows[2].flags.some(x=>x.code==="daily_range"),true);
+  assert.equal(result.rows[3].flags.some(x=>x.code==="invalid_review_minutes"),true);
+  assert.equal(result.rows[4].flags.some(x=>x.code==="unreviewed_attendance"),true);
+  assert.equal(result.numericallyClear,false);
+});
+test("staff closeout cannot silently count duplicate reviewed dates as a numerical completion",()=>{
+  const {confirmedPractice,practiceStandards}=uiFixture();
+  const rows=days130().map(x=>({day:x.day,status:"reviewed",minutes:x.minutes}));
+  const good=confirmedPractice(rows,"2026-12-05");
+  assert.equal(good.minutes,7800);
+  assert.equal(good.days,17);
+  assert.equal(good.duplicateDays,0);
+  assert.equal(good.shortfall,"");
+  const bad=confirmedPractice([...rows,{...rows[0],minutes:240}],"2026-12-05");
+  assert.equal(bad.days,16);
+  assert.equal(bad.minutes,7320);
+  assert.equal(bad.duplicateDays,1);
+  assert.match(bad.shortfall,/중복 검토 완료 실습일 1일 확인/);
+  assert.match(bad.shortfall,/부족/);
+  const reordered=confirmedPractice([{...rows[0],minutes:240},...rows],"2026-12-05");
+  assert.equal(reordered.minutes,bad.minutes);
+  const notReviewed=confirmedPractice([...rows.slice(0,16),{...rows[16],status:"submitted"}],"2026-12-05");
+  assert.equal(notReviewed.minutes,7500);
+  assert.equal(practiceStandards.minutes,7800);
+});
+test("client uses read-only attendance_report RPC, and does not introduce a completion certificate or privileged write",()=>{
+  const admin=fs.readFileSync(path.join(root,"admin.html"),"utf8");
+  const trainee=fs.readFileSync(path.join(root,"trainee.html"),"utf8");
+  const attendance=fs.readFileSync(path.join(root,"practicum-attendance.js"),"utf8");
+  assert.match(admin,/practicum-attendance-audit\.js\?v=1/);
+  assert.match(admin,/practicum-attendance\.js\?v=6/);
+  assert.match(trainee,/practicum-attendance\.js\?v=6/);
+  assert.match(admin,/practicum-ui\.js\?v=7/);
+  assert.match(trainee,/practicum-ui\.js\?v=7/);
+  assert.match(attendance,/출결·일지 불일치 점검/);
+  assert.match(attendance,/rpc\(db, "attendance_report"/);
+  assert.match(attendance,/공식 이수 확정이 아닙니다/);
+  assert.doesNotMatch(attendance,/rpc\(db, "practicum_certify"|rpc\(db, "attendance_certify"/);
+});
