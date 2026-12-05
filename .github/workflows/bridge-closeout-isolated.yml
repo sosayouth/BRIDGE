@@ -1,0 +1,60 @@
+name: BRIDGE Isolated Closeout Ledger Gate
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - backend/eorapshow_practicum_closeout_candidate.sql
+      - supabase/tests/isolated/closeout-prerequisites.sql
+      - supabase/tests/isolated/closeout-ledger-test.sql
+      - .github/workflows/bridge-closeout-isolated.yml
+  push:
+    branches: [main]
+    paths:
+      - backend/eorapshow_practicum_closeout_candidate.sql
+      - supabase/tests/isolated/closeout-prerequisites.sql
+      - supabase/tests/isolated/closeout-ledger-test.sql
+      - .github/workflows/bridge-closeout-isolated.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  closeout:
+    name: Disposable PostgreSQL administrative closeout and RLS boundary
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-fixture-only
+          POSTGRES_DB: bridge_closeout_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bridge_closeout_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Check out review-only migration candidate
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
+      - name: Apply candidate exclusively to disposable DB and test event trail
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in \
+            supabase/tests/isolated/closeout-prerequisites.sql \
+            backend/eorapshow_practicum_closeout_candidate.sql \
+            supabase/tests/isolated/closeout-ledger-test.sql; do
+            docker cp "$file" "$FIXTURE_CONTAINER:/tmp/$(basename "$file")"
+            docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_closeout_fixture \
+              -v ON_ERROR_STOP=1 -f "/tmp/$(basename "$file")"
+          done
+          echo "Closeout candidate tested only in disposable PostgreSQL."

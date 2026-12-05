@@ -172,6 +172,20 @@ test("mobile browser loads guide routes and completes the demo and observer filt
       p_institution: "two", p_cohort: "sample", p_from: "2026-12-01", p_to: "2026-12-04"
     });
     assert.equal(await js("document.documentElement.scrollWidth > innerWidth"), false);
+
+    // The durable record RPC is deliberately not installed in the live project.
+    // Render the manager's new closeout component with an unavailable fixture endpoint.
+    await js("window.fixtureCloseout=window.EorapCloseout.mount({" +
+      "db:{rpc:async()=>({data:null,error:{code:'PGRST202',message:'Not found'}})}," +
+      "cohort:{id:'synthetic-cohort'},rows:[{person:{id:'synthetic-person',name:'가상 실습생'}," +
+      "totals:{days:16,minutes:7500,checkDays:1,shortfall:'5시간 부족'},outstanding:1}]});" +
+      "document.body.append(window.fixtureCloseout)");
+    await visible("영구 이력 저장 기능은 운영 DB 반영·승인 전입니다");
+    assert.equal(await js("document.querySelectorAll('button').length && " +
+      "window.fixtureCloseout.querySelectorAll('button').length"), 0);
+    assert.equal(await js("window.fixtureCloseout.innerText.includes('출결·일지 불일치 확인')"), true);
+    assert.equal(await js("window.fixtureCloseout.innerText.includes('공식 이력 등록')"), true);
+    assert.equal(await js("window.fixtureCloseout.innerText.includes('5시간 부족')"), true);
   } finally {
     cdp?.close();
     chrome.kill();
