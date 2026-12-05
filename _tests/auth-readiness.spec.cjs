@@ -1,0 +1,88 @@
+"use strict";
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const fs=require("node:fs");
+const path=require("node:path");
+const {renderCandidate}=require("../scripts/render-purge-mfa-review.cjs");
+const {validateAcceptance,loadTemplate}=require("../scripts/check-auth-acceptance.cjs");
+
+const source=fs.readFileSync(path.resolve(__dirname,"..","backend","eorapshow_practicum_purge_cohort.sql"),"utf8");
+
+test("staged MFA SQL is generated from the reviewed actual purge function, not a fabricated wrapper",()=>{
+  const sql=renderCandidate(source);
+  assert.match(sql,/REVIEW-ONLY SQL CANDIDATE/);
+  assert.match(sql,/create or replace function private\.practicum_purge_cohort\(/);
+  assert.match(sql,/private\.practicum_can_purge_cohort\(\)/);
+  assert.match(sql,/private\.practicum_high_risk_aal2_allowed\(\)/);
+  assert.match(sql,/p_expected_impact is distinct from private\.practicum_cohort_purge_impact\(p_cohort\)/);
+  assert.match(sql,/return private\.practicum_delete_cohort\(p_cohort, p_name\)/);
+  assert.doesNotMatch(sql,/^commit;|^begin;|service.role|SUPABASE_SERVICE_ROLE_KEY/gm);
+  assert.equal((sql.match(/create or replace function/g)||[]).length,1);
+});
+
+test("business authorization and AAL2 both precede the very first destructive lock",()=>{
+  const sql=renderCandidate(source);
+  const business=sql.indexOf("if not private.practicum_can_purge_cohort()");
+  const aal2=sql.indexOf("if not private.practicum_high_risk_aal2_allowed()");
+  const lock=sql.indexOf("for update;");
+  const queue=sql.indexOf("insert into private.practicum_cohort_file_cleanup");
+  const deletion=sql.indexOf("delete from private.practicum_reviews");
+  assert.ok(business>0&&aal2>business&&lock>aal2&&queue>lock&&deletion>queue);
+});
+
+test("SQL review generator fails closed when source no longer matches live-review baseline",()=>{
+  assert.throws(()=>renderCandidate(source.replace(
+    "if not private.practicum_can_purge_cohort()",
+    "if true")),/authorization differs/);
+  assert.throws(()=>renderCandidate(source.replace(
+    "perform 1 from public.cohorts c where c.id = p_cohort and c.name = p_name for update;",
+    "perform 1 from public.cohorts for update;")),/first lock/);
+  assert.throws(()=>renderCandidate(source.replace(
+    "if not private.practicum_can_purge_cohort() then",
+    "if not private.practicum_high_risk_aal2_allowed() then")),/authorization differs/);
+});
+
+test("public acceptance checklist starts not-ready and never claims live E2E completion",()=>{
+  const data=loadTemplate();
+  const result=validateAcceptance(data);
+  assert.equal(result.case_count,8);
+  assert.equal(result.passed,0);
+  assert.equal(result.ready,false);
+  assert.throws(()=>validateAcceptance(data,{strict:true}),/NOT READY/);
+});
+
+test("redacted evidence IDs are required for passed cases; PII and rogue fields are rejected",()=>{
+  const data=loadTemplate();
+  data.cases[0].status="passed";
+  assert.throws(()=>validateAcceptance(data),/evidence ID/);
+  data.cases[0].evidence_id="student@example.invalid";
+  assert.throws(()=>validateAcceptance(data),/redacted QA ID/);
+  data.cases[0].evidence_id="QA-20261205-01";
+  assert.equal(validateAcceptance(data).passed,1);
+  data.cases[0].email="student@example.invalid";
+  assert.throws(()=>validateAcceptance(data),/unexpected fields/);
+});
+
+test("approval gate requires isolation, recovery drill, evidence for all cases and both approvals",()=>{
+  const data=loadTemplate();
+  for(const c of data.cases){ c.status="passed";c.evidence_id="QA-20261205-"+c.id.slice(-2); }
+  assert.equal(validateAcceptance(data).ready,false);
+  assert.throws(()=>validateAcceptance(data,{strict:true}),/NOT READY/);
+  data.environment.separate_from_production=true;
+  data.environment.approved=true;
+  data.environment.destruction_plan_approved=true;
+  data.environment.recovery_drill_passed=true;
+  data.approvals.operations=true;
+  data.approvals.security=true;
+  assert.equal(validateAcceptance(data,{strict:true}).ready,true);
+  data.cases[7].status="blocked";
+  assert.equal(validateAcceptance(data).ready,false);
+});
+
+test("all eight distinct role scenarios are mandatory",()=>{
+  const data=loadTemplate();
+  data.cases[7].id="E2E-07";
+  assert.throws(()=>validateAcceptance(data),/exactly E2E/);
+  data.cases.pop();
+  assert.throws(()=>validateAcceptance(data),/Exactly eight/);
+});
