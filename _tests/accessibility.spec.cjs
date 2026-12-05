@@ -83,3 +83,43 @@ test("shared dashboard status semantics retain text and readable contrast", asyn
   expect(by("reviewed").bg).toBe(by("active").bg);
   for(const style of styles)expect(style.contrast,style.status).toBeGreaterThanOrEqual(4.5);
 });
+
+test("Chromium prints synthetic diary and report bundles to multi-page A4 PDF", async ({page})=>{
+  await page.goto("/admin.html?mode=observer",{waitUntil:"domcontentloaded"});
+  await expect(page.getByRole("heading",{name:"검증 기관 둘",exact:true})).toBeVisible();
+  await page.setViewportSize({width:673,height:1000});
+  await page.emulateMedia({media:"print"});
+  await page.evaluate(async()=>{
+    window.print=()=>{};
+    const cohort={start_date:"2027-01-04",end_date:"2027-01-22"};
+    const entry={title:"현장실습일지 [서식 08]",day:"2027-01-04",person_name:"가상 실습생",
+      institution:"검증 기관",cohort:"검증 차수",fields:[{key:"goal",label:"목표"},{key:"activities",label:"실습내용"},{key:"reflection",label:"성찰"}]};
+    const version={number:1,submitted_at:"2027-01-04T09:00:00Z",outcome:"reviewed",minutes:480,
+      feedback:"검증 피드백",body:{goal:"연습 목표",activities:Array.from({length:95},(_,i)=>"검증 활동 "+i+" "+ "가나다라마바사 ".repeat(5)).join("\n"),reflection:"검증 성찰"}};
+    const report={...entry,title:"기관분석 보고서 [서식 09]",day:null,fields:[{key:"activities",label:"기관분석"}]};
+    await window.EorapPracticum.printBundle(null,[{item:entry,version},{item:report,version:{...version,body:{activities:"검증 보고서"}}}],cohort);
+  });
+  const metrics=await page.locator(".pr-print-only").evaluate(root=>{
+    const sheet=root.getBoundingClientRect();
+    return {documents:root.querySelectorAll(".pr-print-document").length,
+      headerPadding:getComputedStyle(root.querySelector(".pr-print-header")).paddingTop,
+      signatures:getComputedStyle(root.querySelector("tr:has(.pr-print-signatures)")).breakInside,
+      overflow:[...root.querySelectorAll("table")].some(t=>t.getBoundingClientRect().right>sheet.right+1)};
+  });
+  expect(metrics.documents).toBe(2);
+  expect(metrics.headerPadding).toBe("0px");
+  expect(metrics.signatures).toBe("avoid-page");
+  expect(metrics.overflow).toBe(false);
+  const pdf=await page.pdf({preferCSSPageSize:true,printBackground:false,displayHeaderFooter:false});
+  const raw=pdf.toString("latin1");
+  expect(raw.startsWith("%PDF-")).toBe(true);
+  expect((raw.match(/\/Type\s*\/Page\b/g)||[]).length).toBeGreaterThanOrEqual(3);
+  const boxes=[...raw.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/g)];
+  expect(boxes.length).toBeGreaterThan(0);
+  for(const box of boxes){
+    expect(Math.abs(Number(box[1])-595.28)).toBeLessThan(2);
+    expect(Math.abs(Number(box[2])-841.89)).toBeLessThan(2);
+  }
+  await page.evaluate(()=>window.dispatchEvent(new Event("afterprint")));
+  await expect(page.locator(".pr-print-only")).toHaveCount(0);
+});
