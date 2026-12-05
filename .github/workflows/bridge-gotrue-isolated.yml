@@ -55,6 +55,12 @@ jobs:
         with:
           node-version: 24
 
+      - name: Initialize GoTrue schema inside disposable database
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_auth_fixture -v ON_ERROR_STOP=1 -c 'create schema if not exists auth'
+
       - name: Start disposable GoTrue against fixture PostgreSQL
         shell: bash
         run: |
@@ -84,7 +90,7 @@ jobs:
             -e GOTRUE_LOG_LEVEL=error \
             supabase/auth:v2.197.0
           ready=false
-          for attempt in $(seq 1 75); do
+          for attempt in $(seq 1 40); do
             if curl --fail --silent --max-time 2 http://127.0.0.1:9999/health >/dev/null; then
               ready=true
               break
