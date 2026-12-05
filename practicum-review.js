@@ -294,6 +294,41 @@
           record);
         showPrint(layout("pr-print-only", sheet));
       }, event.currentTarget)));
+      const selected = select(rows.map(row=>[row.person.id,row.person.name]),rows[0].person.id);
+      const findings = el("div");
+      findings.setAttribute("aria-live","polite");
+      let request = 0;
+      selected.addEventListener("change",()=>{request++;findings.replaceChildren();});
+      const inspect = button("출결·일지·보고서 교차점검",event=>run(async()=>{
+        const token=++request;
+        const person=selected.value;
+        const snapshot=state.board;
+        findings.replaceChildren(el("p","선택한 실습생의 출결기록을 확인 중입니다.","pr-muted"));
+        try {
+          const report=await rpc(db,"attendance_report",{p_cohort:cohort.id,p_person:person});
+          if(token!==request||selected.value!==person||state.board!==snapshot||!findings.isConnected)return;
+          const audit=window.EorapAttendanceAudit;
+          if(!audit?.crossCheck)throw new Error("교차점검 기능을 불러오지 못했습니다. 화면을 새로고침해 주세요.");
+          const result=audit.crossCheck(report,{items:learnerItems.get(person),days:snapshot.days,today:snapshot.today,targetHours:cohort.target_hours});
+          if(!result.available){findings.replaceChildren(el("p",result.reason,"pr-alert"));return;}
+          const stats=result.reportStats;
+          const resultPanel=panel(el("h4","개인별 교차점검 결과"),
+            el("p","등록 실습일 "+result.expectedDays+"일 · 출결 조회일 "+result.attendanceDays+"일 · 확인 필요 "+result.flaggedDays+"일"),
+            el("p","미완료 일지 "+result.diaryOutstanding+"건 · 보고서 "+stats.reviewed+" / "+stats.total+"건 검토 완료"),
+            el("p","보고서 미작성·임시저장 "+stats.missing+"건 · 검토대기 "+stats.pending+"건 · 보완 요청 "+stats.changes+"건","pr-muted"),
+            el("p",result.needsVerification?"추가 확인이 필요합니다.":"현재 조회 자료의 교차점검에서 추가 경고가 없습니다.",result.needsVerification?"pr-alert":"pr-note"),
+            el("p","보고서 미배정·출결 조회 범위 부족도 확인 대상입니다. 현재 조회 결과는 공식 이수 확정이나 행정 처리 승인으로 저장되지 않습니다.","pr-muted"));
+          if(!stats.total)resultPanel.append(el("p","배정된 보고서가 없습니다. 차수 운영계획을 확인해 주세요.","pr-note"));
+          if(result.issues.length)resultPanel.append(table(["실습일","확인사항"],result.issues,issue=>[issue.day||"날짜 확인",issue.label]));
+          findings.replaceChildren(resultPanel);
+        } catch(error) {
+          if(token!==request||!findings.isConnected)return;
+          findings.replaceChildren(el("p","교차점검을 완료하지 못했습니다. 출결 설정·조회 권한 및 연결 상태를 확인하고 다시 시도해 주세요.","pr-alert"));
+        }
+      },event.currentTarget));
+      summary.append(panel(el("h3","출결·일지·보고서 교차점검"),
+        el("p","실습생을 선택하여 조회할 때만 기존 출석부 RPC를 호출합니다. 출결 설정 이전 기록이나 조회 실패는 정상으로 판정하지 않습니다.","pr-muted"),
+        field("교차점검 대상 실습생",selected),inspect,findings));
       summary.append(el("p", "종료 처리 후 평가서 발송일, 공식 이력 등록일, 확인서 발급일을 점검표에 기재할 수 있습니다.", "pr-muted"));
       if (window.EorapCloseout) summary.append(window.EorapCloseout.mount({ db, cohort, rows }));
       return summary;
