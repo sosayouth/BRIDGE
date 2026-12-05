@@ -107,3 +107,19 @@ test("public deployment smoke derives the trainee/admin cache references from th
   const currentHtml=fs.readFileSync(path.resolve(__dirname,"..","trainee.html"),"utf8");
   assert.match(currentHtml,/trainee\.js\?v=19/);
 });
+
+
+test("isolated real-GoTrue verification cannot contact hosted Auth or send email",()=>{
+  const workflow=fs.readFileSync(path.resolve(__dirname,"..",".github","workflows","bridge-gotrue-isolated.yml"),"utf8");
+  const suite=fs.readFileSync(path.resolve(__dirname,"..","_tests","isolated-gotrue-auth.spec.cjs"),"utf8");
+  assert.match(workflow,/image: postgres:17\.11/);
+  assert.match(workflow,/supabase\/auth:v2\.197\.0/);
+  assert.match(workflow,/BRIDGE_LOCAL_GOTRUE_URL: http:\/\/127\.0\.0\.1:9999/);
+  assert.match(workflow,/GOTRUE_SMTP_HOST=127\.0\.0\.1/);
+  assert.match(workflow,/GOTRUE_SMTP_PORT=1/);
+  assert.match(workflow,/docker rm --force bridge-local-gotrue/);
+  assert.match(suite,/\["127\.0\.0\.1", "localhost", "::1"\]/);
+  assert.match(suite,/local\.protocol !== "http:"/);
+  assert.match(suite,/pathname\.startsWith\("\/auth\/v1\/"\)/);
+  assert.doesNotMatch(workflow,/SUPABASE_SERVICE_ROLE_KEY|\.supabase\.co|PROJECT_REF/);
+});
