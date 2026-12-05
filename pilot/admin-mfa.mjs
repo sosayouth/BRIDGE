@@ -40,8 +40,13 @@ export function createMfaPilot(db) {
   }
   async function summary() {
     const rows = await factors();
-    return { level: await level(), devices: rows.filter(f => f.factor_type === "totp" && f.status === "verified")
-      .map(f => ({ id: f.id, name: f.friendly_name || "인증 앱", status: f.status })) };
+    const totp = rows.filter(f => f.factor_type === "totp")
+      .map(f => ({ id: f.id, name: f.friendly_name || "인증 앱", status: f.status }));
+    return {
+      level: await level(),
+      devices: totp.filter(f => f.status === "verified"),
+      pending: totp.filter(f => f.status === "unverified")
+    };
   }
   function checkCode(code) {
     if (typeof code !== "string" || !/^\d{6}$/.test(code)) fail("인증 앱의 6자리 숫자를 입력해 주세요.");
@@ -83,14 +88,45 @@ export function createMfaPilot(db) {
       if (!rows.some(f => f.id === id && f.factor_type === "totp" && f.status === "verified")) fail("등록된 인증 앱을 선택해 주세요.");
       return verify(id, code);
     }),
+    discardUnverified: id => invoke(async () => {
+      if (typeof id !== "string" || !id) fail("정리할 미완료 등록을 선택해 주세요.");
+      const rows = await factors();
+      const factor = rows.find(f => f.id === id);
+      if (!factor || factor.factor_type !== "totp" || factor.status !== "unverified")
+        fail("미완료 등록만 정리할 수 있습니다.");
+      const r = await db.auth.mfa.unenroll({ factorId: id });
+      if (r.error) fail(generic);
+      if (pendingFactor === id) pendingFactor = null;
+      await eligible();
+      return true;
+    }),
+    removeVerified: id => invoke(async () => {
+      if (typeof id !== "string" || !id) fail("해제할 인증 앱을 선택해 주세요.");
+      const rows = await factors();
+      const verified = rows.filter(f => f.factor_type === "totp" && f.status === "verified");
+      if (!verified.some(f => f.id === id)) fail("등록된 인증 앱을 확인해 주세요.");
+      if (verified.length < 2)
+        fail("마지막 인증 앱은 이 화면에서 해제할 수 없습니다. 복구 절차를 확인해 주세요.");
+      if (await level() !== "aal2")
+        fail("인증 앱을 해제하려면 먼저 추가 인증(AAL2)을 완료해 주세요.");
+      await eligible();
+      const r = await db.auth.mfa.unenroll({ factorId: id });
+      if (r.error) fail(generic);
+      const refreshed = await db.auth.refreshSession();
+      if (refreshed.error) fail("인증 앱 해제 후 세션을 새로고침하지 못했습니다. 다시 로그인해 주세요.");
+      await eligible();
+      return true;
+    }),
     cancelEnrollment: () => invoke(async () => {
       if (!pendingFactor) return false;
       const rows = await factors();
       const row = rows.find(f => f.id === pendingFactor);
-      if (row?.status !== "unverified" || row.factor_type !== "totp") fail("미완료 등록만 취소할 수 있습니다.");
+      if (row?.status !== "unverified" || row.factor_type !== "totp")
+        fail("미완료 등록만 취소할 수 있습니다.");
       const r = await db.auth.mfa.unenroll({ factorId: pendingFactor });
       if (r.error) fail(generic);
       pendingFactor = null;
+      await eligible();
       return true;
     }),
     dispose() { disposed = true; pendingFactor = null; owner = null; }
