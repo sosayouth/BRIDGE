@@ -24,16 +24,34 @@ function validateTarget({url,ref,approved,anonKey}){
     throw Error("BLOCK: isolated project's publishable/anon key is not configured");
   if(anonKey.includes("\n")||anonKey.includes("\r"))
     throw Error("BLOCK: newline in QA key");
+  // Prevent accidental privileged smoke even when a secret is misconfigured.
+  if(anonKey.startsWith("sb_secret_"))
+    throw Error("BLOCK: service-role or secret API keys are forbidden");
+  if(anonKey.startsWith("eyJ")) {
+    try {
+      const parts=anonKey.split(".");
+      if(parts.length!==3||JSON.parse(Buffer.from(parts[1],"base64url")).role!=="anon")
+        throw Error("not-anon");
+    }catch {
+      throw Error("BLOCK: only a legacy anon JWT can be used as an Auth bearer");
+    }
+  } else if(!anonKey.startsWith("sb_publishable_"))
+    throw Error("BLOCK: only a publishable or legacy anon key is allowed");
   return Object.freeze({origin:parsed.origin,ref});
 }
 async function request(origin,path,{method="GET",key,body}={}){
   const headers={"apikey":key,"accept":"application/json"};
   if(key.startsWith("eyJ"))headers.authorization="Bearer "+key;
   if(body!==undefined)headers["content-type"]="application/json";
-  const res=await fetch(origin+path,{
-    method,headers,redirect:"manual",signal:AbortSignal.timeout(10000),
-    ...(body===undefined?{}:{body:JSON.stringify(body)})
-  });
+  let res;
+  try {
+    res=await fetch(origin+path,{
+      method,headers,redirect:"manual",signal:AbortSignal.timeout(10000),
+      ...(body===undefined?{}:{body:JSON.stringify(body)})
+    });
+  }catch {
+    throw Error("BLOCK: isolated QA service is unreachable");
+  }
   // No error body, URL, JWT, key, account data, or headers are logged.
   return {status:res.status,redirect:res.status>=300&&res.status<400};
 }
