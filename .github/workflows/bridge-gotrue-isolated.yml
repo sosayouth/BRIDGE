@@ -1,0 +1,116 @@
+name: BRIDGE Isolated GoTrue Auth Gate
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - backend/practicum-invite/index.js
+      - _tests/isolated-gotrue-auth.spec.cjs
+      - .github/workflows/bridge-gotrue-isolated.yml
+  push:
+    branches: [main]
+    paths:
+      - backend/practicum-invite/index.js
+      - _tests/isolated-gotrue-auth.spec.cjs
+      - .github/workflows/bridge-gotrue-isolated.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bridge-gotrue-fixture-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  local-auth:
+    name: Real GoTrue token lifecycle on disposable localhost PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-fixture-only
+          POSTGRES_DB: bridge_auth_fixture
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bridge_auth_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      BRIDGE_LOCAL_GOTRUE_URL: http://127.0.0.1:9999
+      BRIDGE_LOCAL_GOTRUE_JWT_SECRET: bridge-local-only-key-not-for-any-hosted-supabase-project-2026
+    steps:
+      - name: Check out source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+
+      - name: Initialize GoTrue schema inside disposable database
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          # GoTrue makes unqualified "users" queries; scope this disposable DB role to auth.
+          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_auth_fixture -v ON_ERROR_STOP=1 \
+            -c 'create schema if not exists auth' \
+            -c 'alter role postgres in database bridge_auth_fixture set search_path = auth, public'
+
+      - name: Start disposable GoTrue against fixture PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Pinned upstream Docker image tag. No Supabase hosted project is contacted.
+          docker run --detach --name bridge-local-gotrue --network host \
+            -e GOTRUE_API_HOST=0.0.0.0 \
+            -e GOTRUE_API_PORT=9999 \
+            -e PORT=9999 \
+            -e API_EXTERNAL_URL=http://127.0.0.1:9999 \
+            -e GOTRUE_SITE_URL=https://sosayouth.github.io/BRIDGE/ \
+            -e GOTRUE_DB_DRIVER=postgres \
+            -e DB_NAMESPACE=auth \
+            -e 'GOTRUE_DB_DATABASE_URL=postgres://postgres:synthetic-fixture-only@127.0.0.1:55432/bridge_auth_fixture?sslmode=disable' \
+            -e 'DATABASE_URL=postgres://postgres:synthetic-fixture-only@127.0.0.1:55432/bridge_auth_fixture?sslmode=disable' \
+            -e GOTRUE_JWT_SECRET="$BRIDGE_LOCAL_GOTRUE_JWT_SECRET" \
+            -e GOTRUE_JWT_EXP=3600 \
+            -e GOTRUE_JWT_AUD=authenticated \
+            -e GOTRUE_JWT_ADMIN_ROLES=service_role \
+            -e GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated \
+            -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true \
+            -e GOTRUE_MAILER_AUTOCONFIRM=true \
+            -e GOTRUE_DISABLE_SIGNUP=false \
+            -e GOTRUE_EXTERNAL_PHONE_ENABLED=false \
+            -e GOTRUE_SMTP_HOST=127.0.0.1 \
+            -e GOTRUE_SMTP_PORT=1 \
+            -e GOTRUE_LOG_LEVEL=error \
+            supabase/auth:v2.197.0
+          ready=false
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent --max-time 2 http://127.0.0.1:9999/health >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != true ]]; then
+            echo "::error::Disposable GoTrue did not become healthy."
+            docker ps --filter name=bridge-local-gotrue
+            docker logs --tail 30 bridge-local-gotrue 2>&1 | sed -E 's/(Bearer |JWT_SECRET=|password=)[^ ]+/[redacted]/gi'
+            exit 1
+          fi
+          echo "Disposable GoTrue ready on localhost; outbound SMTP disabled."
+
+      - name: Verify real Auth invite, one-time use, password recovery, and membership denial
+        run: node --test _tests/isolated-gotrue-auth.spec.cjs
+
+      - name: Dispose isolated Auth container
+        if: always()
+        run: docker rm --force bridge-local-gotrue >/dev/null 2>&1 || true
