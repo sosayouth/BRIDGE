@@ -56,7 +56,7 @@ supabase test db
 
 ## 공개 배포 확인 (신설)
 
-`.github/workflows/bridge-public-deployment.yml`은 `main` 브랜치 변경 후 별도 GitHub Actions에서 공개 GitHub Pages의 실제 HTML·JS를 GET으로 확인합니다.
+`.github/workflows/bridge-public-deployment.yml`은 `main` 브랜치 변경 후와 GitHub Actions의 일일 예약 실행(UTC 00:10, 한국시간 약 09:10)에서 공개 GitHub Pages의 실제 HTML·JS를 GET으로 확인합니다. 예약 실행은 GitHub 서비스 상태에 따라 지연될 수 있고, 장애 알림은 저장소 Actions 알림 설정에 따릅니다. 차후 스크립트 버전이 변경되면 이 검사의 버전 기준도 함께 갱신합니다.
 
 - `https://sosayouth.github.io/BRIDGE/`의 `index.html`, `admin.html`, `trainee.html`, `trainee.js` 요청 성공
 - 실습생 화면의 스크립트 버전 `v18`, 10자 비밀번호 안내, 공통 초기 확인값 입력 요구 제거 확인
