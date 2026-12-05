@@ -242,11 +242,12 @@
 
   function printReport(report, cohort, table) {
     const audit = auditReport(report, cohort);
-    const record = table(["실습일", "출석", "실습 종료", "검토 완료 일지시간", "대조"], report.rows,
-      (row, index) => [
+    const outputRows = report.rows.map((row, index) => ({ ...row, auditRow: audit.rows[index] }));
+    const record = table(["실습일", "출석", "실습 종료", "검토 완료 일지시간", "대조"], outputRows,
+      row => [
         row.day, row.entry?.start_time || "미기록", row.entry?.end_time || "미기록",
         row.minutes == null ? "검토 전" : formatMinutes(row.minutes),
-        audit.rows[index].flags.map(flag => flag.label).join(" · ") || "—"
+        row.auditRow.flags.map(flag => flag.label).join(" · ") || "—"
       ]);
     const block = layout("pr-attendance-print", el("h1", "현장실습 출석부"),
       el("p", [report.institution, cohort.name, report.name].join(" · ")),
