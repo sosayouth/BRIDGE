@@ -139,3 +139,27 @@ test("isolated closeout CI exercises preflight before and after install and deni
  assert.match(wf,/closeout-ledger-test\.sql/);
  assert.doesNotMatch(wf,/SUPABASE_SERVICE_ROLE_KEY|\.supabase\.co/);
 });
+
+test("administrative checklist requires current cross-check, valid numeric totals and end date without asserting real processing",()=>{
+ const m=panel();
+ const row={totals:{days:17,minutes:7800,targetMinutes:7800,checkDays:0,shortfall:""},outstanding:0};
+ const clear={available:true,needsVerification:false};
+ const status=(r,c,t="2027-01-20",e="2027-01-20")=>m.administrativeChecklist(r,c,t,e)[0].status;
+ assert.equal(status(row,clear),"조회 자료 추가 경고 없음");
+ assert.equal(status(row,null),"교차점검 미확인");
+ assert.equal(status(row,{available:true,needsVerification:true}),"추가 확인 필요");
+ assert.equal(status(row,clear,"2027-01-19"),"종료 일정 확인");
+ assert.equal(status(row,clear,"2027-01-20",null),"종료 일정 확인");
+ assert.equal(status({...row,outstanding:1},clear),"기록 보완 필요");
+ assert.equal(status({...row,totals:{...row.totals,targetMinutes:8400}},clear),"기록 보완 필요");
+ assert.equal(status({...row,totals:{...row.totals,checkDays:1}},clear),"기록 보완 필요");
+ assert.equal(status({},clear),"집계 확인 필요");
+ const checks=m.administrativeChecklist(row,clear,"2027-01-20","2027-01-20");
+ assert.equal(checks.length,6);
+ assert.equal(checks.slice(1).every(x=>x.status.includes("확인 필요")),true);
+ assert.ok(checks.every(x=>x.evidence.length>0));
+ const review=fs.readFileSync(path.join(root,"practicum-review.js"),"utf8");
+ assert.match(review,/checked\?\.person===row\.person\.id&&checked\.snapshot===state\.board/);
+ assert.match(review,/개인별 행정 마감 체크리스트 인쇄/);
+ assert.match(review,/공식 평가서·실습확인서가 아닙니다/);
+});
