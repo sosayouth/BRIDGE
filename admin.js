@@ -346,7 +346,7 @@
     const status=el("div"),verifyBox=el("div");
     const check=button("현재 MFA 상태 확인",readMfaStatus,"btn primary");
     let challengeEpoch=0;
-    const visible=userId=>box.isConnected&&state.tab==="security"&&
+    const visible=userId=>!accessLocked&&box.isConnected&&state.tab==="security"&&
       state.user?.id===userId&&state.profile?.role==="super_admin"&&state.profile?.status==="active";
     function clearChallenge(){
       challengeEpoch++;
@@ -394,7 +394,8 @@
             !["aal1","aal2"].includes(levelResult.data?.currentLevel)){
           throw Error("MFA 상태 확인을 완료하지 못했습니다.");
         }
-        if(!visible(expectedUser))return;
+        // An authorization change while factors/AAL were in flight must hide stale results.
+        if(!await verifyActiveAdmin(expectedUser))return;
         const factors=factorsResult.data.all.filter(f=>
           f.factor_type==="totp"&&f.status==="verified"&&typeof f.id==="string"&&f.id);
         const pending=factorsResult.data.all.filter(f=>
@@ -470,12 +471,14 @@
           if(!visible(expectedUser)||attempt!==challengeEpoch)return;
           const challenge=await state.db.auth.mfa.challenge({factorId:selected.id});
           if(challenge.error||!challenge.data?.id)throw Error("추가 인증 요청에 실패했습니다.");
-          if(!visible(expectedUser)||attempt!==challengeEpoch)return;
+          // Challenge issuance is asynchronous: recheck server role and account before OTP verification.
+          if(!await verifyActiveAdmin(expectedUser)||attempt!==challengeEpoch)return;
           const verification=await state.db.auth.mfa.verify({
             factorId:selected.id,challengeId:challenge.data.id,code
           });
           if(verification.error)throw Error("인증 코드를 확인하지 못했습니다.");
-          if(!visible(expectedUser)||attempt!==challengeEpoch)return;
+          // Verification may complete after role withdrawal. Never announce privileged readiness then.
+          if(!await verifyActiveAdmin(expectedUser)||attempt!==challengeEpoch)return;
           const result=await state.db.auth.mfa.getAuthenticatorAssuranceLevel();
           if(result.error||result.data?.currentLevel!=="aal2"){
             throw Error("추가 인증 결과를 확인하지 못했습니다.");
