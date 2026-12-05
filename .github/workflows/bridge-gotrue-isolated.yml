@@ -7,6 +7,12 @@ on:
       - backend/practicum-invite/index.js
       - _tests/isolated-gotrue-auth.spec.cjs
       - _tests/isolated-postgrest-rls.spec.cjs
+      - scripts/render-real-practicum-fixture.cjs
+      - backend/eorapshow_practicum_workflow.sql
+      - backend/eorapshow_practicum_portal_v1.sql
+      - backend/eorapshow_practicum_attendance.sql
+      - supabase/tests/isolated/diary-130hours-schema.sql
+      - supabase/tests/isolated/diary-130hours-rpc.sql
       - supabase/tests/isolated/gotrue-postgrest-rls-fixture.sql
       - .github/workflows/bridge-gotrue-isolated.yml
   push:
@@ -15,6 +21,12 @@ on:
       - backend/practicum-invite/index.js
       - _tests/isolated-gotrue-auth.spec.cjs
       - _tests/isolated-postgrest-rls.spec.cjs
+      - scripts/render-real-practicum-fixture.cjs
+      - backend/eorapshow_practicum_workflow.sql
+      - backend/eorapshow_practicum_portal_v1.sql
+      - backend/eorapshow_practicum_attendance.sql
+      - supabase/tests/isolated/diary-130hours-schema.sql
+      - supabase/tests/isolated/diary-130hours-rpc.sql
       - supabase/tests/isolated/gotrue-postgrest-rls-fixture.sql
       - .github/workflows/bridge-gotrue-isolated.yml
   workflow_dispatch:
@@ -119,6 +131,18 @@ jobs:
         run: |
           docker cp supabase/tests/isolated/gotrue-postgrest-rls-fixture.sql "$FIXTURE_CONTAINER:/tmp/bridge-postgrest-fixture.sql"
           docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_auth_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-postgrest-fixture.sql
+
+      - name: Install BRIDGE original diary and review functions into disposable DB
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/render-real-practicum-fixture.cjs > /tmp/bridge-original-practicum.sql
+          for file in supabase/tests/isolated/diary-130hours-schema.sql /tmp/bridge-original-practicum.sql supabase/tests/isolated/diary-130hours-rpc.sql; do
+            docker cp "$file" "$FIXTURE_CONTAINER:/tmp/$(basename "$file")"
+            docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_auth_fixture -v ON_ERROR_STOP=1 -f "/tmp/$(basename "$file")"
+          done
 
       - name: Launch disposable PostgREST with verified GoTrue JWTs
         shell: bash
