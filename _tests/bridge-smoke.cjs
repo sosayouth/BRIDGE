@@ -307,7 +307,7 @@ test("trainee sign-out stops queued autosave and clears personal state", () => {
   const source = read("trainee.js");
   assert.doesNotThrow(() => new Script(source));
   assert.match(source, /if \(stopped\) throw new Error/);
-  assert.match(source, /function stop\(\)\s*\{\s*stopped\s*=\s*true;\s*clearTimeout\(timer\);\s*\}/);
+  assert.match(source, /function stop\(\)\s*\{\s*stopped\s*=\s*true;\s*clearTimeout\(timer\);\s*submittedAck\s*=\s*null;\s*\}/);
   assert.match(source, /dirty:[^\n]+\n\s*stop\s*\n\s*\};/);
   const start = source.indexOf('if (event !== "SIGNED_OUT") return;');
   assert.ok(start >= 0);
