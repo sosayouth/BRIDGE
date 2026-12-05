@@ -88,7 +88,7 @@ jobs:
           node -e 'const fs=require("node:fs");const s=fs.readFileSync("supabase/tests/isolated/attendance-nfc-corrections-test.sql","utf8");if(!/\nROLLBACK;\s*$/.test(s)||!s.includes("ATTENDANCE FIXTURE DATABASE REQUIRED"))throw Error("Unexpected fixture contract");process.stdout.write(s.replace(/\nROLLBACK;\s*$/,"\nCOMMIT;\n"))' > /tmp/bridge-attendance-committed-fixture.sql
           docker cp /tmp/bridge-attendance-committed-fixture.sql "$FIXTURE_CONTAINER:/tmp/bridge-attendance-committed-fixture.sql"
           docker cp supabase/tests/isolated/attendance-restore-fingerprint.sql "$FIXTURE_CONTAINER:/tmp/attendance-restore-fingerprint.sql"
-          fixture_psql() { docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d "$1" -v ON_ERROR_STOP=1 "$@"; }
+          fixture_psql() { local database="$1"; shift; docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d "$database" -v ON_ERROR_STOP=1 "$@"; }
           # No hosted service, network DSN, secrets, or production data are used.
           fixture_psql bridge_attendance_fixture -f /tmp/bridge-attendance-committed-fixture.sql
           fixture_psql bridge_attendance_fixture -At -f /tmp/attendance-restore-fingerprint.sql > /tmp/bridge-attendance-source.txt
