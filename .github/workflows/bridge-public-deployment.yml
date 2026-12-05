@@ -1,0 +1,53 @@
+name: BRIDGE Public Deployment Smoke
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bridge-public-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  public-site:
+    name: Verify publicly deployed entry files and current trainee UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Check BRIDGE public GitHub Pages assets without authentication
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://sosayouth.github.io/BRIDGE"
+          mkdir -p /tmp/bridge-public-smoke
+          for asset in index.html admin.html trainee.html trainee.js; do
+            echo "Checking public asset: ${asset}"
+            curl --fail --silent --show-error --location \
+              --retry 6 --retry-delay 12 --retry-all-errors \
+              --connect-timeout 8 --max-time 20 \
+              --output "/tmp/bridge-public-smoke/${asset}" \
+              "${base}/${asset}"
+            test -s "/tmp/bridge-public-smoke/${asset}"
+          done
+          grep -Fq 'trainee.js?v=18' /tmp/bridge-public-smoke/trainee.html
+          grep -Fq '새 비밀번호 (10자 이상)' /tmp/bridge-public-smoke/trainee.js
+          grep -Fq '공통 초기 비밀번호는 필요하지 않습니다.' /tmp/bridge-public-smoke/trainee.js
+          if grep -Eq 'temporaryPassword|111111' /tmp/bridge-public-smoke/trainee.js; then
+            echo "ERROR: public trainee script still contains shared-setup legacy code" >&2
+            exit 1
+          fi
+          {
+            echo "### Public deployment smoke passed"
+            echo ""
+            echo "- Public GitHub Pages: ${base}/"
+            echo "- Entry files: index, admin, trainee, trainee.js"
+            echo "- Trainee script cache: v18"
+            echo "- Token-only setup labels: present"
+            echo "- Legacy shared code: absent"
+            echo ""
+            echo "No login, OTP, passwords or live personal data were used."
+          } >> "$GITHUB_STEP_SUMMARY"
