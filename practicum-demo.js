@@ -239,10 +239,13 @@ export function mountDemo(root, { today, showStudent, leaveStudent }) {
       el("p","미완료 자료 "+outstanding+"건"),
       el("p",reasons.length?reasons.join(" · "):"추가 확인 사항 없음",reasons.length?"pr-alert":"pr-note"),
       el("p","이 연습에는 일부 실습일만 제공됩니다. 130시간 이수 또는 실제 행정처리를 인증하지 않습니다.","pr-muted"),
-      button("연습 마감 점검표 인쇄",()=>showPrint(layout("pr-print-only",layout("pr-attendance-print",
-        el("h1","가상 현장실습 마감 점검표"),el("p","교육용 · 실제 평가서 또는 확인서가 아닙니다."),
-        el("p",demo.person.name+" · "+formatMinutes(totals.minutes)),
-        ...reasons.map(r=>el("p",r)),el("p","평가서 작성·발송 / 공식 이력 등록 / 확인서 발급: 담당자 확인 필요"))))));
+      button("연습 마감 점검표 인쇄",()=>{
+        const sheet=layout("pr-attendance-print",el("h1","가상 현장실습 마감 점검표"),
+          el("p","교육용 · 실제 평가서 또는 확인서가 아닙니다."),
+          el("p",demo.person.name+" · "+formatMinutes(totals.minutes)),
+          ...reasons.map(r=>el("p",r)),el("p","평가서 작성·발송 / 공식 이력 등록 / 확인서 발급: 담당자 확인 필요"));
+        showPrint(layout("pr-print-only",sheet));
+      }));
   }
 
   function reviewForm(work) {
