@@ -404,6 +404,11 @@
         params.p_expected_impact=impact;
       }
       if(!window.confirm(label+" 차수를 삭제할까요?\n"+details))return;
+      if(operation==="practicum_purge_cohort"){
+        const typed=window.prompt("영구 삭제는 되돌릴 수 없습니다. 삭제할 차수명을 정확히 입력해 주세요.\n\n"+cohort.name);
+        if(typed===null)return;
+        if(typed!==cohort.name){message("차수명이 일치하지 않아 영구 삭제 요청을 취소했습니다.",true);return;}
+      }
       message("");
       const {data,error}=await state.db.rpc(operation,params);
       if(error)throw error;
