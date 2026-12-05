@@ -701,7 +701,7 @@
   async function showObserverPreview(target) {
     let mountDemo;
     try {
-      ({ mountDemo } = await import("./practicum-demo.js?v=1"));
+      ({ mountDemo } = await import("./practicum-demo.js?v=2"));
     } catch {
       target.replaceChildren(panel(el("p", "연습 화면을 불러오지 못했습니다. 새로고침 후 다시 열어 주세요.", "pr-note")));
       return;
