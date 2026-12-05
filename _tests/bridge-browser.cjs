@@ -186,6 +186,73 @@ test("mobile browser loads guide routes and completes the demo and observer filt
     assert.equal(await js("window.fixtureCloseout.innerText.includes('출결·일지 불일치 확인')"), true);
     assert.equal(await js("window.fixtureCloseout.innerText.includes('공식 이력 등록')"), true);
     assert.equal(await js("window.fixtureCloseout.innerText.includes('5시간 부족')"), true);
+
+    // Exercise the actual cohort UI on a disposable, read-only in-memory board.
+    // No login, real data, hosted RPC or mutation is used by this component fixture.
+    await js(`(() => {
+      const today="2026-12-04";
+      const days=Array.from({length:17},(_,i)=>({day:"2026-11-"+String(i+1).padStart(2,"0"),cancelled:false}));
+      const roster=[{id:"synthetic-a",name:"검증 실습생 A",account:"active",reviewer_id:"synthetic-guide"},
+        {id:"synthetic-b",name:"검증 실습생 B",account:"invited"}];
+      const items=days.map((d,i)=>({person_id:"synthetic-a",person_name:roster[0].name,day:d.day,
+        status:"reviewed",minutes:i<15?480:300,version:1}));
+      items.push({person_id:"synthetic-a",status:"reviewed",version:1,title:"연습 보고서"},
+        {person_id:"synthetic-b",person_name:roster[1].name,title:"검토대기 보고서",
+        work_id:"synthetic-report",status:"submitted",version:2,can_review:true,
+        submitted_at:"2026-11-01T00:00:00Z",due_at:"2026-12-03T09:00:00Z"});
+      const board={can_manage:true,today,days,roster,items,reviewers:[{id:"synthetic-guide",label:"검증 지도자"}]};
+      const report={today,rows:days.map((d,i)=>({day:d.day,minutes:i<15?480:300,
+        entry:{start_time:"09:00",end_time:"18:00",history:[]}}))};
+      window.phase4ReadCalls=[];
+      const db={rpc:async(name,args)=>{
+        window.phase4ReadCalls.push(name);
+        if(name==="practicum_board")return {data:board};
+        if(name==="practicum_attendance_report")return args.p_person==="synthetic-a"?
+          {data:report}:{data:null,error:{message:"조회 오류"}};
+        if(name==="practicum_closeout_list")return {data:null,error:{code:"PGRST202"}};
+        throw Error("Unexpected synthetic request: "+name);
+      }};
+      const host=document.createElement("div");
+      host.id="phase4-manager-fixture";
+      document.body.append(host);
+      window.EorapPracticumReview.mount({db,box:host,cohort:{id:"synthetic-cohort",institution_id:"synthetic-center",
+        name:"검증 차수",target_hours:130,end_date:today},centers:[["synthetic-center","검증 기관"]],
+        onBack:()=>{},initialTab:"overview"});
+    })()`);
+    const fixtureText = () => js("document.querySelector('#phase4-manager-fixture').innerText");
+    const fixtureVisible = label => waitFor(async()=> (await fixtureText()).includes(label),label);
+    const fixtureClick = label => js("Array.from(document.querySelectorAll('#phase4-manager-fixture button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+"&&!b.disabled).click()");
+    await fixtureVisible("차수 운영현황");
+    await fixtureVisible("지도자별 검토대기");
+    await fixtureVisible("확인 필요 실습생");
+    assert.match(await fixtureText(),/개인별 목표시간 달성률/);
+    await fixtureClick("전체 검토대기");
+    await fixtureVisible("검토대기 보고서");
+    await fixtureVisible("재제출 · 2차");
+    await fixtureVisible("장기대기");
+    await fixtureClick("실습 마감 확인");
+    await fixtureVisible("출결·일지·보고서 교차점검");
+    await fixtureClick("개인별 행정 마감 체크리스트 인쇄");
+    await waitFor(()=>js("window.printed?.includes('교차점검 미확인')"),"unverified print");
+    await js("window.dispatchEvent(new Event('afterprint'))");
+    await fixtureClick("출결·일지·보고서 교차점검");
+    await fixtureVisible("현재 조회 자료의 교차점검에서 추가 경고가 없습니다.");
+    await fixtureClick("개인별 행정 마감 체크리스트 인쇄");
+    await waitFor(()=>js("window.printed?.includes('조회 자료 추가 경고 없음')"),"checked print");
+    assert.match(await js("window.printed"),/공식 평가서·실습확인서가 아닙니다/);
+    await js("window.dispatchEvent(new Event('afterprint'))");
+    await js("Array.from(document.querySelectorAll('#phase4-manager-fixture label')).find(l=>l.textContent.includes('교차점검 대상 실습생')).querySelector('select').value='synthetic-b';"+
+      "Array.from(document.querySelectorAll('#phase4-manager-fixture label')).find(l=>l.textContent.includes('교차점검 대상 실습생')).querySelector('select').dispatchEvent(new Event('change'))");
+    assert.equal((await fixtureText()).includes("현재 조회 자료의 교차점검에서 추가 경고가 없습니다."),false);
+    await fixtureClick("출결·일지·보고서 교차점검");
+    await fixtureVisible("교차점검을 완료하지 못했습니다.");
+    await fixtureClick("개인별 행정 마감 체크리스트 인쇄");
+    await waitFor(()=>js("window.printed?.includes('기록 보완 필요')"),"failed check print");
+    assert.equal((await js("window.printed")).includes("조회 자료 추가 경고 없음"),false);
+    await js("window.dispatchEvent(new Event('afterprint'))");
+    assert.equal(await js("window.phase4ReadCalls.filter(n=>!['practicum_board','practicum_attendance_report','practicum_closeout_list'].includes(n)).length"),0);
+    assert.equal(await js("document.documentElement.scrollWidth > innerWidth"),false);
+
   } finally {
     cdp?.close();
     chrome.kill();
