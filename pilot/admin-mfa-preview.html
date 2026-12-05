@@ -30,17 +30,22 @@ code {display:block;overflow-wrap:anywhere;background:#f2f7f4;padding:12px;margi
 </main>
 <script type="module">
 import { mountMfaPilot } from "./admin-mfa-panel.mjs";
-const state={level:"aal1",factors:[],listeners:new Set()};
+const state={
+ level:"aal1",factors:[],listeners:new Set(),sequence:0,
+ userId:"synthetic-admin",role:"super_admin",status:"active",refreshCount:0
+};
 const db={
  auth:{
-  getUser:async()=>({data:{user:{id:"synthetic-admin"}}}),
+  getUser:async()=>({data:{user:state.userId?{id:state.userId}:null}}),
   onAuthStateChange(fn){state.listeners.add(fn);return {data:{subscription:{unsubscribe(){state.listeners.delete(fn)}}}};},
+  refreshSession:async()=>{state.refreshCount++;return {data:{session:{}}};},
   mfa:{
    listFactors:async()=>({data:{all:state.factors}}),
    getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:state.level}}),
    enroll:async()=>{
-    state.factors.push({id:"synthetic-factor",factor_type:"totp",status:"unverified",friendly_name:"BRIDGE 추가 인증"});
-    return {data:{id:"synthetic-factor",totp:{secret:"SYNTHETIC-TEST-ONLY"}}};
+    const id="synthetic-factor-"+(++state.sequence);
+    state.factors.push({id,factor_type:"totp",status:"unverified",friendly_name:"BRIDGE 추가 인증"});
+    return {data:{id,totp:{secret:"SYNTHETIC-TEST-ONLY"}}};
    },
    challenge:async()=>({data:{id:"synthetic-challenge"}}),
    verify:async({factorId,code})=>{
@@ -51,14 +56,28 @@ const db={
    },
    unenroll:async({factorId})=>{
     state.factors=state.factors.filter(f=>f.id!==factorId);
+    if(!state.factors.some(f=>f.status==="verified"))state.level="aal1";
     return {data:{}};
    }
   }
  },
- from(){return {select(){return this},eq(){return this},maybeSingle:async()=>({data:{user_id:"synthetic-admin",role:"super_admin",status:"active"}})}}
+ from(){return {select(){return this},eq(){return this},maybeSingle:async()=>({
+  data: state.userId ? {user_id:state.userId,role:state.role,status:state.status}:null
+ })}}
 };
-const view=mountMfaPilot(document.getElementById("pilot-root"),db);
-window.__mfaFixture={state,signOut:()=>{for(const fn of state.listeners)fn("SIGNED_OUT")},destroy:view.destroy};
+const root=document.getElementById("pilot-root");
+let view=mountMfaPilot(root,db);
+window.__mfaFixture={
+ state,
+ signOut:()=>{state.userId=null;for(const fn of state.listeners)fn("SIGNED_OUT");},
+ reopen:async()=>{
+  await view.destroy();
+  state.userId="synthetic-admin";
+  view=mountMfaPilot(root,db);
+  await view.ready;
+ },
+ destroy:()=>view.destroy()
+};
 </script>
 </body>
 </html>
