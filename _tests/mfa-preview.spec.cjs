@@ -43,3 +43,77 @@ test("synthetic MFA preview meets serious accessibility and overflow standards",
     results.violations.map(v=>v.id+": "+v.help).join("\n")).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
 });
+
+
+test("interrupted enrollment can be reconciled after the pilot is reopened", async ({ page }) => {
+  await page.goto("/pilot/admin-mfa-preview.html");
+  await page.getByRole("button", { name: "인증 앱 등록 시작" }).click();
+  await expect(page.getByText("SYNTHETIC-TEST-ONLY")).toBeVisible();
+  expect(await page.evaluate(() => window.__mfaFixture.state.factors.length)).toBe(1);
+  await page.evaluate(() => window.__mfaFixture.reopen());
+  await expect(page.getByText("SYNTHETIC-TEST-ONLY")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "미완료 등록" })).toBeVisible();
+  await page.getByRole("button", { name: "미완료 등록 정리" }).click();
+  await expect(page.getByRole("heading", { name: "미완료 등록" })).toHaveCount(0);
+  expect(await page.evaluate(() => window.__mfaFixture.state.factors.length)).toBe(0);
+});
+
+test("verified factor removal requires AAL2, two devices, and confirmation", async ({ page }) => {
+  await page.goto("/pilot/admin-mfa-preview.html");
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole("button", { name: "인증 앱 등록 시작" }).click();
+    await page.getByLabel("인증 앱의 6자리 코드").fill("123456");
+    await page.getByRole("button", { name: "등록 확인" }).click();
+  }
+  await expect(page.getByRole("button", { name: "인증 앱 해제" })).toHaveCount(2);
+  await page.getByRole("button", { name: "인증 앱 해제" }).first().click();
+  await expect(page.getByRole("button", { name: "해제 확정" })).toBeVisible();
+  // The explicit confirmation step prevents accidental removal.
+  await page.getByRole("button", { name: "해제 취소" }).click();
+  expect(await page.evaluate(() => window.__mfaFixture.state.factors.length)).toBe(2);
+  await page.getByRole("button", { name: "인증 앱 해제" }).first().click();
+  await page.getByRole("button", { name: "해제 확정" }).click();
+  await expect(page.getByText("마지막 인증 앱은 직접 해제할 수 없습니다.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "인증 앱 해제" })).toHaveCount(0);
+  expect(await page.evaluate(() => window.__mfaFixture.state.refreshCount)).toBe(1);
+  expect(await page.evaluate(() => window.__mfaFixture.state.factors.filter(f => f.status === "verified").length)).toBe(1);
+});
+
+test("inactive or non-admin accounts cannot start enrollment", async ({ page }) => {
+  await page.goto("/pilot/admin-mfa-preview.html");
+  await expect(page.getByRole("button", { name: "인증 앱 등록 시작" })).toBeVisible();
+  await page.evaluate(() => window.__mfaFixture.state.role = "viewer");
+  await page.getByRole("button", { name: "인증 앱 등록 시작" }).click();
+  await expect(page.getByRole("alert")).toContainText("최고관리자 활성 계정");
+  await page.evaluate(() => {
+    window.__mfaFixture.state.role = "super_admin";
+    window.__mfaFixture.state.status = "rejected";
+  });
+  await page.getByRole("button", { name: "인증 앱 등록 시작" }).click();
+  await expect(page.getByRole("alert")).toContainText("최고관리자 활성 계정");
+  expect(await page.evaluate(() => window.__mfaFixture.state.factors.length)).toBe(0);
+});
+
+test("an existing verified device must be challenged before enrolling another", async ({ page }) => {
+  await page.goto("/pilot/admin-mfa-preview.html");
+  await page.evaluate(() => {
+    window.__mfaFixture.state.factors.push({
+      id: "existing-factor", factor_type: "totp", status: "verified", friendly_name: "기존 인증 앱"
+    });
+    window.__mfaFixture.state.level = "aal1";
+  });
+  await page.evaluate(() => window.__mfaFixture.reopen());
+  await page.getByRole("button", { name: "인증 앱 등록 시작" }).click();
+  await expect(page.getByRole("alert")).toContainText("기존 인증 앱으로 추가 인증을 완료한 뒤");
+  await expect(page.getByText("SYNTHETIC-TEST-ONLY")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__mfaFixture.state.factors.length)).toBe(1);
+});
+
+test("account switch invalidates a previously authenticated pilot session", async ({ page }) => {
+  await page.goto("/pilot/admin-mfa-preview.html");
+  await expect(page.getByText("추가 인증(AAL1)이 필요합니다.")).toBeVisible();
+  await page.evaluate(() => window.__mfaFixture.state.userId = "synthetic-switched-user");
+  await page.getByRole("button", { name: "인증 앱 등록 시작" }).click();
+  await expect(page.getByRole("alert")).toContainText("계정이 변경되었습니다.");
+  expect(await page.evaluate(() => window.__mfaFixture.state.factors.length)).toBe(0);
+});
