@@ -29,18 +29,17 @@ function reply(status, value) {
 }
 
 const throttled = { error: "인증 요청이 많습니다. 잠시 후 다시 시도해 주세요." };
-const temporaryPassword = "111111";
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 async function activate(api, anon, body) {
-  const { tokenHash, type, temporaryPassword: supplied, password } = body;
+  const { tokenHash, type, password } = body;
   const linkLabel = type === "recovery" ? "재설정 링크" : "가입 링크";
   if (typeof tokenHash !== "string" || !tokenHash || tokenHash.length > 512 || !["invite", "magiclink", "recovery"].includes(type))
     return reply(400, { error: "개별 " + linkLabel + "를 확인해 주세요." });
-  if (supplied !== temporaryPassword)
-    return reply(400, { error: "기관 담당자가 안내한 임시 비밀번호를 확인해 주세요." });
-  if (typeof password !== "string" || password.length < 6 || password.length > 1024 || password.trim() === temporaryPassword)
-    return reply(400, { error: "임시 비밀번호와 다른 6자 이상의 비밀번호를 입력해 주세요." });
+  // The signed one-time link and cohort check are the only activation gates.
+  // Legacy clients may still send temporaryPassword, but it grants no access.
+  if (typeof password !== "string" || password.length < 10 || password.length > 1024 || !password.trim())
+    return reply(400, { error: "10자 이상의 새 비밀번호를 입력해 주세요." });
 
   const publicHeaders = { apikey: anon, authorization: "Bearer " + anon, "content-type": "application/json" };
   let verified;

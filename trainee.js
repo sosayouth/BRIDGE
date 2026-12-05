@@ -99,37 +99,28 @@
 
   function setPassword(fromInvite, setup = null) {
     const recovery = setup?.type === "recovery";
-    const temporary = setup ? input("password") : null;
-    if (temporary) {
-      controls.hidden = true;
-      temporary.required = true;
-      temporary.maxLength = 6;
-      temporary.inputMode = "numeric";
-      temporary.autocomplete = "one-time-code";
-    }
+    if (setup) controls.hidden = true;
     const password = input("password");
     const confirm = input("password");
     [password, confirm].forEach(control => {
       control.autocomplete = "new-password";
       control.required = true;
-      control.minLength = 6;
+      control.minLength = 10;
     });
     const save = el("button", "비밀번호 저장", "pr-btn pr-primary");
     save.type = "submit";
     const actions = layout("pr-row", save);
     if (!fromInvite) actions.append(button("돌아가기", () => render()));
     const form = el("form");
-    if (temporary) form.append(field("임시 비밀번호", temporary));
-    form.append(field("새 비밀번호 (6자 이상)", password), field("비밀번호 확인", confirm), actions);
+    form.append(field("새 비밀번호 (10자 이상)", password), field("비밀번호 확인", confirm), actions);
     form.addEventListener("submit", event => {
       event.preventDefault();
       run(async () => {
         if (password.value !== confirm.value) throw new Error("입력한 비밀번호가 서로 다릅니다.");
-        if (password.value.trim() === "111111") throw new Error("임시 비밀번호와 다른 새 비밀번호를 입력해 주세요.");
         if (setup) {
           const { data, error } = await state.db.functions.invoke("practicum-invite", {
             body: { action: "activate", tokenHash: setup.token, type: setup.type,
-              temporaryPassword: temporary.value, password: password.value }
+              password: password.value }
           });
           if (error || !data?.access_token || !data?.refresh_token) {
             const detail = await error?.context?.json?.().catch(() => null);
@@ -141,7 +132,7 @@
           if (result.error) throw new Error("설정한 새 비밀번호로 로그인해 주세요.");
         } else {
           const result = await state.db.auth.updateUser({ password: password.value });
-          if (result.error) throw new Error("비밀번호를 저장하지 못했습니다. 6자 이상으로 확인해 주세요.");
+          if (result.error) throw new Error("비밀번호를 저장하지 못했습니다. 10자 이상으로 확인해 주세요.");
         }
         await connected();
         if (state.memberships.length) message(notice, "비밀번호를 저장했습니다.");
@@ -150,7 +141,7 @@
     const title = recovery ? "실습생 비밀번호 재설정" : setup ? "실습생 회원 등록" :
       fromInvite ? "실습생 비밀번호 설정" : "비밀번호 변경";
     const card = panel(el("h1", title),
-      ...(setup ? [el("p", "담당자가 전달한 임시 비밀번호와 앞으로 사용할 새 비밀번호를 입력하세요.", "pr-muted")] : []),
+      ...(setup ? [el("p", "개별 가입·재설정 링크로 인증합니다. 새 비밀번호를 입력하세요. 공통 초기 비밀번호는 필요하지 않습니다.", "pr-muted")] : []),
       form);
     if (fromInvite && !recovery) card.append(encouragementNote("welcome"));
     card.classList.add("pr-start");

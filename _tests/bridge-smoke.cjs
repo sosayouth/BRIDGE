@@ -474,3 +474,103 @@ test("recovery request throttle does not call privileged link generation", async
   assert.equal(h.calls.length, 1);
   assert.ok(h.calls[0].url.endsWith("/rpc/practicum_account_link_target"));
 });
+
+
+test("token-only activation completes without a shared setup code", async () => {
+  const h = inviteHarness({ responses: [
+    { status: 200, body: { access_token: "synthetic-access", refresh_token: "synthetic-refresh" } },
+    { status: 200, body: [{ id: "synthetic-trainee-cohort" }] },
+    { status: 200, body: { id: "synthetic-user" } }
+  ] });
+  const response = await h.post({
+    action: "activate", tokenHash: "synthetic-token-hash", type: "invite",
+    password: "SyntheticStrong2027!"
+  }, { auth: null });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    access_token: "synthetic-access", refresh_token: "synthetic-refresh"
+  });
+  assert.deepEqual(h.calls.map(c => c.url.split("/").slice(-2).join("/")), [
+    "v1/verify", "rpc/practicum_home", "v1/user"
+  ]);
+  assert.equal(h.calls[2].body.password, "SyntheticStrong2027!");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("legacy activation request still works without trusting the old shared code", async () => {
+  const h = inviteHarness({ responses: [
+    { status: 200, body: { access_token: "synthetic-access", refresh_token: "synthetic-refresh" } },
+    { status: 200, body: [{ id: "synthetic-trainee-cohort" }] },
+    { status: 200, body: {} }
+  ] });
+  const response = await h.post({
+    action: "activate", tokenHash: "synthetic-token-hash", type: "recovery",
+    temporaryPassword: "older-client-value", password: "SyntheticNew2027!"
+  }, { auth: null });
+  assert.equal(response.status, 200);
+  assert.equal(h.calls.length, 3);
+});
+
+test("activation refuses short passwords and missing links before contacting Auth", async () => {
+  const h = inviteHarness();
+  for (const data of [
+    { action: "activate", tokenHash: "", type: "invite", password: "strong-example" },
+    { action: "activate", tokenHash: "synthetic-token", type: "invite", password: "short" },
+    { action: "activate", tokenHash: "synthetic-token", type: "recovery", password: "" },
+    { action: "activate", tokenHash: "synthetic-token", type: "invalid", password: "longer-test-2027" }
+  ]) {
+    const response = await h.post(data, { auth: null });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).access_token, undefined);
+  }
+  assert.equal(h.calls.length, 0);
+});
+
+test("expired token never authorizes password update", async () => {
+  const h = inviteHarness({ responses: [{ status: 422, body: { error: "expired", message: "private auth response" } }] });
+  const response = await h.post({
+    action: "activate", tokenHash: "expired-synthetic", type: "invite",
+    password: "SyntheticStrong2027!"
+  }, { auth: null });
+  assert.equal(response.status, 400);
+  const data = await response.json();
+  assert.equal(data.access_token, undefined);
+  assert.doesNotMatch(data.error, /private auth/);
+  assert.equal(h.calls.length, 1);
+});
+
+test("valid link without a cohort membership cannot update the password", async () => {
+  const h = inviteHarness({ responses: [
+    { status: 200, body: { access_token: "synthetic-access", refresh_token: "synthetic-refresh" } },
+    { status: 200, body: [] }
+  ] });
+  const response = await h.post({
+    action: "activate", tokenHash: "synthetic-token-hash", type: "invite",
+    password: "SyntheticStrong2027!"
+  }, { auth: null });
+  assert.equal(response.status, 403);
+  assert.equal(h.calls.length, 2);
+  assert.equal((await response.json()).access_token, undefined);
+});
+
+test("token-only activation rejects used or malformed session results", async () => {
+  const h = inviteHarness({ responses: [{ status: 200, body: { access_token: "synthetic-access" } }] });
+  const response = await h.post({
+    action: "activate", tokenHash: "synthetic-used", type: "recovery",
+    password: "SyntheticStrong2027!"
+  }, { auth: null });
+  assert.equal(response.status, 400);
+  assert.equal(h.calls.length, 1);
+});
+
+test("activation UI no longer relies on publicly shared setup values", () => {
+  const client = read("trainee.js");
+  const server = read("backend/practicum-invite/index.js");
+  assert.doesNotMatch(client, /temporaryPassword|임시 비밀번호|111111/);
+  assert.doesNotMatch(server, /const temporaryPassword\s*=/);
+  assert.match(client, /control\.minLength = 10/);
+  assert.match(client, /setup\?\.type === "recovery"/);
+  assert.match(server, /password\.length < 10/);
+  assert.match(server, /practicum_home/);
+  assert.match(server, /auth\/v1\/verify/);
+});
