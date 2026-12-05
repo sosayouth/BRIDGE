@@ -151,3 +151,36 @@ test("QR library is not fetched at startup and loads once after an explicit requ
   await page.evaluate(()=>window.EorapPracticum.loadQrCode().then(()=>true));
   expect(requests).toBe(2);
 });
+
+test("training correction can be rejected, requested again, approved and reset without server writes",async({page})=>{
+  await page.goto("/trainee.html?mode=observer",{waitUntil:"domcontentloaded"});
+  await expect(page.getByRole("heading",{name:"출결 정정 연습",exact:true})).toBeVisible();
+  const action=name=>page.getByRole("button",{name,exact:true}).click();
+  await expect(page.getByText("상태: 퇴근 미기록",{exact:true})).toBeVisible();
+  await page.getByLabel("정정 사유",{exact:true}).fill("연습 종료 기록 누락");
+  await action("연습 정정 요청");
+  await expect(page.getByText("상태: 정정 승인 대기",{exact:true})).toBeVisible();
+  await action("기관관리자");
+  await page.getByLabel("정정 확인 의견",{exact:true}).fill("연습 증빙 보완 필요");
+  await action("연습 정정 반려");
+  await expect(page.getByText("상태: 정정 반려",{exact:true})).toBeVisible();
+  await action("실습생");
+  await page.getByLabel("정정 사유",{exact:true}).fill("연습 증빙 확인 후 재신청");
+  await action("연습 정정 요청");
+  await action("기관관리자");
+  await page.getByLabel("정정 확인 의견",{exact:true}).fill("연습 확인 완료");
+  await action("연습 정정 승인");
+  await expect(page.getByText("상태: 정정 승인",{exact:true})).toBeVisible();
+  await expect(page.getByText("출석 09:00 · 종료 18:00",{exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"행정 마감 연습",exact:true})).toBeVisible();
+  await expect(page.getByText("미완료 자료 2건",{exact:true})).toBeVisible();
+  await page.evaluate(()=>{window.print=()=>{};});
+  await action("연습 마감 점검표 인쇄");
+  await expect(page.locator(".pr-print-only")).toContainText("교육용 · 실제 평가서 또는 확인서가 아닙니다.");
+  await expect(page.locator(".pr-print-only")).toContainText("확인서 발급: 담당자 확인 필요");
+  await page.evaluate(()=>window.dispatchEvent(new Event("afterprint")));
+  await page.evaluate(()=>{window.confirm=()=>true;});
+  await action("연습 기록 초기화");
+  await expect(page.getByText("상태: 퇴근 미기록",{exact:true})).toBeVisible();
+  await expect(page.getByText("연습 증빙 확인 후 재신청",{exact:false})).toHaveCount(0);
+});
