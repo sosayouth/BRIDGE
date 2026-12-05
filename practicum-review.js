@@ -339,6 +339,7 @@
         const record=table(["단계","조회·확인 상태","확인 근거","처리일·증빙번호","담당 확인"],checks,(entry)=>[
           entry.title,entry.status,entry.evidence,"",""
         ]);
+        record.classList.add("pr-closeout-checklist");
         const sheet=layout("pr-attendance-print",el("h1","개인별 현장실습 행정 마감 체크리스트"),
           el("p",[institution,cohort.name,row.person.name,today].join(" · ")),
           el("p","검토 완료 일지 "+row.totals.days+"일 · "+formatMinutes(row.totals.minutes)+" / 적용 목표 "+formatMinutes(row.totals.targetMinutes)),
