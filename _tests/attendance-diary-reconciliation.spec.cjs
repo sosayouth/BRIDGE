@@ -336,3 +336,39 @@ test("closeout cross-check distinguishes missing coverage, conflicting diary sna
   assert.match(review,/state\.board!==snapshot/);
   assert.match(review,/출결·일지·보고서 교차점검/);
 });
+
+test("foundation overview sums successful cohort registrations and marks failed cohorts as unavailable",()=>{
+  const {aggregateCohort,foundationOverview}=uiFixture();
+  const today="2027-01-20",now=Date.parse(today+"T12:00:00+09:00");
+  const cohort={id:"a",institution_id:"i1",target_hours:130,end_date:today};
+  const board={can_manage:true,today,roster:[{id:"p",name:"synthetic",account:"active",reviewer_id:"r"}],
+    items:days130().map(x=>({person_id:"p",day:x.day,status:"reviewed",minutes:x.minutes,version:1}))};
+  const first=aggregateCohort(board,cohort,today,now);
+  const second=aggregateCohort(board,{...cohort,id:"b",institution_id:"i2",target_hours:140},today,now);
+  assert.equal(first.learners,1);
+  assert.equal(first.cappedMinutes,7800);
+  assert.equal(second.shortfallMinutes,600);
+  assert.equal(Object.hasOwn(first,"rows"),false);
+  assert.equal(Object.hasOwn(first,"reviewers"),false);
+  assert.equal(aggregateCohort({...board,can_manage:false},cohort,today,now),null);
+  assert.equal(aggregateCohort({...board,today:"2027-01-19"},cohort,today,now),null);
+  assert.equal(aggregateCohort({...board,items:null},cohort,today,now),null);
+  const all=foundationOverview([{cohort,summary:first},{cohort:{...cohort,id:"b",institution_id:"i2"},summary:second},
+    {cohort:{...cohort,id:"c",institution_id:"i2"},summary:null},{cohort,summary:first}]);
+  assert.equal(all.totals.cohorts,3);
+  assert.equal(all.totals.checked,2);
+  assert.equal(all.totals.unavailable,1);
+  assert.equal(all.totals.learners,2);
+  assert.equal(all.totals.targetMinutes,16200);
+  assert.equal(all.totals.cappedMinutes,15600);
+  assert.equal(all.totals.shortfallMinutes,600);
+  assert.equal(all.partial,true);
+  assert.equal(all.institutions.find(x=>x.institutionId==="i2").unavailable,1);
+  assert.equal(foundationOverview([]).totals.checked,0);
+  const admin=fs.readFileSync(path.join(root,"admin.js"),"utf8");
+  assert.match(admin,/if\(isGlobal\(\)&&state\.profile\.status==="active"\)tabs\.push\(\["foundation-overview"/);
+  assert.match(admin,/\.eq\("year",selectedYear\)\.order\("id"\)\.limit\(51\)/);
+  assert.match(admin,/if\(cohorts\.length>50\)/);
+  assert.match(admin,/state\.profile===profile&&state\.user\?\.id===userId&&state\.filter===scope/);
+  assert.match(admin,/조회 성공 차수만의 부분 집계/);
+});
