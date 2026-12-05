@@ -63,11 +63,30 @@
     target.className = error ? "pr-alert" : "pr-note";
     target.setAttribute("role", error ? "alert" : "status");
   }
+  function failureInfo(error, mode = "read") {
+    const source = error?.cause || error || {};
+    const code = String(source.code || "");
+    const status = Number(source.status || source.context?.status || 0);
+    if (code === "PGRST301" || code === "PGRST303" || status === 401)
+      return { kind: "session", text: "인증 상태를 확인할 수 없습니다. 다시 로그인한 후 마지막 서버 기록을 확인해 주세요." };
+    if (code === "42501" || status === 403)
+      return { kind: "permission", text: "현재 계정의 접근 또는 처리 권한을 확인해 주세요. 기관 담당자에게 문의하세요." };
+    if (status === 429 || code === "429")
+      return { kind: "limited", text: "요청이 많습니다. 연속으로 누르지 말고 잠시 후 서버 처리 상태를 확인해 주세요." };
+    if (code === "PT422" || code === "40001" || status === 409)
+      return { kind: "conflict", text: "기록이 변경되었거나 현재 상태에서 처리할 수 없습니다. 최신 서버 기록을 먼저 확인해 주세요." };
+    if (mode === "write" && (!code || status >= 500 || /^PGRST00[0-3]$/.test(code)))
+      return { kind: "uncertain", text: "서버 처리 결과를 확인하지 못했습니다. 같은 내용을 다시 보내기 전에 마지막 서버 저장 상태를 확인해 주세요." };
+    if (status >= 500 || /^PGRST00[0-3]$/.test(code))
+      return { kind: "connection", text: "서버 연결 상태를 확인하지 못했습니다. 연결을 확인한 뒤 다시 조회해 주세요." };
+    return { kind: "other", text: "요청을 완료하지 못했습니다. 입력 사항과 현재 처리 상태를 확인해 주세요." };
+  }
   async function rpc(db, name, args) {
     const { data, error } = await db.rpc("practicum_" + name, args);
     if (error) {
-      const publicError = error.message && /^[가-힣]/.test(error.message) ? error.message :
-        "서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+      const mode = ["save","review"].includes(name) ? "write" : "read";
+      const info = failureInfo(error, mode);
+      const publicError = info.kind === "other" && error.message && /^[가-힣]/.test(error.message) ? error.message : info.text;
       throw new Error(publicError, { cause: error });
     }
     return data;
@@ -540,5 +559,5 @@
     });
     return section;
   }
-  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks, reviewQueue, cohortOverview, foundationOverview, aggregateCohort };
+  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, failureInfo, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks, reviewQueue, cohortOverview, foundationOverview, aggregateCohort };
 })();
