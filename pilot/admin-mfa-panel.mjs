@@ -122,8 +122,20 @@ export function mountMfaPilot(root, db) {
       }
     }
     action.replaceChildren(node("h2", "새 기기 등록"));
+    const nameLabel = node("label", "인증 앱 이름");
+    const nameInput = node("input");
+    nameInput.type = "text";
+    nameInput.maxLength = 40;
+    const usedNames = new Set([...info.devices, ...info.pending].map(factor => factor.name));
+    const baseName = "BRIDGE 추가 인증";
+    let suggestedName = baseName;
+    for (let suffix = 2; usedNames.has(suggestedName); suffix++) {
+      suggestedName = baseName + " " + suffix;
+    }
+    nameInput.value = suggestedName;
+    nameLabel.append(nameInput);
     const begin = button("인증 앱 등록 시작", async () => {
-      const result = await api.beginEnrollment("BRIDGE 추가 인증");
+      const result = await api.beginEnrollment(nameInput.value);
       if (closed) return; // Do not render a secret after sign-out.
       pending = true;
       action.replaceChildren(node("h2", "새 기기 인증"));
@@ -147,7 +159,7 @@ export function mountMfaPilot(root, db) {
         notify("미완료 등록을 취소했습니다.");
       }));
     });
-    action.append(begin);
+    action.append(nameLabel, begin);
     return info;
   }
   async function destroy() {
