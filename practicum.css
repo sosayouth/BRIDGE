@@ -97,7 +97,7 @@
 .pr-app [hidden], .pr-shell [hidden], .pr-header [hidden] { display: none !important; }
 @media print {
   @page practicum { size: A4 portrait; margin: 16mm; }
-  body.pr-printing { background: #fff !important; }
+  body.pr-printing { margin: 0 !important; padding: 0 !important; background: #fff !important; }
   body.pr-printing > :not(.pr-print-only) { display: none !important; }
   body.pr-printing > .pr-print-only {
     display: block;
@@ -109,7 +109,14 @@
   .pr-print-only > :not(:first-child) { break-before: page; }
   .pr-print-only .pr-print-attachment { text-align: center; break-inside: avoid-page; }
   .pr-print-only .pr-print-attachment img { width: auto; height: auto; max-width: 100%; max-height: 260mm; }
-  .pr-print-only .pr-print-header { break-inside: avoid-page; break-after: avoid-page; }
+  .pr-print-only .pr-print-header { break-inside: avoid-page; break-after: avoid-page; padding: 0; border: 0; background: #fff; }
+  .pr-print-only .pr-print-document { max-width: 100%; margin: 0; }
+  .pr-print-only .pr-print-header h1 { overflow-wrap: anywhere; }
+  .pr-print-only .pr-approval { break-inside: avoid-page; }
+  .pr-print-only .pr-print-table tr:has(.pr-print-signatures) { break-inside: avoid-page; }
+  .pr-print-only .pr-print-signatures { break-inside: avoid-page; }
+  .pr-print-only .pr-print-table :is(th,td) { min-width: 0; overflow-wrap: anywhere; }
+  .pr-print-only .pr-print-table .pr-safe-text { white-space: pre-wrap; overflow-wrap: anywhere; }
   .pr-print-only .pr-print-top { display: flex; align-items: flex-start; gap: 4mm; }
   .pr-print-only .pr-form-number { font-size: 10pt; font-weight: 650; }
   .pr-print-only h1 { text-align: center; margin: 5mm 0 6mm; font-size: 21pt; letter-spacing: .07em; }
@@ -140,10 +147,23 @@
   .pr-print-only .pr-body-field h3 { margin: 0 0 .6mm; font-size: 10pt; break-after: avoid-page; }
   .pr-print-only .pr-print-table p { margin: 0; }
   .pr-attendance-sign { text-align: center; }
-  .pr-attendance-print .pr-scroll { overflow: visible; }
-  .pr-attendance-print .pr-table { font-size: 10pt; }
-  .pr-attendance-print .pr-table :is(th, td) { border: .6pt solid #333; padding: 1.1mm 2mm; }
-  .pr-attendance-print .pr-table tr { break-inside: avoid; }
+  .pr-attendance-print { max-width: 100%; }
+  .pr-attendance-print .pr-scroll { overflow: visible; max-width: 100%; }
+  .pr-attendance-print .pr-table { width: 100%; min-width: 0; table-layout: fixed; font-size: 9.5pt; }
+  .pr-attendance-print .pr-table thead { display: table-header-group; }
+  .pr-attendance-print .pr-table :is(th, td) {
+    border: .6pt solid #333; padding: 1.5mm 1.6mm; white-space: normal; overflow-wrap: anywhere;
+    vertical-align: top; line-height: 1.4; background: #fff; color: #171717;
+  }
+  .pr-attendance-print .pr-table tr { break-inside: avoid-page; }
+  .pr-attendance-print .pr-table thead tr { break-after: avoid-page; }
+  .pr-attendance-print .pr-table tbody td:empty { height: 9mm; }
+  .pr-attendance-print .pr-closeout-checklist th:nth-child(1) { width: 22%; }
+  .pr-attendance-print .pr-closeout-checklist th:nth-child(2) { width: 17%; }
+  .pr-attendance-print .pr-closeout-checklist th:nth-child(3) { width: 29%; }
+  .pr-attendance-print .pr-closeout-checklist th:nth-child(4) { width: 21%; }
+  .pr-attendance-print .pr-closeout-checklist th:nth-child(5) { width: 11%; }
+  .pr-attendance-print .pr-print-signatures { break-inside: avoid-page; }
 }
 
 .pr-overview-filters, .pr-overview-card { margin-bottom: 16px; }
@@ -164,3 +184,97 @@
 .pr-overview-counts dd { margin: 0; font-weight: 720; color: var(--pr-accent); }
 .pr-demo-nav { margin: 0 0 8px; }
 .pr-demo-review textarea { min-height: 80px; }
+
+/* Mobile workspaces: keep navigation visible, actions touch-friendly and tables locally scrollable.
+   Screen-only rules leave A4 printing and desktop layouts unchanged. */
+@media screen and (max-width: 640px) {
+  #app #tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:14px 0; }
+  #app #tabs .btn { min-width:0; min-height:44px; padding:9px 6px; font-size:.9rem; overflow-wrap:anywhere; }
+  #app #content, #app #content .card, #app #content .stat { min-width:0; overflow-wrap:anywhere; }
+  #app #content .stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  #app #content .stat { padding:12px; }
+  #app #content .stat strong { font-size:1.3rem; line-height:1.4; }
+  #app #content .scroll { max-width:100%; overscroll-behavior-inline:contain; }
+  #app #content .scroll .btn { min-height:44px; }
+  #app > .toolbar .field { flex:1 1 160px; min-width:0; }
+  .pr-shell { padding: 18px 12px 42px; }
+  .pr-header-inner { padding: 12px; gap: 8px; }
+  .pr-app, .pr-panel, .pr-grid > *, .pr-row > *, .pr-scroll { min-width: 0; }
+  .pr-panel { padding: 14px; margin-bottom: 12px; }
+  .pr-app .pr-btn, .pr-header .pr-btn { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .pr-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0 16px; }
+  .pr-nav > .pr-btn { width: 100%; min-width: 0; padding: 9px 6px; font-size: .9rem; }
+  .pr-nav > [aria-current="page"] { outline: 1px solid var(--pr-accent); outline-offset: 1px; }
+  .pr-nav > [aria-current="page"]:focus-visible { outline: 3px solid #c07b20; outline-offset: 2px; }
+  .pr-grid:has(> .pr-stat):not(:has(> :not(.pr-stat))) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .pr-stat { padding: 10px; overflow-wrap: anywhere; }
+  .pr-stat > span { font-size: .84rem; line-height: 1.4; }
+  .pr-stat strong { font-size: 1.06rem; line-height: 1.4; }
+  .pr-field :is(input, select, textarea) { min-height: 44px; font-size: 16px; }
+  .pr-card > :first-child { min-width: 0; overflow-wrap: anywhere; }
+  .pr-scroll { max-width: 100%; overscroll-behavior-inline: contain; }
+  .pr-table { min-width: 34rem; }
+  .pr-table :is(th, td) { padding: 8px; overflow-wrap: anywhere; }
+}
+@media screen and (max-width: 360px) {
+  #app #content .stats { grid-template-columns:minmax(0,1fr); }
+  .pr-nav { gap: 6px; }
+  .pr-grid:has(> .pr-stat):not(:has(> :not(.pr-stat))) { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Screen design system: shared status semantics and dashboard hierarchy.
+   Status labels remain visible; color never determines the meaning by itself. */
+@media screen {
+  :root {
+    --pr-status-neutral-bg: #eef2f3; --pr-status-neutral-ink: #40575d;
+    --pr-status-progress-bg: #e8f0fa; --pr-status-progress-ink: #244b79;
+    --pr-status-success-bg: #e4f3e9; --pr-status-success-ink: #19543b;
+    --pr-status-attention-bg: #fff1d9; --pr-status-attention-ink: #80510a;
+    --pr-status-restricted-bg: #fceaea; --pr-status-restricted-ink: #962e2e;
+  }
+  .pr-badge {
+    max-width:100%; white-space:normal; overflow-wrap:anywhere;
+    font-weight:650; line-height:1.45;
+    background:var(--pr-status-neutral-bg); color:var(--pr-status-neutral-ink);
+  }
+  .pr-badge:is([data-state="draft"],[data-state="submitted"],[data-state="invited"],[data-state="registered"]) {
+    background:var(--pr-status-progress-bg); color:var(--pr-status-progress-ink);
+  }
+  .pr-badge:is([data-state="reviewed"],[data-state="active"]) {
+    background:var(--pr-status-success-bg); color:var(--pr-status-success-ink);
+  }
+  .pr-badge:is([data-state="changes"],[data-state="unlinked"]) {
+    background:var(--pr-status-attention-bg); color:var(--pr-status-attention-ink);
+  }
+  .pr-badge[data-state="revoked"] {
+    background:var(--pr-status-restricted-bg); color:var(--pr-status-restricted-ink);
+  }
+  .pr-stat, #app #content .stat {
+    background:#f2f7f4; border:1px solid var(--pr-edge);
+    border-radius:10px; min-width:0; overflow-wrap:anywhere;
+  }
+  .pr-stat :is(span,dt), #app #content .stat > span {
+    color:var(--pr-muted); font-weight:600; line-height:1.4;
+  }
+  .pr-stat :is(strong,dd), #app #content .stat > strong {
+    color:var(--pr-accent); font-weight:750; font-variant-numeric:tabular-nums;
+    line-height:1.35; margin-top:.2rem;
+  }
+  .pr-panel :is(h2,h3,h4) { color:var(--pr-ink); overflow-wrap:anywhere; }
+  .pr-panel h4 { font-size:1rem; line-height:1.4; }
+  .pr-nav > [aria-current="page"], #app #tabs > [aria-selected="true"] {
+    background:var(--pr-accent); border-color:var(--pr-accent); color:#fff;
+  }
+  .pr-table thead th, #app #content .scroll thead th {
+    background:var(--pr-fill); color:var(--pr-ink); font-weight:700;
+  }
+  .pr-table tbody tr:nth-child(even), #app #content .scroll tbody tr:nth-child(even) { background:#f8faf9; }
+  .pr-table tbody tr:focus-within, #app #content .scroll tbody tr:focus-within { background:#edf5f1; }
+  .pr-alert { border-inline-start:3px solid #b34a2d; }
+  .pr-note { border-inline-start:3px solid var(--pr-accent); }
+  .pr-btn:focus-visible, #app .btn:focus-visible { outline:3px solid #c07b20; outline-offset:2px; }
+}
+
+@media screen {
+  .pr-scroll[tabindex="0"]:focus-visible { outline:3px solid #c07b20; outline-offset:2px; }
+}

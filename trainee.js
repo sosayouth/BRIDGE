@@ -3,7 +3,7 @@
   const ui = window.EorapPracticum;
   const attendance = window.EorapPracticumAttendance;
   const { el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, download, versionList,
-    formatMinutes, diaryMinutes, practiceStandards, confirmedPractice, traineeTasks } = ui;
+    formatMinutes, diaryMinutes, practiceStandards, confirmedPractice, traineeTasks, failureInfo } = ui;
   const $ = id => document.getElementById(id);
   const box = $("trainee-content");
   const notice = $("trainee-notice");
@@ -28,7 +28,7 @@
   };
   function errorText(error) {
     if (error?.status === 400 || error?.status === 422) return "이메일, 비밀번호 또는 초대 링크의 유효기간을 확인해 주세요.";
-    return error?.message && /^[가-힣]/.test(error.message) ? error.message : "서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+    return error?.message && /^[가-힣]/.test(error.message) ? error.message : failureInfo(error).text;
   }
   async function run(fn, node) {
     if (node) node.disabled = true;
@@ -410,6 +410,7 @@
     let submitting = false;
     let timer;
     let stopped = false;
+    let savePaused = false;
     let queue = Promise.resolve();
     const status = el("p", state.previewBox ? "입력하면 이 연습 화면에 자동 저장됩니다." : "입력하면 서버에 자동 저장됩니다.", "pr-muted");
     status.setAttribute("role", "status");
@@ -424,27 +425,40 @@
       clearTimeout(timer);
       const operation = queue.then(async () => {
         if (stopped) throw new Error("인증이 종료되었습니다. 다시 로그인해 주세요.");
+        if (savePaused) throw new Error("서버 저장 상태를 먼저 확인해 주세요.");
         if (!isSubmit && changed === saved) return;
         const version = changed;
         status.textContent = isSubmit ? "제출 중…" : "자동 저장 중…";
-        const result = await rpc(db, "save", {
-          p_work: work.id, p_revision: revision,
-          p_body: Object.fromEntries([...controls].map(([key, control]) => [key, control.value])),
-          p_file_key: attachment?.key || null, p_file_name: attachment?.name || null, p_submit: isSubmit
-        });
+        let result;
+        try {
+          result = await rpc(db, "save", {
+            p_work: work.id, p_revision: revision,
+            p_body: Object.fromEntries([...controls].map(([key, control]) => [key, control.value])),
+            p_file_key: attachment?.key || null, p_file_name: attachment?.name || null, p_submit: isSubmit
+          });
+          if (!Number.isInteger(result?.revision) || result.revision <= revision) throw new Error("저장 응답을 확인하지 못했습니다.");
+        } catch (error) {
+          if (stopped) throw error;
+          savePaused = true;
+          clearTimeout(timer);
+          checkServer.hidden = false;
+          throw new Error(failureInfo(error,"write").text + " 자동 저장을 일시 중지했습니다.");
+        }
         revision = result.revision;
         saved = version;
         status.textContent = isSubmit ? "제출 완료" : "저장됨 · " + dateLabel(result.saved_at);
         return result;
       });
       queue = operation.catch(error => {
-        status.textContent = errorText(error) + " · 입력 내용이 화면에 남아 있습니다.";
+        if (!stopped && !savePaused) status.textContent = errorText(error) + " · 입력 내용이 화면에 남아 있습니다.";
+        if (!stopped && savePaused) status.textContent = "저장 상태 확인 필요 · 입력 내용은 현재 화면에 남아 있습니다.";
       });
       return operation;
     }
     function markChanged() {
       if (stopped) return;
       changed += 1;
+      if (savePaused) { status.textContent = "자동 저장 중지 · 서버 저장 상태 확인 필요"; return; }
       status.textContent = "저장 대기 중…";
       clearTimeout(timer);
       timer = setTimeout(() => save().catch(() => {}), 900);
@@ -579,14 +593,39 @@
         field("보고서 PDF 첨부", upload), attachmentBox);
       renderAttachment();
     }
+    const checkServer = button("서버 저장 상태 확인", event => run(async () => {
+      await queue;
+      if (stopped) return;
+      const current = await rpc(db,"item",{p_work:work.id});
+      if (stopped || !form.isConnected) return;
+      if (current?.id !== work.id || !Number.isInteger(current.revision)) {
+        status.textContent = "서버 저장 상태를 확인하지 못했습니다. 현재 입력 내용을 유지하고 담당자에게 문의하세요."; return;
+      }
+      if (current.revision === revision && current.can_write === true) {
+        savePaused = false;
+        checkServer.hidden = true;
+        status.textContent = "최신 서버 개정번호가 일치합니다. 입력 내용을 확인한 뒤 임시저장 또는 제출을 선택하세요.";
+        return;
+      }
+      if (!current.can_write && changed === saved) {
+        state.editor = null;
+        drawWork(current);
+        main.focus();
+        message(notice,"마지막 서버 기록을 확인했습니다. 제출 및 검토 상태를 확인해 주세요.");
+        return;
+      }
+      status.textContent = "서버 기록이 변경되었습니다. 현재 입력 내용을 유지하고 기관 담당자와 마지막 저장 내용을 확인하세요. 자동 재전송하지 않습니다.";
+    }, event.currentTarget));
+    checkServer.hidden = true;
     const manualSave = button("임시저장", event => run(() => save(), event.currentTarget));
     const submit = el("button", work.status === "changes" ? "다시 제출" : "제출하기", "pr-btn pr-primary");
     submit.type = "submit";
     inputs.append(layout("pr-row", manualSave, submit));
-    form.append(inputs, status);
+    form.append(inputs, status, checkServer);
     form.addEventListener("submit", event => {
       event.preventDefault();
       if (submitting || uploading) return;
+      if (savePaused) { message(notice,"서버 저장 상태를 먼저 확인해 주세요.",true); checkServer.focus(); return; }
       if (!attachment) {
         const empty = work.fields.find(def => def.required && !controls.get(def.key).value.trim());
         if (empty) {
@@ -609,7 +648,15 @@
         inputs.disabled = true;
         try {
           await save(true);
-          const result = await rpc(db, "item", { p_work: work.id });
+          let result;
+          try { result = await rpc(db, "item", { p_work: work.id }); }
+          catch {
+            savePaused = true;
+            checkServer.hidden = false;
+            status.textContent = "제출 응답은 확인했으나 최신 화면을 불러오지 못했습니다. 다시 제출하지 말고 서버 저장 상태를 확인하세요.";
+            return;
+          }
+          if (stopped) return;
           drawWork(result);
           main.focus();
           message(notice, "제출했습니다. 검토 결과는 ‘지도자 의견’에서 확인할 수 있습니다.");
@@ -654,7 +701,7 @@
   async function showObserverPreview(target) {
     let mountDemo;
     try {
-      ({ mountDemo } = await import("./practicum-demo.js?v=1"));
+      ({ mountDemo } = await import("./practicum-demo.js?v=2"));
     } catch {
       target.replaceChildren(panel(el("p", "연습 화면을 불러오지 못했습니다. 새로고침 후 다시 열어 주세요.", "pr-note")));
       return;

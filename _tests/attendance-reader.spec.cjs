@@ -77,5 +77,5 @@ test("remembered browser connection is a convenience hint, never inferred from a
 
 test("trainee page references hardened reader script revision",()=>{
   const html=fs.readFileSync(path.resolve(__dirname,"..","trainee.html"),"utf8");
-  assert.match(html,/practicum-attendance-reader\.js\?v=2/);
+  assert.match(html,/practicum-attendance-reader\.js\?v=3/);
 });

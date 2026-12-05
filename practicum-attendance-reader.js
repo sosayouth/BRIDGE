@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const { el, layout, button, message } = window.EorapPracticum;
+  const { el, layout, button, message, loadQrCode } = window.EorapPracticum;
   const pendingKey = "eorapshow-attendance-pending";
   const connectionKey = person => "eorapshow-attendance-phone:" + person;
   const pendingMs = 5 * 60 * 1000;
@@ -53,13 +53,26 @@
     details.append(el("summary", "개인 휴대전화에서 화면 열기"),
       el("p", "접속용 QR을 휴대전화 카메라로 읽어 로그인하세요."),
       address);
-    details.addEventListener("toggle", () => {
-      if (!details.open || details.querySelector(".pr-attendance-qr") || !window.QRCode) return;
-      const code = el("div", null, "pr-attendance-qr");
-      code.setAttribute("role", "img");
-      code.setAttribute("aria-label", "실습생 공간 접속용 QR");
-      new window.QRCode(code, { text: portal.href, width: 184, height: 184, correctLevel: window.QRCode.CorrectLevel.M });
-      details.append(code);
+    const qrNotice = el("p", null, "pr-muted");
+    qrNotice.setAttribute("role","status");
+    details.append(qrNotice);
+    let loading = false;
+    details.addEventListener("toggle", async () => {
+      if (!details.open || details.querySelector(".pr-attendance-qr") || loading) return;
+      loading = true;
+      qrNotice.textContent = "접속용 QR을 불러오는 중입니다.";
+      try {
+        const QRCode = await loadQrCode();
+        if (!details.open || !details.isConnected) return;
+        const code = el("div", null, "pr-attendance-qr");
+        code.setAttribute("role", "img");
+        code.setAttribute("aria-label", "실습생 공간 접속용 QR");
+        new QRCode(code, { text: portal.href, width: 184, height: 184, correctLevel: QRCode.CorrectLevel.M });
+        details.append(code);
+        qrNotice.textContent = "";
+      } catch {
+        qrNotice.textContent = "QR을 불러오지 못했습니다. 위 접속 링크를 이용하거나 안내를 닫았다 다시 열어 주세요.";
+      } finally { loading = false; }
     });
     return layout("pr-attendance-connect", el("strong", "개인 휴대전화 첫 연결"),
       el("p", "개인 휴대전화에서 로그인한 뒤 NFC 또는 QR을 읽어 첫 기록을 저장하세요. 이후 이 브라우저에 연결 상태가 표시됩니다."), details);

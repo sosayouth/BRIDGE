@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const { el, layout, button, field, input, select, panel, message, rpc, dateLabel, formatMinutes, showPrint } = window.EorapPracticum;
+  const { el, layout, button, field, input, select, panel, message, rpc, dateLabel, formatMinutes, showPrint, loadQrCode } = window.EorapPracticum;
   const reader = window.EorapAttendanceReader;
   const tagFromUrl = new URLSearchParams(location.search).get("attendance");
   let tag = reader ? reader.parseTag(location.href) : null;
@@ -221,13 +221,13 @@
     return url.href;
   }
 
-  function printQR(url, institution) {
-    if (!window.QRCode) throw new Error("QR을 불러오지 못했습니다. 새로고침한 뒤 다시 인쇄해 주세요.");
+  async function printQR(url, institution) {
+    const QRCode = await loadQrCode();
     const code = el("div", null, "pr-attendance-qr");
     code.setAttribute("role", "img");
     code.setAttribute("aria-label", "어랍쇼 출석 기록 QR");
-    new window.QRCode(code, { text: url, width: 256, height: 256, colorDark: "#000000", colorLight: "#ffffff",
-      correctLevel: window.QRCode.CorrectLevel.M });
+    new QRCode(code, { text: url, width: 256, height: 256, colorDark: "#000000", colorLight: "#ffffff",
+      correctLevel: QRCode.CorrectLevel.M });
     const block = layout("pr-attendance-sign", el("h1", "어랍쇼 실습 출석"),
       ...(institution ? [el("p", institution)] : []), code,
       el("p", "휴대전화로 QR을 읽고 출석 또는 실습 종료를 선택해 주세요."), el("p", url, "pr-attendance-url"));

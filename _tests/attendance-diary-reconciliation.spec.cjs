@@ -135,10 +135,10 @@ test("client uses read-only attendance_report RPC, and does not introduce a comp
   const trainee=fs.readFileSync(path.join(root,"trainee.html"),"utf8");
   const attendance=fs.readFileSync(path.join(root,"practicum-attendance.js"),"utf8");
   assert.match(admin,/practicum-attendance-audit\.js\?v=2/);
-  assert.match(admin,/practicum-attendance\.js\?v=6/);
-  assert.match(trainee,/practicum-attendance\.js\?v=6/);
-  assert.match(admin,/practicum-ui\.js\?v=8/);
-  assert.match(trainee,/practicum-ui\.js\?v=8/);
+  assert.match(admin,/practicum-attendance\.js\?v=7/);
+  assert.match(trainee,/practicum-attendance\.js\?v=7/);
+  assert.match(admin,/practicum-ui\.js\?v=9/);
+  assert.match(trainee,/practicum-ui\.js\?v=9/);
   assert.match(attendance,/출결·일지 불일치 점검/);
   assert.match(attendance,/rpc\(db, "attendance_report"/);
   assert.match(attendance,/공식 이수 확정이 아닙니다/);
@@ -371,4 +371,46 @@ test("foundation overview sums successful cohort registrations and marks failed 
   assert.match(admin,/if\(cohorts\.length>50\)/);
   assert.match(admin,/state\.profile===profile&&state\.user\?\.id===userId&&state\.filter===scope/);
   assert.match(admin,/조회 성공 차수만의 부분 집계/);
+});
+
+test("failure classification separates access, conflict, rate limit and uncertain writes without exposing raw error text",()=>{
+  const {failureInfo}=uiFixture();
+  assert.equal(failureInfo({status:401}).kind,"session");
+  assert.equal(failureInfo({code:"42501"}).kind,"permission");
+  assert.equal(failureInfo({context:{status:429}}).kind,"limited");
+  assert.equal(failureInfo({cause:{code:"PT422"}},"write").kind,"conflict");
+  assert.equal(failureInfo({status:503},"read").kind,"connection");
+  assert.equal(failureInfo({status:503},"write").kind,"uncertain");
+  assert.equal(failureInfo(new Error("private diagnostic"),"write").kind,"uncertain");
+  assert.match(failureInfo({status:503},"write").text,/마지막 서버 저장 상태/);
+  assert.doesNotMatch(failureInfo({message:"private diagnostic"}).text,/private diagnostic/);
+  const trainee=fs.readFileSync(path.join(root,"trainee.js"),"utf8");
+  assert.match(trainee,/if \(savePaused\) throw new Error\("서버 저장 상태를 먼저 확인해 주세요\."\)/);
+  assert.match(trainee,/current\.revision === revision && current\.can_write === true/);
+  assert.match(trainee,/제출 응답은 확인했으나 최신 화면을 불러오지 못했습니다/);
+  const review=fs.readFileSync(path.join(root,"practicum-review.js"),"utf8");
+  assert.match(review,/if \(reviewPaused\) throw new Error/);
+  assert.match(review,/current\.version === item\.version && current\.status === "submitted" && current\.can_review === true/);
+  assert.match(review,/검토 저장 응답은 확인했으나 최신 목록을 불러오지 못했습니다/);
+});
+
+test("training correction accepts normal clock input, rejects invalid times and preserves decision boundaries",async()=>{
+  const source=fs.readFileSync(path.join(root,"practicum-demo.js"),"utf8");
+  const {createDemo}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
+  const demo=createDemo("2027-01-20",uiFixture().diaryMinutes);
+  for(const end of ["","18:60","24:00","09:00","10:00","08:59"])
+    assert.throws(()=>demo.requestCorrection(end,"합성 사유"));
+  assert.throws(()=>demo.requestCorrection("18:00"," "));
+  assert.equal(demo.correctionState().status,"missing");
+  demo.requestCorrection("18:00","합성 사유");
+  assert.equal(demo.correctionState().status,"pending");
+  assert.throws(()=>demo.requestCorrection("18:00","중복"));
+  assert.throws(()=>demo.decideCorrection("approved"," "));
+  demo.decideCorrection("rejected","증빙 보완");
+  demo.requestCorrection("17:30","보완 완료");
+  demo.decideCorrection("approved","확인");
+  assert.equal(demo.correctionState().requestedEnd,"17:30");
+  assert.equal(demo.correctionState().status,"approved");
+  assert.throws(()=>demo.decideCorrection("approved","중복"));
+  assert.equal(createDemo("2027-01-20",uiFixture().diaryMinutes).correctionState().status,"missing");
 });
