@@ -6,12 +6,16 @@ on:
     paths:
       - backend/practicum-invite/index.js
       - _tests/isolated-gotrue-auth.spec.cjs
+      - _tests/isolated-postgrest-rls.spec.cjs
+      - supabase/tests/isolated/gotrue-postgrest-rls-fixture.sql
       - .github/workflows/bridge-gotrue-isolated.yml
   push:
     branches: [main]
     paths:
       - backend/practicum-invite/index.js
       - _tests/isolated-gotrue-auth.spec.cjs
+      - _tests/isolated-postgrest-rls.spec.cjs
+      - supabase/tests/isolated/gotrue-postgrest-rls-fixture.sql
       - .github/workflows/bridge-gotrue-isolated.yml
   workflow_dispatch:
 
@@ -43,6 +47,7 @@ jobs:
           --health-retries 12
     env:
       BRIDGE_LOCAL_GOTRUE_URL: http://127.0.0.1:9999
+      BRIDGE_LOCAL_POSTGREST_URL: http://127.0.0.1:3000
       BRIDGE_LOCAL_GOTRUE_JWT_SECRET: bridge-local-only-key-not-for-any-hosted-supabase-project-2026
     steps:
       - name: Check out source
@@ -108,8 +113,50 @@ jobs:
           fi
           echo "Disposable GoTrue ready on localhost; outbound SMTP disabled."
 
+      - name: Seed synthetic institutions, RLS and business RPCs into disposable DB
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker cp supabase/tests/isolated/gotrue-postgrest-rls-fixture.sql "$FIXTURE_CONTAINER:/tmp/bridge-postgrest-fixture.sql"
+          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_auth_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-postgrest-fixture.sql
+
+      - name: Launch disposable PostgREST with verified GoTrue JWTs
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --name bridge-local-postgrest --network host \
+            -e 'PGRST_DB_URI=postgres://authenticator:bridge-fixture-only@127.0.0.1:55432/bridge_auth_fixture?sslmode=disable' \
+            -e PGRST_DB_SCHEMAS=public \
+            -e PGRST_DB_ANON_ROLE=anon \
+            -e PGRST_JWT_SECRET="$BRIDGE_LOCAL_GOTRUE_JWT_SECRET" \
+            -e PGRST_JWT_AUD=authenticated \
+            -e PGRST_SERVER_HOST=0.0.0.0 \
+            -e PGRST_SERVER_PORT=3000 \
+            postgrest/postgrest:v12.2.12
+          ready=false
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent --max-time 2 http://127.0.0.1:3000/ >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != true ]]; then
+            echo "::error::Local PostgREST could not load the isolated RLS schema."
+            docker logs --tail 35 bridge-local-postgrest 2>&1 || true
+            exit 1
+          fi
+          echo "PostgREST ready on localhost; signed JWT verification enabled."
+
       - name: Verify real Auth invite, one-time use, password recovery, and membership denial
         run: node --test _tests/isolated-gotrue-auth.spec.cjs
+
+      - name: Verify real GoTrue JWT and PostgreSQL RLS institution isolation
+        run: node --test _tests/isolated-postgrest-rls.spec.cjs
+
+      - name: Dispose isolated PostgREST container
+        if: always()
+        run: docker rm --force bridge-local-postgrest >/dev/null 2>&1 || true
 
       - name: Dispose isolated Auth container
         if: always()
