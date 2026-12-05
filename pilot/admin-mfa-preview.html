@@ -68,7 +68,7 @@ const db={
 const root=document.getElementById("pilot-root");
 let view=mountMfaPilot(root,db);
 window.__mfaFixture={
- state,
+ state, client:db,
  signOut:()=>{state.userId=null;for(const fn of state.listeners)fn("SIGNED_OUT");},
  reopen:async()=>{
   await view.destroy();
