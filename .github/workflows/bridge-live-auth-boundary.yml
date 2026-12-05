@@ -1,0 +1,41 @@
+name: BRIDGE Live Auth Boundary Smoke
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '20 0 * * *' # Daily, approximately 09:20 KST; GitHub may delay it.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bridge-live-auth-boundary-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unauthenticated-auth-boundary:
+    name: Verify anonymous requests cannot bypass auth boundaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Checkout only public smoke files
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Validate script syntax
+        run: bash -n _tests/live-auth-boundary.sh
+      - name: Check production function preflight and denied requests
+        run: bash _tests/live-auth-boundary.sh
+      - name: Summarize the restricted scope
+        if: success()
+        run: |
+          {
+            echo '### Production Edge auth boundary verification'
+            echo
+            echo '- 15 negative-path HTTP checks across three deployed login/activation functions'
+            echo '- No real account, phone number, email, password, JWT, API secret, or invite link was used'
+            echo '- No privileged link was generated and no user data was modified'
+            echo '- This does not verify successful login, MFA enrollment, token expiration, or email delivery'
+          } >> "$GITHUB_STEP_SUMMARY"
