@@ -22,6 +22,15 @@ window.supabase = { createClient() {
       invoke: async (name, {body}) => {
         if(name!=="practicum-invite" || body.action!=="activate")
           return {error:{message:"unsupported fixture invocation"}};
+        const simulatedStatus=Number(localStorage.getItem("fixture-activation-error-status") || 0);
+        if(simulatedStatus) {
+          window.__activationFailureCount=(window.__activationFailureCount||0)+1;
+          return {data:null,error:{context:{status:simulatedStatus,json:async()=>({
+            error:simulatedStatus===429
+              ? "인증 요청이 많습니다. 잠시 후 다시 시도해 주세요."
+              : "이 링크에 연결된 실습 차수가 없습니다. 담당자에게 확인해 주세요."
+          })}}};
+        }
         window.__activation = {
           keys: Object.keys(body).sort(),
           token: body.tokenHash,
@@ -77,4 +86,27 @@ test("password confirmation mismatch does not invoke activation", async ({ page 
   await page.getByRole("button",{name:"비밀번호 저장"}).click();
   await expect(page.getByText("입력한 비밀번호가 서로 다릅니다.",{exact:false})).toBeVisible();
   expect(await page.evaluate(()=>window.__activation)).toBeUndefined();
+  await expect(page.locator('input[type="password"]').first()).toHaveValue("");
+  await expect(page.locator('input[type="password"]').last()).toHaveValue("");
 });
+
+for (const denial of [
+  {status:403, kind:"invite", token:"setup_token", message:"이 링크에 연결된 실습 차수가 없습니다."},
+  {status:429, kind:"recovery", token:"reset_token", message:"인증 요청이 많습니다."}
+]) {
+  test("account " + denial.kind + " clears both password inputs on synthetic HTTP " + denial.status, async ({ page }) => {
+    await page.goto("/healthz");
+    await page.evaluate(status => localStorage.setItem("fixture-activation-error-status",String(status)),denial.status);
+    await page.goto("/trainee.html#" + denial.token + "=synthetic-link&type=" + denial.kind);
+    await page.getByLabel("새 비밀번호 (10자 이상)").fill("SyntheticStrong2027!");
+    await page.getByLabel("비밀번호 확인").fill("SyntheticStrong2027!");
+    await page.getByRole("button",{name:"비밀번호 저장"}).click();
+    await expect(page.getByText(denial.message,{exact:false})).toBeVisible();
+    await expect(page.getByLabel("새 비밀번호 (10자 이상)")).toHaveValue("");
+    await expect(page.getByLabel("비밀번호 확인")).toHaveValue("");
+    expect(await page.evaluate(()=>window.__activationFailureCount||0)).toBe(1);
+    expect(await page.evaluate(()=>window.__activation)).toBeUndefined();
+    await expect(page).not.toHaveURL(/synthetic-link/);
+    await expect(page.getByText("가상 실습생",{exact:false})).toHaveCount(0);
+  });
+}
