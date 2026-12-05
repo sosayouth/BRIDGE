@@ -40,14 +40,22 @@ jobs:
           expected_review_ref="$(grep -oE 'practicum-review\.js\?v=[0-9]+' admin.html | head -n1)"
           expected_audit_ref="$(grep -oE 'practicum-attendance-audit\.js\?v=[0-9]+' admin.html | head -n1)"
           expected_closeout_ref="$(grep -oE 'practicum-closeout\.js\?v=[0-9]+' admin.html | head -n1)"
-          for expected in "$expected_trainee_ref" "$expected_observer_ref" "$expected_admin_ref" "$expected_trainee_observer_ref" "$expected_ui_ref" "$expected_trainee_ui_ref" "$expected_review_ref" "$expected_audit_ref" "$expected_closeout_ref"; do
+          expected_css_ref="$(grep -oE 'practicum\.css\?v=[0-9]+' admin.html | head -n1)"
+          expected_trainee_css_ref="$(grep -oE 'practicum\.css\?v=[0-9]+' trainee.html | head -n1)"
+          expected_attendance_ref="$(grep -oE 'practicum-attendance\.js\?v=[0-9]+' admin.html | head -n1)"
+          expected_trainee_attendance_ref="$(grep -oE 'practicum-attendance\.js\?v=[0-9]+' trainee.html | head -n1)"
+          expected_reader_ref="$(grep -oE 'practicum-attendance-reader\.js\?v=[0-9]+' trainee.html | head -n1)"
+          expected_roster_ref="$(grep -oE 'practicum-roster\.js\?v=[0-9]+' admin.html | head -n1)"
+          expected_demo_ref="$(grep -oE 'practicum-demo\.js\?v=[0-9]+' trainee.js | head -n1)"
+          expected_qr_ref="$(grep -oE 'vendor/qrcode\.min\.js\?v=[0-9]+' practicum-ui.js | head -n1)"
+          for expected in "$expected_trainee_ref" "$expected_observer_ref" "$expected_admin_ref" "$expected_trainee_observer_ref" "$expected_ui_ref" "$expected_trainee_ui_ref" "$expected_review_ref" "$expected_audit_ref" "$expected_closeout_ref" "$expected_css_ref" "$expected_trainee_css_ref" "$expected_attendance_ref" "$expected_trainee_attendance_ref" "$expected_reader_ref" "$expected_roster_ref" "$expected_demo_ref" "$expected_qr_ref"; do
             [[ -n "$expected" ]] || { echo "::error::Missing script cache reference in source HTML"; exit 1; }
           done
-          [[ "$expected_ui_ref" == "$expected_trainee_ui_ref" && "$expected_observer_ref" == "$expected_trainee_observer_ref" ]] || {
+          [[ "$expected_ui_ref" == "$expected_trainee_ui_ref" && "$expected_observer_ref" == "$expected_trainee_observer_ref" && "$expected_css_ref" == "$expected_trainee_css_ref" && "$expected_attendance_ref" == "$expected_trainee_attendance_ref" ]] || {
             echo "::error::Shared module versions differ between entry files"; exit 1;
           }
           # Fetch the exact browser asset URLs, including their source-defined cache versions.
-          assets=(index.html admin.html trainee.html "$expected_admin_ref" "$expected_trainee_ref" "$expected_observer_ref" "$expected_ui_ref" "$expected_review_ref" "$expected_audit_ref" "$expected_closeout_ref")
+          assets=(index.html admin.html trainee.html "$expected_admin_ref" "$expected_trainee_ref" "$expected_observer_ref" "$expected_ui_ref" "$expected_review_ref" "$expected_audit_ref" "$expected_closeout_ref" "$expected_css_ref" "$expected_attendance_ref" "$expected_reader_ref" "$expected_roster_ref" "$expected_demo_ref" "$expected_qr_ref")
           # GitHub Pages may publish a main commit after this workflow starts.
           # Retry real public GETs, but fail when the new version does not appear.
           verified=false
@@ -56,6 +64,7 @@ jobs:
             available=true
             for asset in "${assets[@]}"; do
               name="${asset%%\?*}"
+              mkdir -p "$(dirname "/tmp/bridge-public-smoke/${name}")"
               if ! curl --fail --silent --show-error --location \
                   --header "Cache-Control: no-cache" \
                   --retry 1 --retry-delay 3 \
@@ -69,7 +78,7 @@ jobs:
                 available=false
                 break
               fi
-              if [[ "$name" == *.js ]] && ! cmp -s "$name" "/tmp/bridge-public-smoke/${name}"; then
+              if [[ "$name" == *.js || "$name" == *.css ]] && ! cmp -s "$name" "/tmp/bridge-public-smoke/${name}"; then
                 echo "Published script differs from checked-out source: ${name}"
                 available=false
                 break
@@ -79,6 +88,14 @@ jobs:
                && grep -Fq "$expected_trainee_ref" /tmp/bridge-public-smoke/trainee.html \
                && grep -Fq "$expected_observer_ref" /tmp/bridge-public-smoke/admin.html \
                && grep -Fq "$expected_admin_ref" /tmp/bridge-public-smoke/admin.html \
+               && grep -Fq "$expected_css_ref" /tmp/bridge-public-smoke/admin.html \
+               && grep -Fq "$expected_trainee_css_ref" /tmp/bridge-public-smoke/trainee.html \
+               && grep -Fq "$expected_attendance_ref" /tmp/bridge-public-smoke/admin.html \
+               && grep -Fq "$expected_trainee_attendance_ref" /tmp/bridge-public-smoke/trainee.html \
+               && grep -Fq "$expected_reader_ref" /tmp/bridge-public-smoke/trainee.html \
+               && grep -Fq "$expected_roster_ref" /tmp/bridge-public-smoke/admin.html \
+               && grep -Fq "$expected_demo_ref" /tmp/bridge-public-smoke/trainee.js \
+               && grep -Fq "$expected_qr_ref" /tmp/bridge-public-smoke/practicum-ui.js \
                && grep -Fq "$expected_ui_ref" /tmp/bridge-public-smoke/admin.html \
                && grep -Fq "$expected_trainee_ui_ref" /tmp/bridge-public-smoke/trainee.html \
                && grep -Fq "$expected_review_ref" /tmp/bridge-public-smoke/admin.html \
@@ -121,7 +138,7 @@ jobs:
             echo ""
             echo "- Public GitHub Pages: ${base}/"
             echo "- Entry files: index, admin, trainee"
-            echo "- Seven browser-versioned JavaScript assets matched checked-out source bytes"
+            echo "- Twelve browser-versioned JavaScript assets and one CSS asset matched checked-out source bytes"
             echo "- Shared UI, review, attendance audit and closeout cache references verified"
             echo "- Script references: $expected_trainee_ref, $expected_observer_ref, $expected_admin_ref"
             echo "- Token-only setup labels: present"

@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "system": "eorapshow-bridge",
+  "environment": {
+    "separate_from_production": false,
+    "approved": false,
+    "recovery_verified": false,
+    "retention_approved": false
+  },
+  "approvals": {
+    "operations": false,
+    "security": false
+  },
+  "unresolved_critical": null,
+  "readiness": [
+    {
+      "id": "RY-01",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "RY-02",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "RY-03",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "RY-04",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "RY-05",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "RY-06",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "RY-07",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "RY-08",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "RY-09",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "RY-10",
+      "status": "not_run",
+      "evidence_id": null
+    }
+  ],
+  "field": [
+    {
+      "id": "F-01",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "F-02",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "F-03",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "F-04",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "F-05",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "F-06",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "F-07",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "F-08",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "F-09",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "F-10",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "F-11",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "F-12",
+      "status": "not_run",
+      "evidence_id": null
+    }
+  ]
+}
