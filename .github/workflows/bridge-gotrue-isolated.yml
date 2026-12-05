@@ -7,6 +7,9 @@ on:
       - backend/practicum-invite/index.js
       - _tests/isolated-gotrue-auth.spec.cjs
       - _tests/isolated-postgrest-rls.spec.cjs
+      - _tests/isolated-closeout-live-auth.spec.cjs
+      - backend/eorapshow_practicum_closeout_candidate.sql
+      - backend/eorapshow_practicum_closeout_preflight_readonly.sql
       - scripts/render-real-practicum-fixture.cjs
       - backend/eorapshow_practicum_workflow.sql
       - backend/eorapshow_practicum_portal_v1.sql
@@ -21,6 +24,9 @@ on:
       - backend/practicum-invite/index.js
       - _tests/isolated-gotrue-auth.spec.cjs
       - _tests/isolated-postgrest-rls.spec.cjs
+      - _tests/isolated-closeout-live-auth.spec.cjs
+      - backend/eorapshow_practicum_closeout_candidate.sql
+      - backend/eorapshow_practicum_closeout_preflight_readonly.sql
       - scripts/render-real-practicum-fixture.cjs
       - backend/eorapshow_practicum_workflow.sql
       - backend/eorapshow_practicum_portal_v1.sql
@@ -144,6 +150,30 @@ jobs:
             docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_auth_fixture -v ON_ERROR_STOP=1 -f "/tmp/$(basename "$file")"
           done
 
+      - name: Apply exact staged closeout SQL to disposable Auth database only
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in \
+            backend/eorapshow_practicum_closeout_preflight_readonly.sql \
+            backend/eorapshow_practicum_closeout_candidate.sql; do
+            docker cp "$file" "$FIXTURE_CONTAINER:/tmp/$(basename "$file")"
+          done
+          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_auth_fixture \
+            -v ON_ERROR_STOP=1 -A -t -F '|' \
+            -f /tmp/eorapshow_practicum_closeout_preflight_readonly.sql > /tmp/closeout-auth-preflight.txt
+          test "$(wc -l < /tmp/closeout-auth-preflight.txt)" -eq 7
+          if grep -Fq '|f|' /tmp/closeout-auth-preflight.txt; then
+            echo "::error::Real GoTrue fixture failed closeout schema preflight."
+            cat /tmp/closeout-auth-preflight.txt
+            exit 1
+          fi
+          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_auth_fixture \
+            -v ON_ERROR_STOP=1 -f /tmp/eorapshow_practicum_closeout_candidate.sql
+          echo "Closeout SQL staged in disposable localhost database; hosted Supabase untouched."
+
       - name: Launch disposable PostgREST with verified GoTrue JWTs
         shell: bash
         run: |
@@ -177,6 +207,9 @@ jobs:
 
       - name: Verify real GoTrue JWT and PostgreSQL RLS institution isolation
         run: node --test _tests/isolated-postgrest-rls.spec.cjs
+
+      - name: Verify exact closeout RPCs with real GoTrue roles and active-status revocation
+        run: node --test _tests/isolated-closeout-live-auth.spec.cjs
 
       - name: Dispose isolated PostgREST container
         if: always()
