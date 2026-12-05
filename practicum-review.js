@@ -144,7 +144,7 @@
       board: null, tab: initialTab, learner: "", kind: assignedDiaries ? "diary" : "",
       filter: assignedDiaries ? "submitted" : "", reviewOnly: assignedDiaries, page: 0,
       link: null, issuingLink: false, calendarDates: "", rosterText: "", invitee: "",
-      rosterMode: "direct", rosterProfile: null, profileRequest: null, rosterSearch: "", rosterStatus: ""
+      rosterMode: "direct", rosterProfile: null, profileRequest: null, rosterSearch: "", rosterStatus: "", closeoutFilter: "all", closeoutLearner: ""
     };
     const attendanceSelection = initialTab === "attendance" ? { day: attendanceDay, task: initialTask } : {};
     const attendance = window.EorapPracticumAttendance;
@@ -277,34 +277,56 @@
 
       const status = ({ shortfall, checkDays }) =>
         [shortfall, checkDays ? "일별 시간 확인 " + checkDays + "일" : ""].filter(Boolean).join(" · ") || "최소 일수·적용 목표시간 도달";
-      summary.append(table(
-        ["실습생", "확인 일수", "확인 시간", "기준 점검", "미완료 일지·보고서", "기록"],
-        rows, ({ person, totals, outstanding }) => [
-          person.name, totals.days + "일", formatMinutes(totals.minutes), status(totals), outstanding + "건",
-          button("일지·보고서 보기", () => {
-            Object.assign(state, { tab: "progress", learner: person.id, kind: "", filter: "", reviewOnly: false, page: 0 });
-            render();
-            heading.focus();
-          })
-        ]));
+      const needsRecords=row=>window.EorapCloseout?.administrativeChecklist(row,null,today,cohort.end_date)?.[0]?.status!=="교차점검 미확인";
+      const pendingCount=rows.filter(needsRecords).length;
+      const filterOptions=[["all","전체 실습생"],["pending","기록 보완·집계 확인 필요"],["numeric","수치·자료 기준 충족 (교차점검 별도)"]];
+      const filterControl=select(filterOptions,state.closeoutFilter);
+      const scope=()=>state.closeoutFilter==="pending"?rows.filter(needsRecords):state.closeoutFilter==="numeric"?rows.filter(row=>!needsRecords(row)):rows;
+      const resultArea=el("div");
+      const scopeNotice=el("p",null,"pr-muted");
+      scopeNotice.setAttribute("role","status");
+      function drawScope(){
+        const shown=scope();
+        scopeNotice.textContent="전체 "+rows.length+"명 · 기록 확인 필요 "+pendingCount+"명 · 현재 표시 "+shown.length+"명";
+        resultArea.replaceChildren(shown.length?table(
+          ["실습생", "확인 일수", "확인 시간", "기준 점검", "미완료 일지·보고서", "기록"],
+          shown, ({ person, totals, outstanding }) => [
+            person.name, totals.days + "일", formatMinutes(totals.minutes), status(totals), outstanding + "건",
+            layout("pr-row",button("일지·보고서 보기", () => {
+              Object.assign(state, { tab: "progress", learner: person.id, kind: "", filter: "", reviewOnly: false, page: 0 });
+              render();
+              heading.focus();
+            }),button("개인별 교차점검 선택",()=>{
+              selected.value=person.id;
+              selected.dispatchEvent(new Event("change"));
+              inspect.focus();
+            }))
+          ]):el("p","선택 범위에 해당하는 실습생이 없습니다.","pr-muted"));
+      }
+      filterControl.addEventListener("change",()=>{state.closeoutFilter=filterControl.value;drawScope();});
+      summary.append(field("마감 목록 표시 범위",filterControl),scopeNotice,
+        el("p","수치·자료 기준 충족은 출결 교차점검, 종료 일정 또는 공식 이수·행정 처리 완료를 의미하지 않습니다.","pr-muted"),resultArea);
       controls.append(button("마감 점검표 인쇄", event => run(() => {
         const institution = centers.find(([id]) => id === cohort.institution_id)?.[1] || cohort.institution_id;
-        const record = table(["실습생", "일수", "시간", "기준 점검", "평가서 발송일", "이력 등록일", "확인서 발급일"],
-          rows, ({ person, totals }) => [
-            person.name, totals.days + "일", formatMinutes(totals.minutes), status(totals), "", "", ""
+        const shown=scope();
+        if(!shown.length)throw new Error("인쇄할 실습생이 없습니다. 표시 범위를 변경해 주세요.");
+        const record = table(["실습생", "일수", "시간", "기준 점검", "미완료 자료", "평가서 발송일", "이력 등록일", "확인서 발급일"],
+          shown, ({ person, totals, outstanding }) => [
+            person.name, totals.days + "일", formatMinutes(totals.minutes), status(totals), outstanding+"건", "", "", ""
           ]);
         const sheet = layout("pr-attendance-print", el("h1", "현장실습 마감 점검표"),
           el("p", [institution, cohort.name, today].join(" · ")),
-          el("p", "검토 완료 일지 집계입니다. 대학에 평가서를 발송하고 공식 시스템에서 처리한 날짜를 기재하세요."),
-          record);
+          el("p","출력 범위: "+filterOptions.find(([key])=>key===state.closeoutFilter)[1]+" · "+shown.length+" / "+rows.length+"명"),
+          el("p", "검토 완료 일지 집계입니다. 개인별 출결 교차점검과 실제 평가·발송·등록·발급 증빙을 확인하세요."),
+          record,el("p","개인정보 포함 내부 업무자료 · 공식 실습확인서가 아닙니다."));
         showPrint(layout("pr-print-only", sheet));
       }, event.currentTarget)));
-      const selected = select(rows.map(row=>[row.person.id,row.person.name]),rows[0].person.id);
+      const selected = select(rows.map(row=>[row.person.id,row.person.name]),rows.some(row=>row.person.id===state.closeoutLearner)?state.closeoutLearner:rows[0].person.id);
       const findings = el("div");
       findings.setAttribute("aria-live","polite");
       let request = 0;
       let checked = null;
-      selected.addEventListener("change",()=>{request++;checked=null;findings.replaceChildren();});
+      selected.addEventListener("change",()=>{state.closeoutLearner=selected.value;request++;checked=null;findings.replaceChildren();});
       const inspect = button("출결·일지·보고서 교차점검",event=>run(async()=>{
         const token=++request;
         const person=selected.value;
@@ -357,6 +379,7 @@
       summary.append(panel(el("h3","출결·일지·보고서 교차점검"),
         el("p","실습생을 선택하여 조회할 때만 기존 출석부 RPC를 호출합니다. 출결 설정 이전 기록이나 조회 실패는 정상으로 판정하지 않습니다.","pr-muted"),
         field("교차점검 대상 실습생",selected),layout("pr-row",inspect,printIndividual),findings));
+      drawScope();
       summary.append(el("p", "종료 처리 후 평가서 발송일, 공식 이력 등록일, 확인서 발급일을 점검표에 기재할 수 있습니다.", "pr-muted"));
       if (window.EorapCloseout) summary.append(window.EorapCloseout.mount({ db, cohort, rows }));
       return summary;

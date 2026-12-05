@@ -232,6 +232,18 @@ test("mobile browser loads guide routes and completes the demo and observer filt
     await fixtureVisible("장기대기");
     await fixtureClick("실습 마감 확인");
     await fixtureVisible("출결·일지·보고서 교차점검");
+    await fixtureVisible("전체 2명 · 기록 확인 필요 1명 · 현재 표시 2명");
+    await js("(()=>{const c=Array.from(document.querySelectorAll('#phase4-manager-fixture label')).find(l=>l.textContent.includes('마감 목록 표시 범위')).querySelector('select');c.value='pending';c.dispatchEvent(new Event('change'));})()");
+    await fixtureVisible("현재 표시 1명");
+    await fixtureClick("마감 점검표 인쇄");
+    await waitFor(()=>js("window.printed?.includes('출력 범위: 기록 보완·집계 확인 필요 · 1 / 2명')"),"filtered print");
+    assert.match(await js("window.printed"),/검증 실습생 B/);
+    assert.doesNotMatch(await js("window.printed"),/검증 실습생 A/);
+    assert.match(await js("window.printed"),/미완료 자료/);
+    await js("window.dispatchEvent(new Event('afterprint'))");
+    await fixtureClick("개인별 교차점검 선택");
+    assert.equal(await js("Array.from(document.querySelectorAll('#phase4-manager-fixture label')).find(l=>l.textContent.includes('교차점검 대상 실습생')).querySelector('select').value"),"synthetic-b");
+    await js("(()=>{const c=Array.from(document.querySelectorAll('#phase4-manager-fixture label')).find(l=>l.textContent.includes('마감 목록 표시 범위')).querySelector('select');c.value='all';c.dispatchEvent(new Event('change'));const p=Array.from(document.querySelectorAll('#phase4-manager-fixture label')).find(l=>l.textContent.includes('교차점검 대상 실습생')).querySelector('select');p.value='synthetic-a';p.dispatchEvent(new Event('change'));})()");
     await fixtureClick("개인별 행정 마감 체크리스트 인쇄");
     await waitFor(()=>js("window.printed?.includes('교차점검 미확인')"),"unverified print");
     await js("window.dispatchEvent(new Event('afterprint'))");
