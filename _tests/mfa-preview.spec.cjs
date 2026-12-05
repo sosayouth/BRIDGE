@@ -94,6 +94,22 @@ test("inactive or non-admin accounts cannot start enrollment", async ({ page }) 
   expect(await page.evaluate(() => window.__mfaFixture.state.factors.length)).toBe(0);
 });
 
+test("duplicate device names receive a unique enrollment suggestion", async ({ page }) => {
+  await page.goto("/pilot/admin-mfa-preview.html");
+  await page.evaluate(() => {
+    window.__mfaFixture.state.level = "aal2";
+    window.__mfaFixture.state.factors.push({
+      id: "existing-factor", factor_type: "totp", status: "verified",
+      friendly_name: "BRIDGE 추가 인증"
+    });
+  });
+  await page.evaluate(() => window.__mfaFixture.reopen());
+  await expect(page.getByLabel("인증 앱 이름")).toHaveValue("BRIDGE 추가 인증 2");
+  await page.getByLabel("인증 앱 이름").fill("예비 인증 앱");
+  await page.getByRole("button", { name: "인증 앱 등록 시작" }).click();
+  await expect(page.getByText("SYNTHETIC-TEST-ONLY")).toBeVisible();
+});
+
 test("an existing verified device must be challenged before enrolling another", async ({ page }) => {
   await page.goto("/pilot/admin-mfa-preview.html");
   await page.evaluate(() => {
