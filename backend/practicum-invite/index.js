@@ -28,6 +28,7 @@ function reply(status, value) {
   });
 }
 
+const throttled = { error: "인증 요청이 많습니다. 잠시 후 다시 시도해 주세요." };
 const temporaryPassword = "111111";
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
@@ -53,6 +54,7 @@ async function activate(api, anon, body) {
     return reply(503, { error: "인증 서버에 연결하지 못했습니다. 기존 " + linkLabel + "를 다시 열어 주세요." });
   }
   const session = await verified.json().catch(() => ({}));
+  if (verified.status === 429) return reply(429, throttled);
   if (!verified.ok || typeof session?.access_token !== "string" || typeof session?.refresh_token !== "string")
     return reply(400, { error: "사용했거나 만료된 " + linkLabel + "입니다. 이미 설정했다면 새 비밀번호로 로그인하세요. 필요한 경우 담당자에게 재발급받으세요." });
 
@@ -90,6 +92,7 @@ async function issue(api, anon, authorization, body) {
     headers: { apikey: anon, authorization, "content-type": "application/json" },
     body: JSON.stringify({ p_person: personId, p_email: email, p_reviewer: reviewerId ?? null })
   });
+  if (permission.status === 429) return reply(429, throttled);
   if (!permission.ok) {
     const error = await permission.json().catch(() => ({}));
     return reply(permission.status === 401 || permission.status === 403 ? 403 : 400, {
@@ -110,6 +113,7 @@ async function issueExistingAccount(api, anon, authorization, personId, cohortId
     body: JSON.stringify({ p_person: personId, p_cohort: cohortId, p_recovery: recovery })
   });
   const target = await permission.json().catch(() => null);
+  if (permission.status === 429) return reply(429, throttled);
   if (!permission.ok) {
     return reply(permission.status === 401 || permission.status === 403 ? 403 : 400, {
       error: typeof target?.message === "string" && /^[가-힣]/.test(target.message)
@@ -129,6 +133,7 @@ async function generateLink(api, type, email, ticket = null) {
     body: JSON.stringify({ type, email, ...(ticket ? { data: { eorapshow_invitation: ticket } } : {}) })
   });
   const result = await auth.json().catch(() => ({}));
+  if (auth.status === 429) return reply(429, throttled);
   if (!auth.ok || typeof result.hashed_token !== "string" || !result.hashed_token) {
     return reply(502, { error: "인증 서버에서 링크를 만들지 못했습니다. 잠시 후 다시 발급해 주세요." });
   }

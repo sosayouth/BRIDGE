@@ -74,6 +74,10 @@
           const {data, error} = await state.db.functions.invoke("practicum-phone-login", {
             body: { phone: identifier, password: suppliedPassword }
           });
+          if (error?.context?.status === 429)
+            throw new Error("로그인 요청이 많습니다. 잠시 후 다시 시도해 주세요.");
+          if (error?.context?.status >= 500)
+            throw new Error("로그인 서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.");
           if (error || !data?.access_token || !data?.refresh_token)
             throw new Error("휴대전화 번호 또는 비밀번호를 확인해 주세요.");
           const session = await state.db.auth.setSession({
