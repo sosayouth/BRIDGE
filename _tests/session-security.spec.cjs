@@ -78,6 +78,8 @@ window.supabase = { createClient(url, publicKey, options = {}) {
         },
         verify: async ({factorId,challengeId,code}) => {
           window.__bridgeFixture.verifyCount=(window.__bridgeFixture.verifyCount||0)+1;
+          // Persist only the synthetic call count because role revocation can reload this test page.
+          localStorage.setItem("fixture-mfa-verify-count",String(window.__bridgeFixture.verifyCount));
           if(localStorage.getItem("fixture-mfa-verify-paused")==="1")
             await new Promise(resolve => { window.__bridgeFixture.resumeVerify=resolve; });
           if(!active()||!challengeId||code!=="654321"||
@@ -551,5 +553,5 @@ test("MFA step-up cannot report privileged readiness after role withdrawal durin
   });
   await expect(page.locator("#app")).toBeHidden();
   await expect(page.locator("#content")).not.toContainText("현재 세션의 추가 인증(AAL2)이 완료되었습니다.");
-  expect(await page.evaluate(() => window.__bridgeFixture.verifyCount||0)).toBe(1);
+  expect(await page.evaluate(() => Number(localStorage.getItem("fixture-mfa-verify-count")||0))).toBe(1);
 });
