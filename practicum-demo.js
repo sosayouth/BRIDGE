@@ -101,7 +101,7 @@ export function createDemo(today, diaryMinutes) {
       work.minutes = work.day ? diaryMinutes(body.start_time, body.end_time, body.break_minutes) : null;
       work.versions.unshift({ number: work.version, submitted_at: savedAt, body: structuredClone(body), minutes: work.minutes });
     }
-    return { revision: work.revision, saved_at: savedAt };
+    return { revision: work.revision, version: work.version, status: work.status, saved_at: savedAt };
   }
 
   function review(id, outcome, note) {

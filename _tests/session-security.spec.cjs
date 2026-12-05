@@ -118,6 +118,11 @@ window.supabase = { createClient(url, publicKey, options = {}) {
       const model = await getDemo();
       if (name === "practicum_home") return { data: [model.person] };
       if (name === "practicum_item" && window.__bridgeFixture.itemOffline) return {error:{status:503,message:"synthetic read failure"}};
+      if(name==="practicum_item"&&window.__bridgeFixture.saveMode==="submit-read-mismatch"){
+        const result=await model.db.rpc(name,args||{});
+        if(result.data?.version>0)return {data:{...result.data,status:"draft",version:0,versions:[],can_write:false}};
+        return result;
+      }
       if (name === "practicum_save"){
         localStorage.setItem("fixture-save-count", String(Number(localStorage.getItem("fixture-save-count") || 0) + 1));
         if(window.__bridgeFixture.saveMode==="before")return {error:{status:503,message:"synthetic response failure"}};
@@ -687,4 +692,21 @@ test("foundation report prints aggregate scope and partial warning without indiv
   await expect(print).toHaveCount(0);
   await page.getByLabel("실습 연도",{exact:true}).fill("2027");
   await expect(page.getByRole("button",{name:"기관별 운영현황 인쇄",exact:true})).toHaveCount(0);
+});
+
+test("read-only draft response does not prove an acknowledged submission",async({page})=>{
+  await openRecoveryFixture(page);
+  await page.evaluate(()=>window.__bridgeFixture.saveMode="submit-read-mismatch");
+  page.once("dialog",d=>d.accept());
+  await page.getByRole("button",{name:"제출하기",exact:true}).click();
+  await expect(page.getByText("제출 응답은 확인했으나 최신 화면을 불러오지 못했습니다.",{exact:false})).toBeVisible();
+  await expect(page.locator("textarea").first()).toBeVisible();
+  await page.getByRole("button",{name:"서버 저장 상태 확인",exact:true}).click();
+  await expect(page.getByText("제출 응답과 최신 제출 이력이 일치하지 않습니다.",{exact:false})).toBeVisible();
+  expect(await saveCount(page)).toBe(1);
+  await page.evaluate(()=>window.__bridgeFixture.saveMode=null);
+  await page.getByRole("button",{name:"서버 저장 상태 확인",exact:true}).click();
+  await expect(page.getByText("제출 및 검토 이력",{exact:false}).first()).toBeVisible();
+  await expect(page.locator("textarea")).toHaveCount(0);
+  expect(await saveCount(page)).toBe(1);
 });
