@@ -163,6 +163,7 @@
     const tabs=[["summary","운영 홈"],["people","기관별 명단"],["instructors","강의 담당자"],["monthly","월별 실습 실적"],["cohorts","실습 운영"]];
     if(state.manualEditor)tabs.push(["manual","매뉴얼 편집"]);
     if(canManage())tabs.push(["staff","직원 계정 관리"]);
+    if(state.profile?.role==="super_admin")tabs.push(["security","계정 보안 점검"]);
     if(canSeeAudit())tabs.push(["audit","변경 기록"]);
     $("tabs").replaceChildren();
     for(const [key,label] of tabs){
@@ -188,6 +189,7 @@
       message("");buildNavigation();const box=$("content");box.replaceChildren();
       $("export").classList.toggle("hidden",!["people","monthly"].includes(state.tab));
       if(state.tab==="staff"){await staffView(box);return;}
+      if(state.tab==="security"){await securityView(box);return;}
       if(state.tab==="audit"){await auditView(box);return;}
       if(state.tab==="manual"){await manualView(box);return;}
       if(state.tab==="summary"){
@@ -335,6 +337,65 @@
       line("실적 기준","월별 수치는 기관별 등록값이며 명부에서 자동 합산하지 않습니다."),
       line("삭제 대신 보관","인원 상태를 중단·보관으로 바꿔 이력을 남깁니다."));
     box.append(note);
+  }
+  async function securityView(box){
+    if(state.profile?.role!=="super_admin"||state.profile.status!=="active"){
+      box.replaceChildren(el("p","활성 최고관리자 계정만 확인할 수 있습니다.","muted"));return;
+    }
+    const card=el("section",undefined,"card");
+    const status=el("div");
+    const check=button("현재 MFA 상태 확인",readMfaStatus,"btn primary");
+    card.append(el("h2","최고관리자 MFA 사전점검"),
+      el("p","현재 관리자 계정의 인증 앱 등록 상태와 추가 인증 수준을 읽기 전용으로 확인합니다."),
+      el("p","이 기능은 MFA 등록·인증·해제를 수행하지 않으며 영구 삭제 기능의 MFA 강제를 의미하지 않습니다.","muted"),
+      check,status);
+    box.append(card);
+    status.replaceChildren(el("p","상태 확인 버튼을 눌러 조회해 주세요.","muted"));
+
+    async function readMfaStatus(){
+      if(check.disabled)return;
+      check.disabled=true;
+      status.replaceChildren(el("p","현재 인증 상태를 확인하고 있습니다.","muted"));
+      const expectedUser=state.user?.id;
+      try{
+        const current=await state.db.auth.getUser();
+        if(current.error||!current.data?.user?.id||current.data.user.id!==expectedUser){
+          lockStaffAccess();return;
+        }
+        const verifiedProfile=await state.db.from("staff_profiles")
+          .select("user_id,role,status").eq("user_id",expectedUser).maybeSingle();
+        if(verifiedProfile.error)throw verifiedProfile.error;
+        if(!verifiedProfile.data||verifiedProfile.data.user_id!==expectedUser||
+            verifiedProfile.data.role!=="super_admin"||verifiedProfile.data.status!=="active"){
+          lockStaffAccess();return;
+        }
+        const [factorsResult,levelResult]=await Promise.all([
+          state.db.auth.mfa.listFactors(),
+          state.db.auth.mfa.getAuthenticatorAssuranceLevel()
+        ]);
+        if(factorsResult.error||levelResult.error||
+            !Array.isArray(factorsResult.data?.all)||
+            !["aal1","aal2"].includes(levelResult.data?.currentLevel)){
+          throw Error("MFA 상태 확인을 완료하지 못했습니다.");
+        }
+        if(!box.isConnected||state.tab!=="security"||state.user?.id!==expectedUser)return;
+        const verified=factorsResult.data.all.filter(f=>
+          f.factor_type==="totp"&&f.status==="verified").length;
+        const pending=factorsResult.data.all.filter(f=>
+          f.factor_type==="totp"&&f.status==="unverified").length;
+        const aal=levelResult.data.currentLevel.toUpperCase();
+        const recommendation=verified<2?"독립된 예비 인증 앱을 포함해 검증된 기기 2개를 준비해야 합니다.":
+          aal!=="AAL2"?"등록 기기는 확인되었으나 현재 세션은 추가 인증을 완료하지 않았습니다.":
+          "인증 앱과 현재 세션의 추가 인증 상태를 확인했습니다. 운영 서버 강제 적용 여부와는 별개입니다.";
+        status.replaceChildren(line("검증된 인증 앱",verified+"개"),line("미완료 등록",pending+"개"),
+          line("현재 세션 인증수준",aal),el("p",recommendation),
+          el("p","서버 중요 RPC의 MFA 강제: 미적용 · 계정 복구 실증: 미완료","muted"));
+      }catch{
+        if(box.isConnected&&state.tab==="security"){
+          status.replaceChildren(el("p","MFA 상태를 확인할 수 없습니다. 연결 또는 인증 상태를 점검한 뒤 다시 시도해 주세요.","error"));
+        }
+      }finally{check.disabled=false;}
+    }
   }
   function peopleView(box){
     toolbar(box,"기관별 명단",()=>openEditor("people"));
@@ -1111,6 +1172,7 @@
     $("signup").addEventListener("click",async()=>{
       if(!$("login-form").reportValidity())return;
       const email=$("email").value.trim();
+      if($("password").value.length<10){message("계정 신청 비밀번호는 10자 이상으로 설정해 주세요.",true);return;}
       if(!/^[^\s@]+@bwyf\.or\.kr$/i.test(email)){
         message("@bwyf.or.kr 기관 업무용 이메일로 신청해 주세요.",true);return;
       }
@@ -1153,8 +1215,8 @@
       setTimeout(()=>{
         const dialog=$("editor"),form=$("editor-form");form.replaceChildren();
         $("editor-title").textContent="새 비밀번호 설정";
-        const newPassword=field("새 비밀번호(6자 이상)","password","","new_password");
-        newPassword.querySelector("input").minLength=6;
+        const newPassword=field("새 비밀번호(10자 이상)","password","","new_password");
+        newPassword.querySelector("input").minLength=10;
         form.append(newPassword);
         const save=el("button","변경","btn primary");save.type="submit";form.append(save);
         form.onsubmit=async e=>{e.preventDefault();
