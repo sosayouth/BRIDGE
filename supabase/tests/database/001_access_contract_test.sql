@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select extensions.plan(24);
+select extensions.plan(27);
 
 select extensions.ok(
   coalesce((select relrowsecurity from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname='people'), false),
@@ -123,6 +123,21 @@ select extensions.ok(
 select extensions.ok(
   not exists (select 1 from pg_policies where schemaname='public' and tablename='audit_logs' and cmd in ('ALL','INSERT','UPDATE','DELETE') and ('anon'=any(roles) or 'authenticated'=any(roles) or 'public'=any(roles))),
   'audit log has no client write policy'
+);
+
+select extensions.ok(
+  not exists (select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace cross join (values ('SELECT'),('INSERT'),('UPDATE'),('DELETE'),('TRUNCATE'),('REFERENCES'),('TRIGGER'),('MAINTAIN')) p(priv) where n.nspname='public' and c.relname in ('instructor_profiles','instructor_career_entries') and has_table_privilege('anon',c.oid,p.priv)),
+  'instructor tables deny every anonymous privilege'
+);
+
+select extensions.ok(
+  (select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace cross join (values ('SELECT'),('INSERT'),('UPDATE'),('DELETE')) p(priv) where n.nspname='public' and c.relname in ('instructor_profiles','instructor_career_entries') and has_table_privilege('authenticated',c.oid,p.priv))=8 and not exists (select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace cross join (values ('TRUNCATE'),('REFERENCES'),('TRIGGER'),('MAINTAIN')) p(priv) where n.nspname='public' and c.relname in ('instructor_profiles','instructor_career_entries') and has_table_privilege('authenticated',c.oid,p.priv)),
+  'instructor staff CRUD preserved without elevated privileges'
+);
+
+select extensions.ok(
+  not exists (select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace cross join (values ('TRUNCATE'),('REFERENCES'),('TRIGGER'),('MAINTAIN')) p(priv) where n.nspname in ('public','private') and c.relkind in ('r','p') and (has_table_privilege('anon',c.oid,p.priv) or has_table_privilege('authenticated',c.oid,p.priv))),
+  'no broad table administration grants to client roles'
 );
 
 select * from extensions.finish();
