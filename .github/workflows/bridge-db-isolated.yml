@@ -38,3 +38,8 @@ jobs:
         run: |
           docker cp supabase/tests/isolated/. "$FIXTURE_CONTAINER:/tmp/bridge-fixture"
           docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/instructor-grants-test.sql
+      - name: Verify high-risk MFA policy against synthetic JWT claims
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/high-risk-aal2-test.sql
