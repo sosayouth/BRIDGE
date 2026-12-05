@@ -220,3 +220,37 @@ test("learner tasks distinguish overdue, correction, today, imminent, later and 
   assert.match(trainee,/현재 조회만 가능합니다/);
   assert.match(trainee,/기존 제출기한/);
 });
+
+test("assigned review queue measures elapsed time from latest submission and excludes unassigned or nonpending items",()=>{
+  const {reviewQueue}=uiFixture();
+  const now=Date.parse("2027-01-05T12:00:00+09:00");
+  const row=(work_id,submitted_at,opts={})=>({work_id,person_id:"p1",status:"submitted",can_review:true,version:1,submitted_at,...opts});
+  const entries=[
+    row("fresh","2027-01-05T11:30:00+09:00",{version:2,person_id:"p2"}),
+    row("long","2027-01-02T12:00:00+09:00"),
+    row("older","2027-01-01T12:00:00+09:00",{version:3}),
+    row("unknown",null),
+    row("future","2027-01-06T12:00:00+09:00"),
+    row("not-mine","2027-01-01T12:00:00+09:00",{can_review:false}),
+    row("reviewed","2027-01-01T12:00:00+09:00",{status:"reviewed"}),
+    row("changes","2027-01-01T12:00:00+09:00",{status:"changes"}),
+    row(null,"2027-01-01T12:00:00+09:00")
+  ];
+  const queue=reviewQueue(entries,now);
+  assert.equal(queue.total,5);
+  assert.equal(queue.longWait,2);
+  assert.equal(queue.resubmitted,2);
+  assert.equal(queue.unknown,2);
+  assert.equal(queue.learners,2);
+  assert.deepEqual(Array.from(queue.entries,e=>e.item.work_id),["older","long","fresh","future","unknown"]);
+  assert.equal(queue.entries[1].waitHours,72);
+  assert.equal(queue.entries[2].waitHours,0);
+  assert.equal(queue.entries[3].waitHours,null);
+  assert.equal(reviewQueue([],now).total,0);
+  assert.equal(entries[0].work_id,"fresh");
+  const review=fs.readFileSync(path.join(root,"practicum-review.js"),"utf8");
+  assert.match(review,/reviewQueue\(relevant\)/);
+  assert.match(review,/내 검토대기 전체 보기/);
+  assert.match(review,/filter:"submitted", reviewOnly:true/);
+  assert.match(review,/72시간은 내부 점검용 안내 기준/);
+});
