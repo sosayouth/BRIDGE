@@ -137,8 +137,8 @@ test("client uses read-only attendance_report RPC, and does not introduce a comp
   assert.match(admin,/practicum-attendance-audit\.js\?v=2/);
   assert.match(admin,/practicum-attendance\.js\?v=7/);
   assert.match(trainee,/practicum-attendance\.js\?v=7/);
-  assert.match(admin,/practicum-ui\.js\?v=9/);
-  assert.match(trainee,/practicum-ui\.js\?v=9/);
+  assert.match(admin,/practicum-ui\.js\?v=10/);
+  assert.match(trainee,/practicum-ui\.js\?v=10/);
   assert.match(attendance,/출결·일지 불일치 점검/);
   assert.match(attendance,/rpc\(db, "attendance_report"/);
   assert.match(attendance,/공식 이수 확정이 아닙니다/);
@@ -386,11 +386,13 @@ test("failure classification separates access, conflict, rate limit and uncertai
   assert.doesNotMatch(failureInfo({message:"private diagnostic"}).text,/private diagnostic/);
   const trainee=fs.readFileSync(path.join(root,"trainee.js"),"utf8");
   assert.match(trainee,/if \(savePaused\) throw new Error\("서버 저장 상태를 먼저 확인해 주세요\."\)/);
-  assert.match(trainee,/current\.revision === revision && current\.can_write === true/);
+  assert.match(trainee,/draftRecovery\(current,\{id:work\.id,revision,body:localSnapshot\(\)/);
+  assert.match(trainee,/if\(recovery\.kind==="retry"\)/);
   assert.match(trainee,/제출 응답은 확인했으나 최신 화면을 불러오지 못했습니다/);
   const review=fs.readFileSync(path.join(root,"practicum-review.js"),"utf8");
   assert.match(review,/if \(reviewPaused\) throw new Error/);
-  assert.match(review,/current\.version === item\.version && current\.status === "submitted" && current\.can_review === true/);
+  assert.match(review,/reviewRecovery\(current,\{id:item\.id,version:item\.version\}\)/);
+  assert.match(review,/if\(decision==="retry"\)/);
   assert.match(review,/검토 저장 응답은 확인했으나 최신 목록을 불러오지 못했습니다/);
 });
 
@@ -413,4 +415,30 @@ test("training correction accepts normal clock input, rejects invalid times and 
   assert.equal(demo.correctionState().status,"approved");
   assert.throws(()=>demo.decideCorrection("approved","중복"));
   assert.equal(createDemo("2027-01-20",uiFixture().diaryMinutes).correctionState().status,"missing");
+});
+
+test("shared draft recovery distinguishes unchanged revision, matching write, read-only and conflicting or invalid records",()=>{
+  const {draftRecovery,dateLabel}=uiFixture();
+  const expected={id:"synthetic",revision:2,body:{goal:"합성",break_minutes:"60"},attachmentKey:null,attachmentName:null};
+  const row={id:"synthetic",revision:2,can_write:true,fields:[],versions:[],draft:{goal:"old",break_minutes:60}};
+  assert.equal(draftRecovery(row,expected).kind,"retry");
+  assert.equal(draftRecovery({...row,revision:3,draft:{goal:"합성",break_minutes:60}},expected).kind,"saved");
+  assert.equal(draftRecovery({...row,revision:3,can_write:false,draft:expected.body},expected).kind,"readonly");
+  assert.equal(draftRecovery({...row,revision:3},expected).kind,"conflict");
+  assert.equal(draftRecovery({...row,revision:3,draft:{...expected.body,additional:"unexpected"}},expected).differences,1);
+  assert.equal(draftRecovery({...row,revision:3,draft:expected.body,attachment_key:"synthetic-file"},expected).kind,"conflict");
+  for(const bad of [{...row,id:"other"},{...row,revision:1},{...row,can_write:"true"},{...row,draft:null},{...row,draft:{goal:{}}},null])
+    assert.equal(draftRecovery(bad,expected).kind,"invalid");
+  assert.equal(dateLabel("not-a-date"),"확인 필요");
+  assert.equal(dateLabel(null),"—");
+});
+test("shared review recovery requires exact submitted version and current review permission",()=>{
+  const {reviewRecovery}=uiFixture();
+  const expected={id:"synthetic",version:2};
+  const row={id:"synthetic",version:2,status:"submitted",can_review:true};
+  assert.equal(reviewRecovery(row,expected),"retry");
+  for(const changed of [{...row,version:3},{...row,status:"reviewed"},{...row,can_review:false}])
+    assert.equal(reviewRecovery(changed,expected),"changed");
+  for(const invalid of [{...row,id:"other"},{...row,version:1},{...row,can_review:"true"},null])
+    assert.equal(reviewRecovery(invalid,expected),"invalid");
 });

@@ -37,6 +37,10 @@ jobs:
           node-version: 24
           cache: npm
 
+      - name: Check test and helper JavaScript syntax before browser installation
+        run: |
+          find _tests scripts -type f -name '*.cjs' -print0 | xargs -0 -r -n1 node --check
+
       - name: Install locked development dependencies
         run: npm ci --ignore-scripts
 
