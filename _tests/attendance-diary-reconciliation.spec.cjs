@@ -184,3 +184,39 @@ test("planned calendar warns when even maximum daily hours cannot reach the coho
   assert.match(review,/plannedPractice\(days, cohort\.target_hours \* 60\)/);
   assert.match(review,/일정 상한은 이수 판정이 아닙니다/);
 });
+
+test("learner tasks distinguish overdue, correction, today, imminent, later and missing deadline in KST",()=>{
+  const {traineeTasks}=uiFixture();
+  const today="2027-01-05",now=Date.parse("2027-01-05T10:00:00+09:00");
+  const row=(title,status,due_at,day=null)=>({title,status,due_at,day});
+  const items=[
+    row("late","draft","2027-01-05T09:00:00+09:00"),
+    row("correction","changes","2027-01-01T18:00:00+09:00"),
+    row("today diary","missing","2027-01-12T18:00:00+09:00",today),
+    row("today report","missing","2027-01-05T18:00:00+09:00"),
+    row("soon 2","draft","2027-01-07T18:00:00+09:00"),
+    row("soon 1","draft","2027-01-06T18:00:00+09:00"),
+    row("later diary","missing","2027-01-10T18:00:00+09:00","2027-01-04"),
+    row("later report","missing","2027-01-12T18:00:00+09:00"),
+    row("bad date","missing","not a date"),
+    row("future diary","missing","2027-01-06T18:00:00+09:00","2027-01-06"),
+    row("reviewed","reviewed","2027-01-01T18:00:00+09:00"),
+    row("submitted","submitted","2027-01-01T18:00:00+09:00")
+  ];
+  const groups=traineeTasks(items,today,true,now);
+  const names=key=>Array.from(groups[key],x=>x.item.title);
+  assert.deepEqual(names("overdue"),["late"]);
+  assert.deepEqual(names("corrections"),["correction"]);
+  assert.deepEqual(names("today"),["today report","today diary"]);
+  assert.deepEqual(names("soon"),["soon 1","soon 2"]);
+  assert.deepEqual(names("later"),["later diary","later report"]);
+  assert.deepEqual(names("unknown"),["bad date"]);
+  assert.equal(Object.values(groups).flat().length,9);
+  assert.equal(Object.values(traineeTasks(items,today,false,now)).flat().length,0);
+  assert.equal(traineeTasks([row("KST midnight","missing","2027-01-05T15:00:00Z")],today,true,now).soon.length,1);
+  assert.equal(traineeTasks([row("exact deadline","missing","2027-01-05T01:00:00Z")],today,true,now).overdue.length,1);
+  const trainee=fs.readFileSync(path.join(root,"trainee.js"),"utf8");
+  assert.match(trainee,/traineeTasks\(eligible, today, canWrite\)/);
+  assert.match(trainee,/현재 조회만 가능합니다/);
+  assert.match(trainee,/기존 제출기한/);
+});
