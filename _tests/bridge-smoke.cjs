@@ -717,3 +717,41 @@ test("observer client handles 429 without exposing upstream details", () => {
   assert.match(source, /로그인 시도가 많습니다/);
   assert.match(source, /password\.value = ""/);
 });
+
+
+test("activation membership lookup throttling reports 429, not a false cohort denial", async () => {
+  const h = inviteHarness({ responses: [
+    { status: 200, body: { access_token: "synthetic-access", refresh_token: "synthetic-refresh" } },
+    { status: 429, body: { message: "private membership detail" } }
+  ] });
+  const response = await h.post({
+    action: "activate", tokenHash: "synthetic-token", type: "invite",
+    password: "SyntheticStrong2027!"
+  }, { auth: null });
+  assert.equal(response.status, 429);
+  const result = await response.json();
+  assert.match(result.error, /인증 요청/);
+  assert.equal(result.access_token, undefined);
+  assert.equal(result.refresh_token, undefined);
+  assert.equal(h.calls.length, 2);
+  assert.doesNotMatch(JSON.stringify(result), /private membership detail/);
+});
+
+test("activation password update throttling reports 429 without exposing session tokens", async () => {
+  const h = inviteHarness({ responses: [
+    { status: 200, body: { access_token: "synthetic-access", refresh_token: "synthetic-refresh" } },
+    { status: 200, body: [{ id: "synthetic-trainee-cohort" }] },
+    { status: 429, body: { message: "private auth detail" } }
+  ] });
+  const response = await h.post({
+    action: "activate", tokenHash: "synthetic-token", type: "recovery",
+    password: "SyntheticStrong2027!"
+  }, { auth: null });
+  assert.equal(response.status, 429);
+  const result = await response.json();
+  assert.match(result.error, /인증 요청/);
+  assert.equal(result.access_token, undefined);
+  assert.equal(result.refresh_token, undefined);
+  assert.equal(h.calls.length, 3);
+  assert.doesNotMatch(JSON.stringify(result), /private auth detail/);
+});
