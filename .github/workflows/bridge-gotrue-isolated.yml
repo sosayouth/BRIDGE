@@ -165,7 +165,7 @@ jobs:
             -v ON_ERROR_STOP=1 -A -t -F '|' \
             -f /tmp/eorapshow_practicum_closeout_preflight_readonly.sql > /tmp/closeout-auth-preflight.txt
           test "$(wc -l < /tmp/closeout-auth-preflight.txt)" -eq 7
-          if grep -Eq '\\|f\\|' /tmp/closeout-auth-preflight.txt; then
+          if grep -Fq '|f|' /tmp/closeout-auth-preflight.txt; then
             echo "::error::Real GoTrue fixture failed closeout schema preflight."
             cat /tmp/closeout-auth-preflight.txt
             exit 1
