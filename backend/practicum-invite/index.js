@@ -63,12 +63,14 @@ async function activate(api, anon, body) {
     const permitted = await fetch(api + "/rest/v1/rpc/practicum_home", {
       method: "POST", headers: userHeaders, body: "{}"
     });
+    if (permitted.status === 429) return reply(429, throttled);
     const memberships = permitted.ok ? await permitted.json() : null;
     if (!Array.isArray(memberships) || memberships.length === 0)
       return reply(403, { error: "이 링크에 연결된 실습 차수가 없습니다. 담당자에게 확인해 주세요." });
     const updated = await fetch(api + "/auth/v1/user", {
       method: "PUT", headers: userHeaders, body: JSON.stringify({ password })
     });
+    if (updated.status === 429) return reply(429, throttled);
     if (!updated.ok)
       return reply(409, { error: "비밀번호를 저장하지 못했습니다. 다른 비밀번호를 준비하고 담당자에게 " + linkLabel + "를 재발급받아 주세요." });
 
