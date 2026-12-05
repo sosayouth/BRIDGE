@@ -123,3 +123,27 @@ test("isolated real-GoTrue verification cannot contact hosted Auth or send email
   assert.match(suite,/pathname\.startsWith\("\/auth\/v1\/"\)/);
   assert.doesNotMatch(workflow,/SUPABASE_SERVICE_ROLE_KEY|\.supabase\.co|PROJECT_REF/);
 });
+
+
+test("real PostgREST gate verifies GoTrue JWTs against disposable institution RLS",()=>{
+  const wf=fs.readFileSync(path.resolve(__dirname,"..",".github","workflows","bridge-gotrue-isolated.yml"),"utf8");
+  const sql=fs.readFileSync(path.resolve(__dirname,"..","supabase","tests","isolated","gotrue-postgrest-rls-fixture.sql"),"utf8");
+  const suite=fs.readFileSync(path.resolve(__dirname,"..","_tests","isolated-postgrest-rls.spec.cjs"),"utf8");
+  assert.match(wf,/postgrest\/postgrest:v12\.2\.12/);
+  assert.match(wf,/PGRST_DB_SCHEMAS=public/);
+  assert.match(wf,/PGRST_JWT_SECRET="\$BRIDGE_LOCAL_GOTRUE_JWT_SECRET"/);
+  assert.match(wf,/BRIDGE_LOCAL_POSTGREST_URL: http:\/\/127\.0\.0\.1:3000/);
+  assert.match(wf,/node --test _tests\/isolated-postgrest-rls\.spec\.cjs/);
+  assert.match(wf,/docker rm --force bridge-local-postgrest/);
+  assert.match(sql,/current_database\(\) <> 'bridge_auth_fixture'/);
+  assert.match(sql,/to_regclass\('auth\.users'\)/);
+  assert.match(sql,/CREATE POLICY people_read/);
+  assert.match(sql,/CREATE POLICY people_update/);
+  assert.match(sql,/WITH CHECK\(private\.can_write\(institution_id\)\)/);
+  assert.match(sql,/REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public/);
+  assert.match(sql,/GRANT EXECUTE ON FUNCTION public\.fixture_revoke_person\(uuid\) TO service_role/);
+  assert.match(suite,/Refusing outgoing call outside local fixtures/);
+  assert.match(suite,/PostgREST must verify JWT signature/);
+  assert.match(suite,/Revocation must affect old valid JWT immediately/);
+  assert.doesNotMatch(sql,/yopweozdrvhfiiqohkwe|@bwyf\.or\.kr/);
+});
