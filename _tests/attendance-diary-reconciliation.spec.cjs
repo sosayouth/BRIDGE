@@ -393,3 +393,24 @@ test("failure classification separates access, conflict, rate limit and uncertai
   assert.match(review,/current\.version === item\.version && current\.status === "submitted" && current\.can_review === true/);
   assert.match(review,/검토 저장 응답은 확인했으나 최신 목록을 불러오지 못했습니다/);
 });
+
+test("training correction accepts normal clock input, rejects invalid times and preserves decision boundaries",async()=>{
+  const source=fs.readFileSync(path.join(root,"practicum-demo.js"),"utf8");
+  const {createDemo}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
+  const demo=createDemo("2027-01-20",uiFixture().diaryMinutes);
+  for(const end of ["","18:60","24:00","09:00","10:00","08:59"])
+    assert.throws(()=>demo.requestCorrection(end,"합성 사유"));
+  assert.throws(()=>demo.requestCorrection("18:00"," "));
+  assert.equal(demo.correctionState().status,"missing");
+  demo.requestCorrection("18:00","합성 사유");
+  assert.equal(demo.correctionState().status,"pending");
+  assert.throws(()=>demo.requestCorrection("18:00","중복"));
+  assert.throws(()=>demo.decideCorrection("approved"," "));
+  demo.decideCorrection("rejected","증빙 보완");
+  demo.requestCorrection("17:30","보완 완료");
+  demo.decideCorrection("approved","확인");
+  assert.equal(demo.correctionState().requestedEnd,"17:30");
+  assert.equal(demo.correctionState().status,"approved");
+  assert.throws(()=>demo.decideCorrection("approved","중복"));
+  assert.equal(createDemo("2027-01-20",uiFixture().diaryMinutes).correctionState().status,"missing");
+});
