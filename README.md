@@ -64,6 +64,7 @@ npm run test:lighthouse
 5. 장애 시 직전 정상 커밋과 DB 백업을 기준으로 복구합니다.
 
 ## 관리 문서
+- [운영 인수검증 오프라인 종합 확인](docs/PHASE-D-ACCEPTANCE-SUMMARY-20261206.md)
 - [무료 환경 현장 사전연습 및 기관 검수표](docs/PHASE-D-FREE-TIER-FIELD-REHEARSAL-2027.md)
 - [D단계 기술검증 및 잔여과제](docs/PHASE-D-TECHNICAL-ACCEPTANCE-20261206.md)
 - [저장 오류 후 업무 복귀](docs/EDITOR-RECOVERY-20261205.md)

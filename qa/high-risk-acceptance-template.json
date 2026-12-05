@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "system": "eorapshow-bridge",
+  "approvals": {
+    "operations": false,
+    "security": false,
+    "retention": false
+  },
+  "cases": [
+    {
+      "id": "PG-01",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "PG-02",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "PG-03",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "PG-04",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "PG-05",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "PG-06",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "PG-07",
+      "status": "not_run",
+      "evidence_id": null
+    },
+    {
+      "id": "PG-08",
+      "status": "not_run",
+      "evidence_id": null
+    }
+  ]
+}
