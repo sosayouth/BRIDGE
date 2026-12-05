@@ -170,8 +170,18 @@
   }
 
   async function refresh() {
-    state.progress = await rpc(state.db, "student", { p_person: state.person.id });
+    const person=state.person,db=state.db;
+    if(!person)return;
+    const progress=await rpc(db, "student", { p_person: person.id });
+    if(state.person!==person||state.db!==db)return;
+    state.progress=progress;
     render();
+  }
+  async function leaveEditor(action) {
+    const active=state.editor;
+    if(active)return active.leave(action);
+    await action();
+    return true;
   }
 
   function dueLabel(item, prefix) {
@@ -379,12 +389,11 @@
   }
 
   function drawWork(work, attendanceTimes) {
-    const back = button("목록으로", event => run(async () => {
-      if (state.editor) await state.editor.flush();
+    const back = button("목록으로", event => run(() => leaveEditor(async () => {
       await refresh();
       state.editor = null;
       main.focus();
-    }, event.currentTarget));
+    }), event.currentTarget));
     const head = layout("pr-row pr-between", el("h1", work.title + (work.day ? " · " + work.day : "")), back);
     const context = layout("pr-row", badge(work.status), dueLabel(work, "제출기한 "));
     const header = panel(head, context);
@@ -411,6 +420,8 @@
     let timer;
     let stopped = false;
     let savePaused = false;
+    let leaving = false;
+    let checking = false;
     let queue = Promise.resolve();
     const status = el("p", state.previewBox ? "입력하면 이 연습 화면에 자동 저장됩니다." : "입력하면 서버에 자동 저장됩니다.", "pr-muted");
     status.setAttribute("role", "status");
@@ -444,6 +455,7 @@
           checkServer.hidden = false;
           throw new Error(failureInfo(error,"write").text + " 자동 저장을 일시 중지했습니다.");
         }
+        if(stopped)return;
         revision = result.revision;
         saved = version;
         status.textContent = isSubmit ? "제출 완료" : "저장됨 · " + dateLabel(result.saved_at);
@@ -456,7 +468,7 @@
       return operation;
     }
     function markChanged() {
-      if (stopped) return;
+      if (stopped || leaving) return;
       changed += 1;
       if (savePaused) { status.textContent = "자동 저장 중지 · 서버 저장 상태 확인 필요"; return; }
       status.textContent = "저장 대기 중…";
@@ -593,38 +605,91 @@
         field("보고서 PDF 첨부", upload), attachmentBox);
       renderAttachment();
     }
-    const checkServer = button("서버 저장 상태 확인", event => run(async () => {
-      await queue;
-      if (stopped) return;
-      const current = await rpc(db,"item",{p_work:work.id});
-      if (stopped || !form.isConnected) return;
-      if (current?.id !== work.id || !Number.isInteger(current.revision)) {
-        status.textContent = "서버 저장 상태를 확인하지 못했습니다. 현재 입력 내용을 유지하고 담당자에게 문의하세요."; return;
+    const localSnapshot=()=>Object.fromEntries([...controls].map(([key,control])=>[key,control.value]));
+    function differences(current) {
+      if(!current.draft||typeof current.draft!=="object"||Array.isArray(current.draft))return null;
+      let count=0;
+      for(const [key,value] of Object.entries(localSnapshot())){
+        const remote=current.draft[key];
+        if(remote!=null&&typeof remote!=="string"&&typeof remote!=="number")return null;
+        if(String(remote??"")!==value)count++;
       }
-      if (current.revision === revision && current.can_write === true) {
-        savePaused = false;
-        checkServer.hidden = true;
-        status.textContent = "최신 서버 개정번호가 일치합니다. 입력 내용을 확인한 뒤 임시저장 또는 제출을 선택하세요.";
-        return;
+      if((current.attachment_key??null)!==(attachment?.key??null)||(current.attachment_name??null)!==(attachment?.name??null))count++;
+      return count;
+    }
+    function validCurrent(current){
+      return current?.id===work.id && Number.isInteger(current.revision) && current.revision>=revision &&
+        typeof current.can_write==="boolean" && Array.isArray(current.fields) && Array.isArray(current.versions) &&
+        current.draft && typeof current.draft==="object" && !Array.isArray(current.draft);
+    }
+    function stop(){stopped=true;clearTimeout(timer);}
+    function openServer(current){
+      stop();
+      state.editor=null;
+      drawWork(current);
+      main.focus();
+      message(notice,"최신 서버 기록을 열었습니다. 저장 및 제출 상태를 확인해 주세요.");
+    }
+    async function inspectServer(reload=false){
+      if(stopped||leaving||checking||uploading||submitting)return;
+      checking=true;
+      inputs.disabled=true;
+      clearTimeout(timer);
+      try{
+        await queue;
+        if(stopped||!form.isConnected)return;
+        const current=await rpc(db,"item",{p_work:work.id});
+        if(stopped||!form.isConnected)return;
+        if(!validCurrent(current)){
+          status.textContent="서버 저장 상태를 확인하지 못했습니다. 현재 입력 내용을 유지하고 담당자에게 문의하세요.";
+          return;
+        }
+        const count=differences(current);
+        if(reload){
+          if(!window.confirm("현재 입력 내용은 최신 서버 기록으로 바뀝니다. 저장되지 않은 내용은 없어질 수 있습니다. 최신 서버 기록을 여시겠습니까?"))return;
+          openServer(current);
+          return;
+        }
+        if(current.can_write===true && current.revision===revision){
+          savePaused=false;
+          checkServer.hidden=true;
+          reloadServer.hidden=true;
+          status.textContent="최신 서버 개정번호가 일치합니다. 입력 내용을 확인한 뒤 임시저장 또는 제출을 선택하세요.";
+          return;
+        }
+        if(count===0&&current.can_write===true){
+          revision=current.revision;
+          saved=changed;
+          savePaused=false;
+          checkServer.hidden=true;
+          reloadServer.hidden=true;
+          status.textContent="최신 서버 기록과 현재 입력이 일치합니다. 저장 상태를 확인했습니다.";
+          return;
+        }
+        if(count===0&&current.can_write===false){
+          openServer(current);
+          return;
+        }
+        reloadServer.hidden=false;
+        status.textContent="서버 기록이 변경되었습니다. "+(count===null?"입력 내용의 일치 여부를 확인할 수 없습니다.":"현재 입력과 다른 항목 "+count+"개.")+
+          " 자동 재전송하지 않습니다. 현재 입력을 유지하거나 최신 서버 기록 열기를 선택하세요.";
+      }finally{
+        checking=false;
+        if(!stopped&&form.isConnected)inputs.disabled=false;
       }
-      if (!current.can_write && changed === saved) {
-        state.editor = null;
-        drawWork(current);
-        main.focus();
-        message(notice,"마지막 서버 기록을 확인했습니다. 제출 및 검토 상태를 확인해 주세요.");
-        return;
-      }
-      status.textContent = "서버 기록이 변경되었습니다. 현재 입력 내용을 유지하고 기관 담당자와 마지막 저장 내용을 확인하세요. 자동 재전송하지 않습니다.";
-    }, event.currentTarget));
-    checkServer.hidden = true;
+    }
+    const checkServer=button("서버 저장 상태 확인",event=>run(()=>inspectServer(),event.currentTarget));
+    const reloadServer=button("최신 서버 기록 열기",event=>run(()=>inspectServer(true),event.currentTarget));
+    checkServer.hidden=true;
+    reloadServer.hidden=true;
     const manualSave = button("임시저장", event => run(() => save(), event.currentTarget));
     const submit = el("button", work.status === "changes" ? "다시 제출" : "제출하기", "pr-btn pr-primary");
     submit.type = "submit";
     inputs.append(layout("pr-row", manualSave, submit));
-    form.append(inputs, status, checkServer);
+    form.append(inputs, status, layout("pr-row",checkServer,reloadServer));
     form.addEventListener("submit", event => {
       event.preventDefault();
-      if (submitting || uploading) return;
+      if (submitting || uploading || leaving || checking) return;
       if (savePaused) { message(notice,"서버 저장 상태를 먼저 확인해 주세요.",true); checkServer.focus(); return; }
       if (!attachment) {
         const empty = work.fields.find(def => def.required && !controls.get(def.key).value.trim());
@@ -657,6 +722,7 @@
             return;
           }
           if (stopped) return;
+          stop();
           drawWork(result);
           main.focus();
           message(notice, "제출했습니다. 검토 결과는 ‘지도자 의견’에서 확인할 수 있습니다.");
@@ -667,27 +733,47 @@
       });
     });
     state.editor = {
-      flush: () => uploading || submitting ? Promise.reject(new Error("첨부 또는 제출 처리 중입니다.")) : save(),
-      dirty: () => uploading || submitting || changed !== saved,
-      stop: () => { stopped = true; clearTimeout(timer); }
+      async leave(action){
+        if(stopped||leaving||checking||uploading||submitting)throw new Error("현재 처리 중인 작업이 끝난 뒤 다시 시도해 주세요.");
+        leaving=true;
+        inputs.disabled=true;
+        clearTimeout(timer);
+        try{
+          await queue;
+          if(stopped)return false;
+          if(savePaused){
+            if(!window.confirm("서버 저장 상태를 확인하지 못했습니다. 저장되지 않은 입력은 없어질 수 있습니다. 자동 재전송하지 않고 현재 화면을 나가시겠습니까?"))return false;
+          }else await save();
+          if(stopped)return false;
+          await action();
+          stop();
+          return true;
+        }finally{
+          leaving=false;
+          if(!stopped&&form.isConnected){
+            inputs.disabled=false;
+            if(!savePaused&&changed!==saved)timer=setTimeout(()=>save().catch(()=>{}),900);
+          }
+        }
+      },
+      dirty: () => uploading || submitting || savePaused || changed !== saved,
+      stop
     };
     return panel(el("h2", work.status === "changes" ? "내용 고쳐 쓰기" : "본문 작성"), hint,
       ...(attendanceRecord ? [attendanceRecord] : []), form);
   }
 
-  $("trainee-logout").addEventListener("click", event => run(async () => {
-    if (state.editor) await state.editor.flush();
+  $("trainee-logout").addEventListener("click", event => run(() => leaveEditor(async () => {
     const result = await state.db.auth.signOut({ scope: "local" });
     if (result.error) throw result.error;
     window.EorapAttendanceReader?.clear(state.person?.id);
     Object.assign(state, { editor: null, person: null, progress: null, memberships: [], page: "today" });
     login();
-  }, event.currentTarget));
-  $("trainee-password").addEventListener("click", event => run(async () => {
-    if (state.editor) await state.editor.flush();
+  }), event.currentTarget));
+  $("trainee-password").addEventListener("click", event => run(() => leaveEditor(async () => {
     state.editor = null;
     setPassword(false);
-  }, event.currentTarget));
+  }), event.currentTarget));
   window.addEventListener("beforeunload", event => {
     if (!state.editor?.dirty()) return;
     event.preventDefault();
@@ -701,7 +787,7 @@
   async function showObserverPreview(target) {
     let mountDemo;
     try {
-      ({ mountDemo } = await import("./practicum-demo.js?v=2"));
+      ({ mountDemo } = await import("./practicum-demo.js?v=3"));
     } catch {
       target.replaceChildren(panel(el("p", "연습 화면을 불러오지 못했습니다. 새로고침 후 다시 열어 주세요.", "pr-note")));
       return;
@@ -710,10 +796,11 @@
     mountDemo(target, {
       today: koreaDate.format(new Date()),
       async leaveStudent() {
-        if (state.editor) await state.editor.flush();
-        state.openRequest = null;
-        state.editor = null;
-        message(notice, "");
+        return leaveEditor(async ()=>{
+          state.openRequest = null;
+          state.editor = null;
+          message(notice, "");
+        });
       },
       showStudent(container, demo) {
         Object.assign(state, {

@@ -159,7 +159,7 @@ export function mountDemo(root, { today, showStudent, leaveStudent }) {
     switching = true;
     message(notice, "");
     try {
-      if (activeRole === "student") await leaveStudent();
+      if (activeRole === "student" && await leaveStudent() === false) return;
       if (reset) demo = createDemo(today, diaryMinutes);
       activeRole = role;
       render();

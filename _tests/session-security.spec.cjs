@@ -108,7 +108,15 @@ window.supabase = { createClient(url, publicKey, options = {}) {
         as_of: "2026-12-05T01:00:00Z", institution_options: [], cohort_options: [], institutions: [] } };
       const model = await getDemo();
       if (name === "practicum_home") return { data: [model.person] };
-      if (name === "practicum_save") localStorage.setItem("fixture-save-count", String(Number(localStorage.getItem("fixture-save-count") || 0) + 1));
+      if (name === "practicum_item" && window.__bridgeFixture.itemOffline) return {error:{status:503,message:"synthetic read failure"}};
+      if (name === "practicum_save"){
+        localStorage.setItem("fixture-save-count", String(Number(localStorage.getItem("fixture-save-count") || 0) + 1));
+        if(window.__bridgeFixture.saveMode==="before")return {error:{status:503,message:"synthetic response failure"}};
+        const result=await model.db.rpc(name,args||{});
+        if(window.__bridgeFixture.saveMode==="after"&&!result.error)return {error:{status:503,message:"synthetic response lost"}};
+        if(window.__bridgeFixture.saveMode==="read-after"&&args.p_submit&&!result.error)window.__bridgeFixture.itemOffline=true;
+        return result;
+      }
       return model.db.rpc(name, args || {});
     }
   };
@@ -554,4 +562,95 @@ test("MFA step-up cannot report privileged readiness after role withdrawal durin
   await expect(page.locator("#app")).toBeHidden();
   await expect(page.locator("#content")).not.toContainText("현재 세션의 추가 인증(AAL2)이 완료되었습니다.");
   expect(await page.evaluate(() => Number(localStorage.getItem("fixture-mfa-verify-count")||0))).toBe(1);
+});
+
+async function openRecoveryFixture(page){
+  await page.addInitScript(()=>{
+    const original=window.setTimeout.bind(window);
+    window.setTimeout=(fn,delay,...args)=>original(fn,delay===900?60000:delay,...args);
+  });
+  await seed(page,["trainee"]);
+  await page.goto("/trainee.html");
+  await page.locator('article[data-diary-day="2026-12-05"]').getByRole("button",{name:"이어서 작성",exact:true}).click();
+  await expect(page.locator("textarea").first()).toBeVisible();
+}
+const saveCount=page=>page.evaluate(()=>Number(localStorage.getItem("fixture-save-count")||0));
+test("save failure before commit permits explicit retry but no automatic retransmission",async({page})=>{
+  await openRecoveryFixture(page);
+  await page.evaluate(()=>window.__bridgeFixture.saveMode="before");
+  await page.locator("textarea").first().fill("합성 저장 실패 전");
+  await page.getByRole("button",{name:"임시저장",exact:true}).click();
+  await expect(page.getByRole("button",{name:"서버 저장 상태 확인",exact:true})).toBeVisible();
+  expect(await saveCount(page)).toBe(1);
+  await page.getByRole("button",{name:"제출하기",exact:true}).click();
+  expect(await saveCount(page)).toBe(1);
+  await page.evaluate(()=>window.__bridgeFixture.saveMode=null);
+  await page.getByRole("button",{name:"서버 저장 상태 확인",exact:true}).click();
+  await expect(page.getByText("최신 서버 개정번호가 일치합니다.",{exact:false})).toBeVisible();
+  expect(await saveCount(page)).toBe(1);
+  await page.getByRole("button",{name:"임시저장",exact:true}).click();
+  await expect(page.getByText("저장됨 ·",{exact:false})).toBeVisible();
+  expect(await saveCount(page)).toBe(2);
+});
+test("lost response after commit recognizes equal record without duplicate write",async({page})=>{
+  await openRecoveryFixture(page);
+  await page.evaluate(()=>window.__bridgeFixture.saveMode="after");
+  await page.locator("textarea").first().fill("합성 저장 성공 응답 유실");
+  await page.getByRole("button",{name:"임시저장",exact:true}).click();
+  await expect(page.getByRole("button",{name:"서버 저장 상태 확인",exact:true})).toBeVisible();
+  await page.evaluate(()=>window.__bridgeFixture.saveMode=null);
+  await page.getByRole("button",{name:"서버 저장 상태 확인",exact:true}).click();
+  await expect(page.getByText("최신 서버 기록과 현재 입력이 일치합니다.",{exact:false})).toBeVisible();
+  expect(await saveCount(page)).toBe(1);
+  await page.getByRole("button",{name:"목록으로",exact:true}).click();
+  await expect(page.getByRole("button",{name:"이어서 작성",exact:true}).first()).toBeVisible();
+  expect(await saveCount(page)).toBe(1);
+});
+test("conflicting local changes remain until user explicitly opens latest server record",async({page})=>{
+  await openRecoveryFixture(page);
+  await page.evaluate(()=>window.__bridgeFixture.saveMode="after");
+  await page.locator("textarea").first().fill("합성 서버 저장 값");
+  await page.getByRole("button",{name:"임시저장",exact:true}).click();
+  await expect(page.getByRole("button",{name:"서버 저장 상태 확인",exact:true})).toBeVisible();
+  await page.locator("textarea").first().fill("합성 추가 입력");
+  await page.evaluate(()=>window.__bridgeFixture.saveMode=null);
+  await page.getByRole("button",{name:"서버 저장 상태 확인",exact:true})).click();
+  await expect(page.getByText("현재 입력과 다른 항목 1개.",{exact:false})).toBeVisible();
+  const latest=page.getByRole("button",{name:"최신 서버 기록 열기",exact:true});
+  await expect(latest).toBeVisible();
+  page.once("dialog",d=>d.dismiss());
+  await latest.click();
+  await expect(page.locator("textarea").first()).toHaveValue("합성 추가 입력");
+  page.once("dialog",d=>d.accept());
+  await latest.click();
+  await expect(page.locator("textarea").first()).toHaveValue("합성 서버 저장 값");
+  expect(await saveCount(page)).toBe(1);
+});
+test("paused editor can cancel exit or sign out without a second write",async({page})=>{
+  await openRecoveryFixture(page);
+  await page.evaluate(()=>window.__bridgeFixture.saveMode="before");
+  await page.locator("textarea").first().fill("합성 미저장 입력");
+  await page.getByRole("button",{name:"임시저장",exact:true}).click();
+  await expect(page.getByRole("button",{name:"서버 저장 상태 확인",exact:true})).toBeVisible();
+  page.once("dialog",d=>d.dismiss());
+  await page.getByRole("button",{name:"목록으로",exact:true}).click();
+  await expect(page.locator("textarea").first()).toHaveValue("합성 미저장 입력");
+  page.once("dialog",d=>d.accept());
+  await page.getByRole("button",{name:"로그아웃",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"실습생 로그인"})).toBeVisible();
+  expect(await saveCount(page)).toBe(1);
+  expect(await page.evaluate(()=>[localStorage,sessionStorage].some(store=>Object.keys(store).some(key=>String(store.getItem(key)).includes("합성 미저장 입력"))))).toBe(false);
+});
+test("confirmed submission followed by read failure recovers without resubmission",async({page})=>{
+  await openRecoveryFixture(page);
+  await page.evaluate(()=>window.__bridgeFixture.saveMode="read-after");
+  page.once("dialog",d=>d.accept());
+  await page.getByRole("button",{name:"제출하기",exact:true}).click();
+  await expect(page.getByText("제출 응답은 확인했으나 최신 화면을 불러오지 못했습니다.",{exact:false})).toBeVisible();
+  expect(await saveCount(page)).toBe(1);
+  await page.evaluate(()=>window.__bridgeFixture.itemOffline=false);
+  await page.getByRole("button",{name:"서버 저장 상태 확인",exact:true}).click();
+  await expect(page.getByText("제출 및 검토 이력",{exact:false}).first()).toBeVisible();
+  expect(await page.locator("textarea").count()).toBe(0);
+  expect(await saveCount(page)).toBe(1);
 });

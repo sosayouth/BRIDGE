@@ -508,11 +508,18 @@
           checkReview.hidden = true;
           say("같은 제출본이 검토 대기 중입니다. 의견을 확인한 뒤 저장해 주세요.");
         } else {
+          openLatest.hidden=false;
           say("제출 또는 검토 상태가 변경되었습니다. 현재 의견을 확인하고 최신 제출본을 다시 열어 주세요.",true);
         }
       },event.currentTarget));
+      const openLatest=button("최신 제출본 열기",event=>run(async()=>{
+        if(!form.isConnected)return;
+        if(note.value.trim()&&!window.confirm("현재 작성한 미저장 의견이 없어질 수 있습니다. 최신 제출본을 여시겠습니까?"))return;
+        await open(item.id);
+      },event.currentTarget));
       checkReview.hidden=true;
-      form.append(field("검토 결과", outcome), field("실습생에게 남길 의견", note), submit,checkReview);
+      openLatest.hidden=true;
+      form.append(field("검토 결과", outcome), field("실습생에게 남길 의견", note), submit,layout("pr-row",checkReview,openLatest));
       body.append(panel(el("h3", "검토 의견 작성"), form));
     }
 
