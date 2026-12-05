@@ -164,3 +164,30 @@
 .pr-overview-counts dd { margin: 0; font-weight: 720; color: var(--pr-accent); }
 .pr-demo-nav { margin: 0 0 8px; }
 .pr-demo-review textarea { min-height: 80px; }
+
+/* Mobile workspaces: keep navigation visible, actions touch-friendly and tables locally scrollable.
+   Screen-only rules leave A4 printing and desktop layouts unchanged. */
+@media screen and (max-width: 640px) {
+  .pr-shell { padding: 18px 12px 42px; }
+  .pr-header-inner { padding: 12px; gap: 8px; }
+  .pr-app, .pr-panel, .pr-grid > *, .pr-row > *, .pr-scroll { min-width: 0; }
+  .pr-panel { padding: 14px; margin-bottom: 12px; }
+  .pr-app .pr-btn, .pr-header .pr-btn { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .pr-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0 16px; }
+  .pr-nav > .pr-btn { width: 100%; min-width: 0; padding: 9px 6px; font-size: .9rem; }
+  .pr-nav > [aria-current="page"] { outline: 1px solid var(--pr-accent); outline-offset: 1px; }
+  .pr-nav > [aria-current="page"]:focus-visible { outline: 3px solid #c07b20; outline-offset: 2px; }
+  .pr-grid:has(> .pr-stat):not(:has(> :not(.pr-stat))) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .pr-stat { padding: 10px; overflow-wrap: anywhere; }
+  .pr-stat > span { font-size: .84rem; line-height: 1.4; }
+  .pr-stat strong { font-size: 1.06rem; line-height: 1.4; }
+  .pr-field :is(input, select, textarea) { min-height: 44px; font-size: 16px; }
+  .pr-card > :first-child { min-width: 0; overflow-wrap: anywhere; }
+  .pr-scroll { max-width: 100%; overscroll-behavior-inline: contain; }
+  .pr-table { min-width: 34rem; }
+  .pr-table :is(th, td) { padding: 8px; overflow-wrap: anywhere; }
+}
+@media screen and (max-width: 360px) {
+  .pr-nav { gap: 6px; }
+  .pr-grid:has(> .pr-stat):not(:has(> :not(.pr-stat))) { grid-template-columns: minmax(0, 1fr); }
+}
