@@ -59,7 +59,10 @@ jobs:
         env:
           FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_auth_fixture -v ON_ERROR_STOP=1 -c 'create schema if not exists auth'
+          # GoTrue makes unqualified "users" queries; scope this disposable DB role to auth.
+          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_auth_fixture -v ON_ERROR_STOP=1 \
+            -c 'create schema if not exists auth' \
+            -c 'alter role postgres in database bridge_auth_fixture set search_path = auth, public'
 
       - name: Start disposable GoTrue against fixture PostgreSQL
         shell: bash
