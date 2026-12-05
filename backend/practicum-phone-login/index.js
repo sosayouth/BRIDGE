@@ -8,6 +8,7 @@ const cors = {
 };
 const invalid = { error: "휴대전화 번호 또는 비밀번호를 확인해 주세요." };
 const unavailable = { error: "로그인 서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요." };
+const throttled = { error: "로그인 시도가 많습니다. 잠시 후 다시 시도해 주세요." };
 
 function reply(status, body) {
   return new Response(JSON.stringify(body), { status, headers: { ...cors,
@@ -38,6 +39,7 @@ Deno.serve(async request => {
       headers: { apikey: service, authorization: "Bearer " + service, "content-type": "application/json" },
       body: JSON.stringify({ p_phone: phone.trim() })
     });
+    if (resolved.status === 429) return reply(429, throttled);
     if (!resolved.ok) return reply(503, unavailable);
     const account = await resolved.json();
 
@@ -49,6 +51,7 @@ Deno.serve(async request => {
       body: JSON.stringify({ email: account?.email || "practicum-phone-no-account@invalid.example",
         password: account ? password : "no-matching-account" })
     });
+    if (result.status === 429) return reply(429, throttled);
     if (result.status >= 500) return reply(503, unavailable);
     if (!result.ok || !account) return reply(401, invalid);
     const session = await result.json();
