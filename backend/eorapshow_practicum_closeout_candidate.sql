@@ -39,7 +39,7 @@ alter table private.practicum_closeout_state enable row level security;
 alter table private.practicum_closeout_events enable row level security;
 revoke all on private.practicum_closeout_state,private.practicum_closeout_events
   from public,anon,authenticated;
-revoke all on all sequences in schema private from public,anon,authenticated;
+revoke all on sequence private.practicum_closeout_events_id_seq from public,anon,authenticated;
 
 -- Read limited to an ACTIVE institution manager in the student's actual institution.
 create function private.practicum_closeout_list(p_cohort uuid)
