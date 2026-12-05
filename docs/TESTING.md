@@ -71,6 +71,6 @@ supabase test db
 
 `npm run test:session`에 PC·모바일의 참관자 계정 접근 철회, 조회범위 변경, 연결 오류 후 재확인 및 토큰 갱신 후 권한 차단 검사를 포함한다. 합성 SDK를 사용하며 운영 계정의 권한이나 데이터를 변경하지 않는다.
 
-`BRIDGE Public Deployment Smoke`는 `admin.html`, `trainee.html` 두 화면에서 `practicum-observer.js?v=4`를 참조하고 공개 JavaScript에 서버 권한 재확인 및 잠금 구현이 제공되는지도 조회한다. 이는 **배포된 소스의 확인**이며 실계정의 권한 변경에 대한 종단 간 검증을 의미하지 않는다.
+`BRIDGE Public Deployment Smoke`는 `admin.html`, `trainee.html` 두 화면에서 `practicum-observer.js?v=4`를 참조하고 공개 JavaScript에 서버 권한 재확인 및 잠금 구현이 제공되는지도 조회한다. GitHub Pages 배포와 Actions 실행 사이의 전파 지연을 고려하여 공개 파일을 최대 8회(재시도 간 15초) 재조회한다. **최종 버전이 여전히 불일치하면 실패 처리하며, 재시도 성공도 최초 실패 이력과 구분해 기록한다.** 이는 **배포된 소스의 확인**이며 실계정의 권한 변경에 대한 종단 간 검증을 의미하지 않는다.
 
 운영 상세 기준은 [참관자 권한 재확인 및 화면 보호](./OBSERVER-ACCESS-RECHECK-20261205.md)를 참고한다.
