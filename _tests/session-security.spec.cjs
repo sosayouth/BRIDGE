@@ -23,7 +23,7 @@ window.supabase = { createClient(url, publicKey, options = {}) {
   }
   function profile() {
     return active() ? { user_id: "fixture-user", email: "fixture@example.invalid",
-      display_name: "검증용 직원", role: "viewer", institution_id: "fixture-center",
+      display_name: "검증용 직원", role: localStorage.getItem("fixture-staff-role") || "viewer", institution_id: "fixture-center",
       status: localStorage.getItem("fixture-staff-status") || "active" } : null;
   }
   function from(table) {
@@ -45,6 +45,27 @@ window.supabase = { createClient(url, publicKey, options = {}) {
         ? ({ data: { user: null }, error: { message: "fixture network unavailable" } })
         : ({ data: { user: user() }, error: null }),
       getSession: async () => ({ data: { session: active() ? { user: user() } : null }, error: null }),
+      mfa: {
+        listFactors: async () => {
+          window.__bridgeFixture.mfaCalls = (window.__bridgeFixture.mfaCalls || 0) + 1;
+          if(localStorage.getItem("fixture-mfa-offline")==="1")
+            return { data:null, error:{message:"synthetic factor lookup failed"} };
+          const verified=Number(localStorage.getItem("fixture-mfa-verified")||0);
+          const pending=Number(localStorage.getItem("fixture-mfa-pending")||0);
+          return { data:{ all:[
+            ...Array.from({length:verified},(_,i)=>({
+              id:"synthetic-private-factor-"+i,factor_type:"totp",status:"verified",
+              friendly_name:"sensitive-synthetic-factor-name"
+            })),
+            ...Array.from({length:pending},(_,i)=>({
+              id:"synthetic-pending-factor-"+i,factor_type:"totp",status:"unverified"
+            }))
+          ] },error:null };
+        },
+        getAuthenticatorAssuranceLevel: async () => ({
+          data: { currentLevel: localStorage.getItem("fixture-mfa-aal")||"aal1" },error:null
+        })
+      },
       onAuthStateChange(fn) { handlers.add(fn); return { data: { subscription: { unsubscribe(){handlers.delete(fn);} } } }; },
       signOut: async () => { localStorage.removeItem(key); emit("SIGNED_OUT"); return { error: null }; }
     },
@@ -253,4 +274,78 @@ test("observer token refresh triggers access validation and local logout on revo
   });
   await expect(page.getByRole("heading", { name: "운영 점검 로그인" })).toBeVisible();
   await expect(page.getByText("fixture-observer", { exact: false })).toHaveCount(0);
+});
+
+
+test("only active super admin sees the live read-only MFA readiness tab", async ({ page }) => {
+  await seed(page, ["staff"]);
+  await page.goto("/admin.html");
+  await expect(page.locator("#app")).toBeVisible();
+  await expect(page.getByRole("button", { name: "계정 보안 점검" })).toHaveCount(0);
+  await page.evaluate(() => localStorage.setItem("fixture-staff-role","super_admin"));
+  await page.reload();
+  await expect(page.getByRole("button", { name: "계정 보안 점검" })).toBeVisible();
+  expect(await page.evaluate(() => window.__bridgeFixture.mfaCalls || 0)).toBe(0);
+});
+
+test("super admin requests live MFA status on demand without changing authentication", async ({ page }) => {
+  await seed(page, ["staff"]);
+  await page.evaluate(() => localStorage.setItem("fixture-staff-role","super_admin"));
+  await page.goto("/admin.html");
+  await page.getByRole("button", { name: "계정 보안 점검" }).click();
+  await expect(page.getByRole("heading", { name: "최고관리자 MFA 사전점검" })).toBeVisible();
+  expect(await page.evaluate(() => window.__bridgeFixture.mfaCalls || 0)).toBe(0);
+  await page.getByRole("button", { name: "현재 MFA 상태 확인" }).click();
+  await expect(page.getByText("검증된 인증 앱", { exact: false })).toBeVisible();
+  await expect(page.locator("#content")).toContainText("0개");
+  await expect(page.locator("#content")).toContainText("AAL1");
+  await expect(page.locator("#content")).toContainText("서버 중요 RPC의 MFA 강제: 미적용");
+  expect(await page.evaluate(() => window.__bridgeFixture.mfaCalls)).toBe(1);
+});
+
+test("MFA readiness reports verified and incomplete devices without showing factor IDs", async ({ page }) => {
+  await seed(page, ["staff"]);
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-staff-role","super_admin");
+    localStorage.setItem("fixture-mfa-verified","2");
+    localStorage.setItem("fixture-mfa-pending","1");
+    localStorage.setItem("fixture-mfa-aal","aal2");
+  });
+  await page.goto("/admin.html");
+  await page.getByRole("button", { name: "계정 보안 점검" }).click();
+  await page.getByRole("button", { name: "현재 MFA 상태 확인" }).click();
+  await expect(page.locator("#content")).toContainText("검증된 인증 앱 2개");
+  await expect(page.locator("#content")).toContainText("미완료 등록 1개");
+  await expect(page.locator("#content")).toContainText("AAL2");
+  await expect(page.locator("#content")).not.toContainText("synthetic-private-factor-");
+  await expect(page.locator("#content")).not.toContainText("sensitive-synthetic-factor-name");
+  await expect(page.locator("#content")).toContainText("서버 중요 RPC의 MFA 강제: 미적용");
+});
+
+test("MFA service outage reports unknown status, never falsely reports no devices", async ({ page }) => {
+  await seed(page, ["staff"]);
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-staff-role","super_admin");
+    localStorage.setItem("fixture-mfa-offline","1");
+  });
+  await page.goto("/admin.html");
+  await page.getByRole("button", { name: "계정 보안 점검" }).click();
+  await page.getByRole("button", { name: "현재 MFA 상태 확인" }).click();
+  await expect(page.locator("#content")).toContainText("MFA 상태를 확인할 수 없습니다.");
+  await expect(page.locator("#content")).not.toContainText("검증된 인증 앱 0개");
+  await page.evaluate(() => localStorage.removeItem("fixture-mfa-offline"));
+  await page.getByRole("button", { name: "현재 MFA 상태 확인" }).click();
+  await expect(page.locator("#content")).toContainText("현재 세션 인증수준 AAL1");
+});
+
+test("MFA readiness blocks immediately if the currently signed-in admin role was removed", async ({ page }) => {
+  await seed(page, ["staff"]);
+  await page.evaluate(() => localStorage.setItem("fixture-staff-role","super_admin"));
+  await page.goto("/admin.html");
+  await page.getByRole("button", { name: "계정 보안 점검" }).click();
+  await page.evaluate(() => localStorage.setItem("fixture-staff-role","viewer"));
+  await page.getByRole("button", { name: "현재 MFA 상태 확인" }).click();
+  await expect(page.locator("#access-check")).toBeVisible();
+  await expect(page.locator("#app")).toBeHidden();
+  expect(await page.evaluate(() => window.__bridgeFixture.mfaCalls || 0)).toBe(0);
 });

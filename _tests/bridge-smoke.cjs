@@ -849,6 +849,32 @@ test("ordinary institution cohort deletion requires original confirmation only",
 });
 
 test("published administrator script reference is advanced for typed purge confirmation", () => {
-  assert.match(read("admin.html"), /admin\.js\?v=1\.17/);
+  assert.match(read("admin.html"), /admin\.js\?v=1\.18/);
   assert.match(read("admin.js"), /window\.prompt\("영구 삭제는 되돌릴 수 없습니다/);
+});
+
+
+test("staff MFA readiness does not enroll, challenge, unenroll or alter auth while reporting AAL", () => {
+  const source=read("admin.js");
+  const from=source.indexOf("  async function securityView(box){");
+  const to=source.indexOf("  function peopleView(box){",from);
+  assert.ok(from>=0&&to>from,"read-only admin security tab exists");
+  const section=source.slice(from,to);
+  assert.match(section,/auth\.mfa\.listFactors\(\)/);
+  assert.match(section,/auth\.mfa\.getAuthenticatorAssuranceLevel\(\)/);
+  assert.match(section,/\.select\("user_id,role,status"\)/);
+  assert.match(section,/state\.profile\?\.role!=="super_admin"/);
+  assert.doesNotMatch(section,/auth\.mfa\.(?:enroll|unenroll|challenge|verify)\(/);
+  assert.doesNotMatch(section,/auth\.updateUser\(|signOut\(/);
+  assert.match(section,/서버 중요 RPC의 MFA 강제: 미적용/);
+});
+
+test("staff password policy applies 10 characters to new or reset credentials but keeps legacy login valid", () => {
+  const source=read("admin.js");
+  assert.match(source,/\$\("password"\)\.value\.length<10/);
+  assert.match(source,/새 비밀번호\(10자 이상\)/);
+  assert.match(source,/newPassword\.querySelector\("input"\)\.minLength=10/);
+  const html=read("admin.html");
+  assert.match(html,/id="password"[^>]*minlength="6"/);
+  assert.match(html,/admin\.js\?v=1\.18/);
 });
