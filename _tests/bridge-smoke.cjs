@@ -755,3 +755,15 @@ test("activation password update throttling reports 429 without exposing session
   assert.equal(h.calls.length, 3);
   assert.doesNotMatch(JSON.stringify(result), /private auth detail/);
 });
+
+
+test("admin irreversible purge still obtains preview, confirms cohort and binds impact snapshot", () => {
+  const source = read("admin.js");
+  assert.match(source, /state\.db\.rpc\("practicum_cohort_purge_preview",params\)/);
+  assert.match(source, /operation="practicum_purge_cohort"/);
+  assert.match(source, /params\.p_expected_impact=impact/);
+  assert.match(source, /if\(!window\.confirm\(/);
+  assert.match(source, /state\.db\.rpc\(operation,params\)/);
+  assert.match(source, /control\.disabled=true/);
+  assert.match(source, /control\.disabled=false/);
+});
