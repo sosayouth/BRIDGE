@@ -491,7 +491,7 @@ test("token-only activation completes without a shared setup code", async () => 
     access_token: "synthetic-access", refresh_token: "synthetic-refresh"
   });
   assert.deepEqual(h.calls.map(c => c.url.split("/").slice(-2).join("/")), [
-    "auth/v1/verify", "rpc/practicum_home", "auth/v1/user"
+    "v1/verify", "rpc/practicum_home", "v1/user"
   ]);
   assert.equal(h.calls[2].body.password, "SyntheticStrong2027!");
   assert.equal(response.headers.get("cache-control"), "no-store");
