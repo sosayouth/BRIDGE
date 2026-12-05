@@ -7,6 +7,13 @@ const {renderCandidate}=require("../scripts/render-purge-mfa-review.cjs");
 const {validateAcceptance,loadTemplate}=require("../scripts/check-auth-acceptance.cjs");
 
 const source=fs.readFileSync(path.resolve(__dirname,"..","backend","eorapshow_practicum_purge_cohort.sql"),"utf8");
+const mutatePurge=(oldText,newText)=>{
+  const begin=source.indexOf("create function private.practicum_purge_cohort(");
+  assert.ok(begin>0);
+  const tail=source.slice(begin);
+  assert.ok(tail.includes(oldText));
+  return source.slice(0,begin)+tail.replace(oldText,newText);
+};
 
 test("staged MFA SQL is generated from the reviewed actual purge function, not a fabricated wrapper",()=>{
   const sql=renderCandidate(source);
@@ -31,13 +38,13 @@ test("business authorization and AAL2 both precede the very first destructive lo
 });
 
 test("SQL review generator fails closed when source no longer matches live-review baseline",()=>{
-  assert.throws(()=>renderCandidate(source.replace(
+  assert.throws(()=>renderCandidate(mutatePurge(
     "if not private.practicum_can_purge_cohort()",
     "if true")),/authorization differs/);
-  assert.throws(()=>renderCandidate(source.replace(
+  assert.throws(()=>renderCandidate(mutatePurge(
     "perform 1 from public.cohorts c where c.id = p_cohort and c.name = p_name for update;",
     "perform 1 from public.cohorts for update;")),/first lock/);
-  assert.throws(()=>renderCandidate(source.replace(
+  assert.throws(()=>renderCandidate(mutatePurge(
     "if not private.practicum_can_purge_cohort() then",
     "if not private.practicum_high_risk_aal2_allowed() then")),/authorization differs/);
 });
