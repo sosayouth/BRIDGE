@@ -28,6 +28,12 @@ test("staging gate refuses inactive approval, missing secrets and ambiguous proj
   fail({anonKey:undefined},/key is not configured/);
   fail({anonKey:"12345"},/key is not configured/);
   fail({anonKey:allowed.anonKey+"\nunsafe"},/newline/);
+  fail({anonKey:"sb_secret_synthetic_not_for_browser_123456789"},/service-role or secret/);
+  fail({anonKey:"malformed-anon-key-synthetic-not-real"},/only a publishable/);
+  const encode=value=>Buffer.from(JSON.stringify(value)).toString("base64url");
+  const tokenFor=role=>encode({alg:"HS256"})+"."+encode({role})+"."+encode({fixture:true});
+  fail({anonKey:tokenFor("service_role")},/only a legacy anon JWT/);
+  assert.equal(validateTarget(fixture({anonKey:tokenFor("anon")})).ref,ref);
 });
 test("only exact https Supabase project root allowed; no redirects, alternate host or credentials",()=>{
   const bad=[
