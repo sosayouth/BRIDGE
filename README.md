@@ -64,6 +64,9 @@ npm run test:lighthouse
 5. 장애 시 직전 정상 커밋과 DB 백업을 기준으로 복구합니다.
 
 ## 관리 문서
+- [5차 현장 인수검증 계획](docs/PHASE5-FIELD-ACCEPTANCE-PLAN-2027.md)
+- [기관별 시범운영 준비](docs/PHASE5-INSTITUTION-READINESS-2027.md)
+- [시범운영 통합 검수 실행 패키지](docs/PHASE5-PILOT-EXECUTION-PACKAGE-2027.md)
 - [4차 실사용 개선 운영 기준선 후보](docs/PHASE4-RELEASE-BASELINE-20261205.md)
 - [2027년 직원 교육 시나리오](docs/STAFF-TRAINING-SCENARIO-2027.md)
 - [2027년 현장실습 시범운영 사용자 매뉴얼](docs/PILOT-USER-MANUAL-2027.md)
