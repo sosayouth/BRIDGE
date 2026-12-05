@@ -47,7 +47,8 @@ export function createDemo(today, diaryMinutes) {
   let correction = { status: "missing", requestedEnd: null, reason: "", note: "" };
   function requestCorrection(end, reason) {
     if (!["missing","rejected"].includes(correction.status)) throw new Error("이미 처리 중이거나 승인된 연습 요청입니다.");
-    if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(end) || diaryMinutes("09:00",end,"60") == null || diaryMinutes("09:00",end,"60") <= 0 || !reason.trim())
+    const minutes=diaryMinutes("09:00",end,"60");
+    if (minutes == null || minutes <= 0 || !reason.trim())
       throw new Error("실습 종료 시각과 정정 사유를 확인해 주세요.");
     correction = {status:"pending",requestedEnd:end,reason:reason.trim(),note:""};
   }
