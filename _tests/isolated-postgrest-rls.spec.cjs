@@ -337,7 +337,15 @@ test("original BRIDGE diary SQL: attendance, draft, revision, correction, review
   const staleReview=await review(workId,1,"reviewed","Stale review");
   assert.equal(staleReview.status,422,"Old submitted version must return non-retryable 422");
   assert.equal((await summary()).data.confirmed_minutes,0);
-  const updated=await save(workId,changes.data.revision,{
+  // The reviewer response intentionally omits the owner-only revision field.
+  // The learner must reload their own item before submitting a corrected version.
+  const reopened=await postRest("/rpc/practicum_open",{
+    p_person:personB,p_day:day,p_assignment:null
+  },traineeToken);
+  assert.equal(reopened.status,200);
+  assert.equal(reopened.data.status,"changes");
+  assert.equal(typeof reopened.data.revision,"number");
+  const updated=await save(workId,reopened.data.revision,{
     ...body,learning:"Revised supervised reflection"
   },true);
   assert.equal(updated.status,200);
@@ -347,7 +355,12 @@ test("original BRIDGE diary SQL: attendance, draft, revision, correction, review
   assert.equal(approved.status,200);
   assert.equal(approved.data.status,"reviewed");
   assert.equal((await summary()).data.confirmed_minutes,480);
-  assert.ok((await save(workId,approved.data.revision,body,false)).status>=400,
+  const finalOwnerView=await postRest("/rpc/practicum_open",{
+    p_person:personB,p_day:day,p_assignment:null
+  },traineeToken);
+  assert.equal(finalOwnerView.status,200);
+  assert.equal(finalOwnerView.data.can_write,false);
+  assert.equal((await save(workId,finalOwnerView.data.revision,body,false)).status,422,
     "Approved journal must not return to draft");
   const wrongUser=await postRest("/rpc/practicum_open",{
     p_person:personB,p_day:"2026-11-02",p_assignment:null
