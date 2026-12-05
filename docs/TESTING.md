@@ -81,3 +81,12 @@ supabase test db
 `npm run test:session`에는 `_tests/mfa-preview.spec.cjs`가 포함되어 PC·모바일에서 합성 TOTP 등록·인증 실패·중단 등록 정리·예비 인증기기 해제·마지막 기기 보호·일반직원·비활성 최고관리자·계정 교체·로그아웃 시 비밀값 제거 및 접근성 검사를 수행한다.
 
 `pilot/admin-mfa-preview.html`은 합성 데이터와 메모리 인증수단만 사용하며 실제 Supabase 운영 서버 또는 관리자 계정에 연결하지 않는다. 테스트 코드에 표시되는 값은 실운영 인증수단이 아니다. 실제 MFA 강제/복구의 인수검증 기준은 [MFA 복구 준비](./MFA-RECOVERY-READINESS-20261205.md)에 별도로 기록한다.
+
+
+## 실제 MFA 준비상태 읽기 전용 관리자 화면
+
+`admin.js?v=1.18`의 **계정 보안 점검** 탭은 활성 최고관리자에게만 표시한다. 사용자가 **현재 MFA 상태 확인**을 누른 경우에만 실제 Supabase Auth의 `getUser`, `mfa.listFactors`, `mfa.getAuthenticatorAssuranceLevel`과 활성 최고관리자 프로필 조회를 수행한다. 기기 수와 AAL만 보여주고 인증 기기 ID·시드·코드를 화면에 표시하지 않는다.
+
+`_tests/session-security.spec.cjs`는 합성 SDK로 일반직원 차단, 최고관리자 조회, 2개 검증기기·미완료 기기, 서비스 장애의 상태 오판 방지, 조회 중 권한 철회 등을 검증한다. `_tests/bridge-smoke.cjs`는 MFA 관리 API 호출이 읽기 전용인지와 신규 계정 신청·재설정 10자 정책을 확인한다. 기존 6자 비밀번호를 사용하는 직원의 **로그인 입력 필드는 변경하지 않는다.**
+
+공개 Pages 검사는 관리자 JS `v1.18`과 읽기 전용 보안 진단 코드의 실제 제공을 검증한다. 실계정 MFA 등록·복구·AAL2 서버 강제의 완료 판정은 별도이며, [운영 점검 안내](./LIVE-MFA-READINESS-20261205.md)에 적용 범위와 제한을 기록했다.
