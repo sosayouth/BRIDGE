@@ -574,3 +574,184 @@ test("activation UI no longer relies on publicly shared setup values", () => {
   assert.match(server, /practicum_home/);
   assert.match(server, /auth\/v1\/verify/);
 });
+
+
+// Observer authentication contract: synthetic upstream calls only, never real accounts.
+function observerLoginHarness(responses = []) {
+  const { webcrypto } = require("node:crypto");
+  const { TextEncoder } = require("node:util");
+  let handler;
+  const calls = [];
+  const env = {
+    SUPABASE_URL: "https://mock-observer.supabase.invalid",
+    SUPABASE_ANON_KEY: "synthetic-anon",
+    SUPABASE_SERVICE_ROLE_KEY: "synthetic-service"
+  };
+  runInNewContext(read("backend/practicum-observer-login/index.js"), {
+    Deno: { env: { get: key => env[key] }, serve: fn => { handler = fn; } },
+    Response, TextEncoder, crypto: webcrypto,
+    fetch: async (url, init) => {
+      calls.push({ url, method: init.method, body: JSON.parse(init.body || "{}") });
+      const result = responses.shift();
+      assert.ok(result, "unexpected observer upstream request");
+      return new Response(JSON.stringify(result.body ?? null), { status: result.status });
+    }
+  });
+  async function post(body = {}, options = {}) {
+    const method = options.method || "POST";
+    const headers = {
+      origin: options.origin || "https://sosayouth.github.io",
+      ...(method === "POST" ? { "content-type": "application/json" } : {})
+    };
+    return handler(new Request("https://mock-observer.supabase.invalid/functions/v1/practicum-observer-login", {
+      method, headers, ...(method === "POST" ? { body: JSON.stringify(body) } : {})
+    }));
+  }
+  return { post, calls };
+}
+
+const observerLogin = { login: "synthetic_observer", password: "SyntheticObserver2027!" };
+const observerBound = {
+  registration_id: "synthetic-registration",
+  email: "observer-synthetic@example.invalid", user_id: "synthetic-user", activate: false
+};
+const observerUnbound = {
+  registration_id: "synthetic-registration",
+  email: "observer-synthetic@example.invalid", user_id: null, activate: true
+};
+
+test("observer alias lookup throttling returns 429 without trying Auth", async () => {
+  const h = observerLoginHarness([{ status: 429, body: { message: "private upstream" } }]);
+  const response = await h.post(observerLogin);
+  assert.equal(response.status, 429);
+  assert.match((await response.json()).error, /로그인 시도가 많습니다/);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(h.calls.length, 1);
+  assert.ok(h.calls[0].url.endsWith("/rpc/practicum_observer_login_target"));
+});
+
+test("observer initial activation recheck throttling propagates 429", async () => {
+  const h = observerLoginHarness([
+    { status: 200, body: observerUnbound },
+    { status: 201, body: { id: "synthetic-user" } },
+    { status: 429, body: { message: "private upstream" } }
+  ]);
+  const response = await h.post(observerLogin);
+  assert.equal(response.status, 429);
+  assert.equal(h.calls.length, 3);
+  assert.ok(h.calls[1].url.endsWith("/auth/v1/admin/users"));
+  assert.equal((await response.json()).access_token, undefined);
+});
+
+test("observer Auth throttling returns 429 without exposing account details", async () => {
+  const h = observerLoginHarness([
+    { status: 200, body: observerBound },
+    { status: 429, body: { message: "internal limit", email: observerBound.email } }
+  ]);
+  const response = await h.post(observerLogin);
+  const payload = await response.json();
+  assert.equal(response.status, 429);
+  assert.equal(payload.email, undefined);
+  assert.equal(payload.access_token, undefined);
+  assert.doesNotMatch(JSON.stringify(payload), /internal limit/);
+  assert.equal(h.calls.length, 2);
+});
+
+test("observer activation creation throttling is not presented as server outage", async () => {
+  const h = observerLoginHarness([
+    { status: 200, body: observerUnbound },
+    { status: 429 },
+    { status: 200, body: observerUnbound }
+  ]);
+  const response = await h.post(observerLogin);
+  assert.equal(response.status, 429);
+  assert.equal(h.calls.length, 3);
+  assert.equal((await response.json()).access_token, undefined);
+});
+
+test("observer existing account login keeps its permitted token flow", async () => {
+  const h = observerLoginHarness([
+    { status: 200, body: observerBound },
+    { status: 200, body: {
+      user: { id: observerBound.user_id },
+      access_token: "synthetic-access", refresh_token: "synthetic-refresh"
+    } }
+  ]);
+  const response = await h.post(observerLogin);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    access_token: "synthetic-access", refresh_token: "synthetic-refresh"
+  });
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(h.calls.length, 2);
+});
+
+test("observer invalid account and invalid password have indistinguishable errors", async () => {
+  const missing = observerLoginHarness([
+    { status: 200, body: null },
+    { status: 400, body: { error: "invalid credentials" } }
+  ]);
+  const incorrect = observerLoginHarness([
+    { status: 200, body: observerBound },
+    { status: 400, body: { error: "invalid credentials" } }
+  ]);
+  const a = await missing.post(observerLogin);
+  const b = await incorrect.post(observerLogin);
+  assert.equal(a.status, 401);
+  assert.equal(b.status, 401);
+  assert.deepEqual(await a.json(), await b.json());
+});
+
+test("observer rejects malformed input, unknown origin and GET before upstream access", async () => {
+  const h = observerLoginHarness();
+  assert.equal((await h.post({ login: "?", password: "synthetic" })).status, 400);
+  assert.equal((await h.post(observerLogin, { origin: "https://untrusted.invalid" })).status, 403);
+  assert.equal((await h.post({}, { method: "GET" })).status, 405);
+  assert.equal(h.calls.length, 0);
+});
+
+test("observer client handles 429 without exposing upstream details", () => {
+  const source = read("practicum-observer.js");
+  assert.doesNotThrow(() => new Script(source));
+  assert.match(source, /status === 429/);
+  assert.match(source, /로그인 시도가 많습니다/);
+  assert.match(source, /password\.value = ""/);
+});
+
+
+test("activation membership lookup throttling reports 429, not a false cohort denial", async () => {
+  const h = inviteHarness({ responses: [
+    { status: 200, body: { access_token: "synthetic-access", refresh_token: "synthetic-refresh" } },
+    { status: 429, body: { message: "private membership detail" } }
+  ] });
+  const response = await h.post({
+    action: "activate", tokenHash: "synthetic-token", type: "invite",
+    password: "SyntheticStrong2027!"
+  }, { auth: null });
+  assert.equal(response.status, 429);
+  const result = await response.json();
+  assert.match(result.error, /인증 요청/);
+  assert.equal(result.access_token, undefined);
+  assert.equal(result.refresh_token, undefined);
+  assert.equal(h.calls.length, 2);
+  assert.doesNotMatch(JSON.stringify(result), /private membership detail/);
+});
+
+test("activation password update throttling reports 429 without exposing session tokens", async () => {
+  const h = inviteHarness({ responses: [
+    { status: 200, body: { access_token: "synthetic-access", refresh_token: "synthetic-refresh" } },
+    { status: 200, body: [{ id: "synthetic-trainee-cohort" }] },
+    { status: 429, body: { message: "private auth detail" } }
+  ] });
+  const response = await h.post({
+    action: "activate", tokenHash: "synthetic-token", type: "recovery",
+    password: "SyntheticStrong2027!"
+  }, { auth: null });
+  assert.equal(response.status, 429);
+  const result = await response.json();
+  assert.match(result.error, /인증 요청/);
+  assert.equal(result.access_token, undefined);
+  assert.equal(result.refresh_token, undefined);
+  assert.equal(h.calls.length, 3);
+  assert.doesNotMatch(JSON.stringify(result), /private auth detail/);
+});

@@ -158,3 +158,29 @@ test("staff token refresh failure locks management until access can be checked a
   await expect(page.locator("#access-check")).toBeHidden();
   await expect(page.locator("#identity")).toContainText("검증용 직원");
 });
+
+
+test("observer logout propagates to both observer views without ending staff or trainee sessions", async ({ page, context }) => {
+  await seed(page, ["staff", "trainee", "observer"]);
+  const observerTrainee = await context.newPage();
+  const staff = await context.newPage();
+  const trainee = await context.newPage();
+  await page.goto("/admin.html?mode=observer");
+  await observerTrainee.goto("/trainee.html?mode=observer");
+  await staff.goto("/admin.html");
+  await trainee.goto("/trainee.html");
+  await expect(page.getByText("fixture-observer", { exact: false })).toBeVisible();
+  await expect(observerTrainee.getByText("fixture-observer", { exact: false })).toBeVisible();
+  await expect(staff.locator("#app")).toBeVisible();
+  await expect(trainee.getByText("가상 실습생", { exact: false }).first()).toBeVisible();
+
+  await page.getByRole("button", { name: "로그아웃", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "운영 점검 로그인" })).toBeVisible();
+  await expect(observerTrainee.getByRole("heading", { name: "운영 점검 로그인" })).toBeVisible();
+  await expect(page.getByText("fixture-observer", { exact: false })).toHaveCount(0);
+  await expect(observerTrainee.getByText("fixture-observer", { exact: false })).toHaveCount(0);
+  await expect(staff.locator("#app")).toBeVisible();
+  await expect(trainee.getByText("가상 실습생", { exact: false }).first()).toBeVisible();
+  expect(await page.evaluate(k => [localStorage.getItem(k.staff), localStorage.getItem(k.trainee), localStorage.getItem(k.observer)], keys))
+    .toEqual(["active", "active", null]);
+});

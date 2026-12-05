@@ -48,6 +48,11 @@ Deno.serve(async request => {
     const resolve = async () => {
       const result = await post("/rest/v1/rpc/practicum_observer_login_target", service,
         { p_login: login, p_digest: digest });
+      if (result.status === 429) {
+        const error = new Error("Observer lookup rate limited");
+        error.status = 429;
+        throw error;
+      }
       if (!result.ok) throw new Error("Observer lookup unavailable");
       return result.json();
     };
@@ -72,7 +77,7 @@ Deno.serve(async request => {
     if (session.user?.id !== target.user_id || typeof session.access_token !== "string" || !session.access_token ||
       typeof session.refresh_token !== "string" || !session.refresh_token) return reply(401, invalid);
     return reply(200, { access_token: session.access_token, refresh_token: session.refresh_token });
-  } catch {
-    return reply(503, unavailable);
+  } catch (error) {
+    return error?.status === 429 ? reply(429, throttled) : reply(503, unavailable);
   }
 });
