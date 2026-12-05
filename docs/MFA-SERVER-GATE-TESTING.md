@@ -21,10 +21,10 @@ Supabase 공식 가이드는 JWT의 `session_id`를 `auth.sessions` 행과 대�
 | 파일 | 역할 |
 |---|---|
 | `supabase/tests/isolated/high-risk-aal2-candidate.sql` | 세션/권한/AAL 결합검사 후보, `SECURITY DEFINER` 및 `search_path=''` 고정 |
-| `supabase/tests/isolated/high-risk-aal2-test.sql` | PostgreSQL 17용 합성 사용자·세션·JWT 테스트 (20개 명시 검증) |
+| `supabase/tests/isolated/high-risk-aal2-test.sql` | PostgreSQL 17용 합성 사용자·세션·JWT 테스트 (22개 명시 검증) |
 | `.github/workflows/bridge-db-isolated.yml` | 독립 DB Gate 자동 실행. 격리 DB명 외에는 시험 자체를 거부 |
 
-포함된 20개 검증은 스키마/함수 공개권한 5개, 정상 AAL2 승인, JWT AAL1/누락, 세션 식별 누락·오형식·미등록·타 사용자 세션, 데이터베이스 AAL1, 만료 세션, 비활성 최고관리자, 일반 열람자, 미등록 계정, 사용자 정보 누락, **폐기 세션**, 격리 DB 데이터 변경 범위 확인으로 구성한다.
+포함된 22개 검증은 스키마/함수 공개권한 5개, 정상 AAL2 승인, JWT AAL1/누락, 세션 식별 누락·오형식·미등록·타 사용자 세션, 데이터베이스 AAL1, 만료 세션, 비활성 최고관리자, 일반 열람자, 미등록 계정, 사용자 정보 누락, **폐기 세션**, **실시간 직원 상태·역할 변경**, 격리 DB 데이터 변경 범위 확인으로 구성한다.
 
 테스트에서 Auth JWT는 **서명되지 않은 합성 입력**으로 SQL 상태를 모사하고, 함수 결과만 검사한다. 진짜 Supabase Auth 인프라·기기·이메일 전송을 확인하지 않는다. 운영 테이블·실습생 데이터 또는 Auth 세션을 읽거나 변경하지 않는다.
 
