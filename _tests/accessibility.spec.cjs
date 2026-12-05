@@ -54,3 +54,32 @@ test("mobile practicum navigation and metric grids adapt at 390 and 320 CSS pixe
     expect(metrics.documentOverflow).toBe(false);
   }
 });
+
+test("shared dashboard status semantics retain text and readable contrast", async ({page})=>{
+  await page.goto("/trainee.html?mode=observer",{waitUntil:"domcontentloaded"});
+  await expect(page.getByText("역할별 가상 체험",{exact:false}).first()).toBeVisible();
+  const styles=await page.evaluate(()=>{
+    const root=document.createElement("section");
+    root.className="pr-app pr-panel";
+    document.querySelector("main").append(root);
+    const statuses=["missing","scheduled","draft","submitted","invited","registered","reviewed","active","changes","unlinked","revoked"];
+    const rgb=value=>value.match(/[\d.]+/g).slice(0,3).map(Number);
+    const luminance=value=>rgb(value).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+      .reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+    return statuses.map(status=>{
+      const badge=window.EorapPracticum.badge(status);
+      root.append(badge);
+      const css=getComputedStyle(badge),a=luminance(css.color),b=luminance(css.backgroundColor);
+      return {status,label:badge.textContent,bg:css.backgroundColor,fg:css.color,contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+    });
+  });
+  const by=status=>styles.find(s=>s.status===status);
+  expect(by("submitted").label).toBe("검토 대기");
+  expect(by("reviewed").label).toBe("검토 완료");
+  expect(by("revoked").label).toBe("접근 중지");
+  expect(by("submitted").bg).not.toBe(by("reviewed").bg);
+  expect(by("changes").bg).not.toBe(by("revoked").bg);
+  expect(by("draft").bg).toBe(by("submitted").bg);
+  expect(by("reviewed").bg).toBe(by("active").bg);
+  for(const style of styles)expect(style.contrast,style.status).toBeGreaterThanOrEqual(4.5);
+});
