@@ -10,7 +10,9 @@ const { setTimeout: delay } = require("node:timers/promises");
 const root = resolve(__dirname, "..");
 const cfg = "window.EORAPSHOW_CONFIG = {url:'https://bridge-fixture.supabase.co',publishableKey:'sb_publishable_fixture'};";
 const sdk = "window.supabase = { createClient() { return {" +
-  "auth:{ getSession:async()=>({data:{session:{}}}), onAuthStateChange(){} }," +
+  "auth:{ getSession:async()=>({data:{session:{}}})," +
+  "getUser:async()=>({data:{user:{id:'synthetic-observer-user'}}})," +
+  "onAuthStateChange(){} }," +
   "async rpc(name, args) {" +
   "if(name==='practicum_observer_access') return {data:{login_id:'fixture',scope_name:'재단 전체'}};" +
   "if(name!=='practicum_observer_overview') throw new Error(name);" +
