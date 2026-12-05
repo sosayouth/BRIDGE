@@ -1,0 +1,75 @@
+name: BRIDGE Isolated NFC QR Attendance Gate
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - backend/eorapshow_practicum_attendance.sql
+      - scripts/render-attendance-original.cjs
+      - supabase/tests/isolated/attendance-nfc-prerequisites.sql
+      - supabase/tests/isolated/attendance-nfc-corrections-test.sql
+      - .github/workflows/bridge-attendance-isolated.yml
+  push:
+    branches: [main]
+    paths:
+      - backend/eorapshow_practicum_attendance.sql
+      - scripts/render-attendance-original.cjs
+      - supabase/tests/isolated/attendance-nfc-prerequisites.sql
+      - supabase/tests/isolated/attendance-nfc-corrections-test.sql
+      - .github/workflows/bridge-attendance-isolated.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  attendance:
+    name: Original attendance SQL on disposable PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-fixture-only
+          POSTGRES_DB: bridge_attendance_fixture
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bridge_attendance_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+
+      - name: Render reviewed original private attendance function bodies
+        run: |
+          set -euo pipefail
+          node scripts/render-attendance-original.cjs > /tmp/bridge-attendance-original.sql
+          test -s /tmp/bridge-attendance-original.sql
+          if grep -Eq 'https://|SUPABASE_URL|SUPABASE_SERVICE_ROLE_KEY' /tmp/bridge-attendance-original.sql; then
+            echo "::error::Unexpected hosted API reference in isolated original SQL."
+            exit 1
+          fi
+
+      - name: Run isolated NFC QR and attendance correction regression
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          for file in \
+            supabase/tests/isolated/attendance-nfc-prerequisites.sql \
+            /tmp/bridge-attendance-original.sql \
+            supabase/tests/isolated/attendance-nfc-corrections-test.sql; do
+            docker cp "$file" "$FIXTURE_CONTAINER:/tmp/$(basename "$file")"
+            docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_attendance_fixture \
+              -v ON_ERROR_STOP=1 -f "/tmp/$(basename "$file")"
+          done

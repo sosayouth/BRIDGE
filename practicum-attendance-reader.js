@@ -37,6 +37,9 @@
     try {
       const url = new URL(value);
       if (url.protocol !== "https:" || url.origin !== portal.origin || url.pathname !== portal.pathname) return null;
+      // The official fixed QR/NFC address contains only its institution tag.
+      // Ignore URLs with embedded credentials, activation fragments or unrelated parameters.
+      if (url.username || url.password || url.hash || [...url.searchParams.keys()].some(key => key !== "attendance")) return null;
       const tags = url.searchParams.getAll("attendance");
       return tags.length === 1 && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(tags[0]) ? tags[0] : null;
     } catch { return null; }
