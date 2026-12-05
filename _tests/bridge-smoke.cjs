@@ -767,3 +767,88 @@ test("admin irreversible purge still obtains preview, confirms cohort and binds 
   assert.match(source, /control\.disabled=true/);
   assert.match(source, /control\.disabled=false/);
 });
+
+
+function adminPurgeFixture({ role = "super_admin", confirmation = true, typedName = "2027 겨울 현장실습" } = {}) {
+  const src = read("admin.js");
+  const begin = src.indexOf("  async function deleteCohort(");
+  const finish = src.indexOf("  function cohortView(", begin);
+  assert.ok(begin >= 0 && finish > begin, "real admin purge handler is present");
+  const calls = [], messages = [], prompts = [];
+  const impact = { people: 2, enrollments: 2, attendance: 4, attendance_requests: 0,
+    work_items: 3, files: 1 };
+  const state = {
+    profile: { role, institution_id: "synthetic-center" },
+    db: { rpc: async (name, params) => {
+      calls.push({ name, params });
+      if (name === "practicum_cohort_purge_preview") return { data: impact, error: null };
+      return { data: true, error: null };
+    } }
+  };
+  const window = {
+    confirm: () => confirmation,
+    prompt: message => { prompts.push(message); return typedName; }
+  };
+  let loads = 0;
+  const run = runInNewContext("(" + src.slice(begin, finish).trim() + ")", {
+    state, window, centerName: () => "검증 기관", canDeleteCohort: () => true,
+    message: (value, error) => messages.push({ value, error }),
+    load: async () => { loads++; },
+    $: () => ({ classList: { contains: () => false } })
+  });
+  const cohort = { id: "synthetic-cohort", name: "2027 겨울 현장실습",
+    year: 2027, institution_id: "synthetic-center" };
+  const control = { disabled: false };
+  return { run: () => run(cohort, control), calls, messages, prompts, impact, control,
+    loads: () => loads };
+}
+
+test("irreversible purge does not invoke destructive RPC for a cancelled confirmation", async () => {
+  const fixture = adminPurgeFixture({ confirmation: false });
+  await fixture.run();
+  assert.deepEqual(fixture.calls.map(x => x.name), ["practicum_cohort_purge_preview"]);
+  assert.equal(fixture.prompts.length, 0);
+  assert.equal(fixture.control.disabled, false);
+});
+
+test("irreversible purge does not invoke destructive RPC if name confirmation is cancelled", async () => {
+  const fixture = adminPurgeFixture({ typedName: null });
+  await fixture.run();
+  assert.deepEqual(fixture.calls.map(x => x.name), ["practicum_cohort_purge_preview"]);
+  assert.equal(fixture.prompts.length, 1);
+  assert.equal(fixture.control.disabled, false);
+});
+
+test("irreversible purge rejects mismatched cohort name without modifying data", async () => {
+  const fixture = adminPurgeFixture({ typedName: "다른 실습차수" });
+  await fixture.run();
+  assert.deepEqual(fixture.calls.map(x => x.name), ["practicum_cohort_purge_preview"]);
+  assert.match(fixture.messages.at(-1)?.value, /차수명이 일치하지 않아 영구 삭제 요청을 취소했습니다/);
+  assert.equal(fixture.loads(), 0);
+  assert.equal(fixture.control.disabled, false);
+});
+
+test("irreversible purge retains impact snapshot on exact name confirmation", async () => {
+  const fixture = adminPurgeFixture();
+  await fixture.run();
+  assert.deepEqual(fixture.calls.map(x => x.name),
+    ["practicum_cohort_purge_preview", "practicum_purge_cohort"]);
+  assert.equal(fixture.calls[1].params.p_name, "2027 겨울 현장실습");
+  assert.equal(JSON.stringify(fixture.calls[1].params.p_expected_impact),
+    JSON.stringify(fixture.impact));
+  assert.equal(fixture.loads(), 1);
+  assert.equal(fixture.control.disabled, false);
+});
+
+test("ordinary institution cohort deletion requires original confirmation only", async () => {
+  const fixture = adminPurgeFixture({ role: "institution_admin" });
+  await fixture.run();
+  assert.deepEqual(fixture.calls.map(x => x.name), ["practicum_delete_cohort"]);
+  assert.equal(fixture.prompts.length, 0);
+  assert.equal(fixture.control.disabled, false);
+});
+
+test("published administrator script reference is advanced for typed purge confirmation", () => {
+  assert.match(read("admin.html"), /admin\.js\?v=1\.17/);
+  assert.match(read("admin.js"), /window\.prompt\("영구 삭제는 되돌릴 수 없습니다/);
+});

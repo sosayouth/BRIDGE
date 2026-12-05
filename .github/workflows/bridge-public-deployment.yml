@@ -32,7 +32,7 @@ jobs:
           for attempt in 1 2 3 4 5 6 7 8; do
             echo "Checking public Pages propagation (attempt ${attempt}/8)"
             available=true
-            for asset in index.html admin.html trainee.html trainee.js practicum-observer.js; do
+            for asset in index.html admin.html admin.js trainee.html trainee.js practicum-observer.js; do
               if ! curl --fail --silent --show-error --location \
                   --header "Cache-Control: no-cache" \
                   --retry 1 --retry-delay 3 \
@@ -50,6 +50,8 @@ jobs:
             if [[ "${available}" == true ]] \
                && grep -Fq 'trainee.js?v=18' /tmp/bridge-public-smoke/trainee.html \
                && grep -Fq 'practicum-observer.js?v=4' /tmp/bridge-public-smoke/admin.html \
+               && grep -Fq 'admin.js?v=1.17' /tmp/bridge-public-smoke/admin.html \
+               && grep -Fq '차수명이 일치하지 않아 영구 삭제 요청을 취소했습니다.' /tmp/bridge-public-smoke/admin.js \
                && grep -Fq 'practicum-observer.js?v=4' /tmp/bridge-public-smoke/trainee.html \
                && grep -Fq 'checkObserverAccess' /tmp/bridge-public-smoke/practicum-observer.js \
                && grep -Fq '운영 점검 권한 확인 필요' /tmp/bridge-public-smoke/practicum-observer.js \
@@ -76,8 +78,8 @@ jobs:
             echo "### Public deployment smoke passed"
             echo ""
             echo "- Public GitHub Pages: ${base}/"
-            echo "- Entry files: index, admin, trainee, trainee.js, practicum-observer.js"
-            echo "- Trainee script cache: v18, observer script cache: v4"
+            echo "- Entry files: index, admin, admin.js, trainee, trainee.js, practicum-observer.js"
+            echo "- Trainee script cache: v18, observer script cache: v4, admin script cache: v1.17"
             echo "- Token-only setup labels: present"
             echo "- Legacy shared code: absent"
             echo ""
