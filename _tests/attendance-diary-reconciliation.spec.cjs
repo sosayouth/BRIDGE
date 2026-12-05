@@ -137,10 +137,28 @@ test("client uses read-only attendance_report RPC, and does not introduce a comp
   assert.match(admin,/practicum-attendance-audit\.js\?v=1/);
   assert.match(admin,/practicum-attendance\.js\?v=6/);
   assert.match(trainee,/practicum-attendance\.js\?v=6/);
-  assert.match(admin,/practicum-ui\.js\?v=7/);
-  assert.match(trainee,/practicum-ui\.js\?v=7/);
+  assert.match(admin,/practicum-ui\.js\?v=8/);
+  assert.match(trainee,/practicum-ui\.js\?v=8/);
   assert.match(attendance,/출결·일지 불일치 점검/);
   assert.match(attendance,/rpc\(db, "attendance_report"/);
   assert.match(attendance,/공식 이수 확정이 아닙니다/);
   assert.doesNotMatch(attendance,/rpc\(db, "practicum_certify"|rpc\(db, "attendance_certify"/);
+});
+
+test("cohort goal above 130h is reflected consistently; lower or invalid target never reduces the minimum",()=>{
+  const {confirmedPractice}=uiFixture();
+  const rows=days130().map(x=>({day:x.day,status:"reviewed",minutes:x.minutes}));
+  const higher=confirmedPractice(rows,"2026-12-05",8400);
+  assert.equal(higher.targetMinutes,8400);
+  assert.equal(higher.minutes,7800);
+  assert.match(higher.shortfall,/10시간 부족/);
+  assert.equal(confirmedPractice(rows,"2026-12-05",1800).targetMinutes,7800);
+  assert.equal(confirmedPractice(rows,"2026-12-05",NaN).targetMinutes,7800);
+  assert.equal(confirmedPractice(rows,"2026-12-05",7800).shortfall,"");
+  const trainee=fs.readFileSync(path.join(root,"trainee.js"),"utf8");
+  const review=fs.readFileSync(path.join(root,"practicum-review.js"),"utf8");
+  assert.match(trainee,/confirmedPractice\(eligible, today, target\)/);
+  assert.match(trainee,/meter\.max = targetMinutes/);
+  assert.match(trainee,/일별 시간 또는 중복 기록 확인 필요/);
+  assert.match(review,/confirmedPractice\(records, today, cohort\.target_hours \* 60\)/);
 });
