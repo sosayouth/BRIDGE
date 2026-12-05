@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const { el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, versionList,
-    printBundle, showPrint, formatMinutes, practiceStandards, confirmedPractice, plannedPractice, reviewQueue } = window.EorapPracticum;
+    printBundle, showPrint, formatMinutes, practiceStandards, confirmedPractice, plannedPractice, reviewQueue, cohortOverview } = window.EorapPracticum;
   const names = {
     missing: "미작성", draft: "임시저장", submitted: "검토 대기",
     changes: "보완 요청", reviewed: "검토 완료", scheduled: "예정"
@@ -158,6 +158,7 @@
     }
     function render() {
       const tabs = [["progress", "일지·보고서 검토"]];
+      if (state.board.can_manage) tabs.unshift(["overview", "차수 운영현황"]);
       if (state.board.can_manage) tabs.push(["prepare", "실습 준비"], ["access", "실습생 등록·계정"],
         ["calendar", "실습일·일지 마감"], ["reports", "제출할 보고서 설정"]);
       if (state.board.can_manage && attendance) tabs.push(["attendance", "출석·퇴근 기록"]);
@@ -178,11 +179,56 @@
         if (state.tab === key) item.setAttribute("aria-current", "page");
         nav.append(item);
       });
-      const view = { progress, prepare, access, calendar, reports, closeout,
+      const view = { overview, progress, prepare, access, calendar, reports, closeout,
         attendance: () => attendance.managerPanel({ db, cohort, table, roster: state.board.roster,
           institution: centers.find(([id]) => id === cohort.institution_id)?.[1], selection: attendanceSelection })
       }[state.tab];
       body.replaceChildren(nav, view());
+    }
+
+    function overview() {
+      const data = cohortOverview({...state.board, end_date:cohort.end_date}, cohort.target_hours * 60);
+      if (!data) return panel(el("p", "운영현황 조회 권한이 없습니다.", "pr-muted"));
+      const pct = (n,d) => d > 0 ? (n/d*100).toFixed(1) + "%" : "—";
+      const go = (tab, learner = "", filter = "") => {
+        Object.assign(state,{tab, learner, kind:"", filter, reviewOnly:false, page:0});
+        render();
+        heading.focus();
+      };
+      const stats = [
+        ["계정 연결", data.connected + " / " + data.learners + "명"],
+        ["지도자 미지정", data.reviewerMissing + "명"],
+        ["개인별 목표시간 달성률", pct(data.cappedMinutes,data.targetMinutes)],
+        ["개인별 부족시간 합계", formatMinutes(data.shortfallMinutes)],
+        ["제출 이력 비율", pct(data.submitted,data.expected)],
+        ["검토 완료 비율", pct(data.reviewed,data.expected)],
+        ["검토대기 / 장기대기", data.pending + " / " + data.longWait + "건"],
+        ["확인 필요 실습생", data.needsReview + "명"]
+      ];
+      const summary = panel(el("h3","차수 운영현황"),
+        el("p","조회 시점의 등록 자료 기준입니다. 제출·검토 비율의 분모는 당일까지 등록된 일지와 배정 보고서이며, 초과 실습시간은 다른 실습생의 부족시간을 상쇄하지 않습니다.", "pr-muted"),
+        layout("pr-grid",...stats.map(([title,value])=>layout("pr-stat",el("span",title),el("strong",value)))),
+        el("p","시간·일수 수치 기준 도달 " + data.numericReached + " / " + data.learners +
+          "명 · 기한 경과 " + data.overdue + "건 · 보완 요청 " + data.changes + "건", "pr-note"),
+        layout("pr-row",button("현황 새로고침",event=>run(fetchBoard,event.currentTarget)),
+          button("계정·지도자 관리",()=>go("access")),button("전체 검토대기",()=>go("progress","","submitted")),
+          button("실습 마감 점검",()=>go("closeout")),
+          ...(attendance ? [button("출결·정정 확인",()=>go("attendance"))] : [])));
+      const priority = panel(el("h3","실습생별 확인사항"),
+        el("p","확인사항이 많은 실습생부터 표시합니다. 진행 중인 실습의 목표시간 미달 자체는 이상으로 분류하지 않습니다. 출결 및 공식 행정증빙은 별도 확인이 필요합니다.", "pr-muted"));
+      const flagged = data.rows.filter(row=>row.flags.length);
+      if (flagged.length) priority.append(table(["실습생","확인 시간 / 목표","확인사항","업무"],flagged,row=>[
+        row.person.name,formatMinutes(row.totals.minutes)+" / "+formatMinutes(row.totals.targetMinutes),
+        row.flags.join(" · "),button("진행 상황 보기",()=>go("progress",row.person.id))
+      ]));
+      else priority.append(el("p",data.learners ? "현재 집계 기준에서 별도 확인사항이 없습니다." : "등록된 실습생이 없습니다.", "pr-muted"));
+      const workload = panel(el("h3","지도자별 검토대기"),
+        el("p","실습생의 지정 지도자 기준 배정 건수입니다. 공동 검토권한이나 실제 개인별 처리 실적을 뜻하지 않습니다. 72시간은 내부 점검용 안내 기준입니다.", "pr-muted"));
+      if(data.reviewers.length) workload.append(table(["지도자","배정 실습생","검토대기","72시간 이상","제출시각 확인"],data.reviewers,row=>[
+        row.name,row.learners+"명",row.pending+"건",row.longWait+"건",row.unknownWait+"건"
+      ]));
+      else workload.append(el("p","배정된 실습생이 없습니다.","pr-muted"));
+      return layout("",summary,priority,workload);
     }
 
     function prepare() {
