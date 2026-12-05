@@ -69,13 +69,13 @@ create table fixture.high_risk_records(id text primary key);
 insert into fixture.high_risk_records values('synthetic-a'),('synthetic-b');
 create function public.practicum_purge_fixture(p_record text)
 returns boolean language plpgsql security definer set search_path = ''
-as $
+as $fixture_body$
 begin
   if not private.practicum_high_risk_aal2_allowed() then return false; end if;
   delete from fixture.high_risk_records where id=p_record;
   return found;
 end
-$;
+$fixture_body$;
 revoke all on function public.practicum_purge_fixture(text) from public;
 grant execute on function public.practicum_purge_fixture(text) to authenticated;
 
