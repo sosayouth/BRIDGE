@@ -64,7 +64,23 @@ window.supabase = { createClient(url, publicKey, options = {}) {
         },
         getAuthenticatorAssuranceLevel: async () => ({
           data: { currentLevel: localStorage.getItem("fixture-mfa-aal")||"aal1" },error:null
-        })
+        }),
+        challenge: async ({factorId}) => {
+          window.__bridgeFixture.challengeCount=(window.__bridgeFixture.challengeCount||0)+1;
+          window.__bridgeFixture.lastChallengedFactor=factorId;
+          if(localStorage.getItem("fixture-mfa-challenge-offline")==="1")
+            return {data:null,error:{message:"synthetic challenge failure"}};
+          return {data:{id:"synthetic-challenge-"+window.__bridgeFixture.challengeCount},error:null};
+        },
+        verify: async ({factorId,challengeId,code}) => {
+          window.__bridgeFixture.verifyCount=(window.__bridgeFixture.verifyCount||0)+1;
+          if(!active()||!challengeId||code!=="654321"||
+            factorId!==window.__bridgeFixture.lastChallengedFactor)
+            return {data:null,error:{message:"synthetic verification failure"}};
+          localStorage.setItem("fixture-mfa-aal","aal2");
+          emit("TOKEN_REFRESHED");
+          return {data:{},error:null};
+        }
       },
       onAuthStateChange(fn) { handlers.add(fn); return { data: { subscription: { unsubscribe(){handlers.delete(fn);} } } }; },
       signOut: async () => { localStorage.removeItem(key); emit("SIGNED_OUT"); return { error: null }; }
@@ -348,4 +364,118 @@ test("MFA readiness blocks immediately if the currently signed-in admin role was
   await expect(page.locator("#access-check")).toBeVisible();
   await expect(page.locator("#app")).toBeHidden();
   expect(await page.evaluate(() => window.__bridgeFixture.mfaCalls || 0)).toBe(0);
+});
+
+
+test("optional MFA step-up is not invoked when checking current security status", async ({ page }) => {
+  await seed(page, ["staff"]);
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-staff-role","super_admin");
+    localStorage.setItem("fixture-mfa-verified","2");
+  });
+  await page.goto("/admin.html");
+  await page.getByRole("button", { name: "계정 보안 점검" }).click();
+  await page.getByRole("button", { name: "현재 MFA 상태 확인" }).click();
+  await expect(page.getByRole("button", { name: "등록된 인증 앱으로 추가 인증" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "현재 세션 추가 인증" })).toHaveCount(0);
+  expect(await page.evaluate(() => [window.__bridgeFixture.challengeCount || 0,window.__bridgeFixture.verifyCount || 0]))
+    .toEqual([0,0]);
+});
+
+test("admin may explicitly step up a verified backup factor from AAL1 to AAL2", async ({ page }) => {
+  await seed(page, ["staff"]);
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-staff-role","super_admin");
+    localStorage.setItem("fixture-mfa-verified","2");
+  });
+  await page.goto("/admin.html");
+  await page.getByRole("button", { name: "계정 보안 점검" }).click();
+  await page.getByRole("button", { name: "현재 MFA 상태 확인" }).click();
+  await page.getByRole("button", { name: "등록된 인증 앱으로 추가 인증" }).click();
+  await page.getByLabel("인증 앱 선택").selectOption("1");
+  await page.getByLabel("인증 앱의 6자리 코드").fill("654321");
+  await page.getByRole("button", { name: "추가 인증 확인" }).click();
+  await expect(page.locator("#content")).toContainText("현재 세션 인증수준 AAL2");
+  await expect(page.locator("#content")).toContainText("서버 중요 RPC의 MFA 강제: 미적용");
+  await expect(page.getByRole("heading", { name: "현재 세션 추가 인증" })).toHaveCount(0);
+  expect(await page.evaluate(() => [
+    window.__bridgeFixture.lastChallengedFactor,
+    window.__bridgeFixture.challengeCount,
+    window.__bridgeFixture.verifyCount,
+    localStorage.getItem("fixture-mfa-aal")
+  ])).toEqual(["synthetic-private-factor-1",1,1,"aal2"]);
+  expect(await page.evaluate(() => [localStorage,sessionStorage].some(store =>
+    Object.keys(store).some(key => String(store.getItem(key)).includes("654321"))))).toBe(false);
+});
+
+test("MFA step-up incorrect code is rejected and the input is cleared before retry", async ({ page }) => {
+  await seed(page, ["staff"]);
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-staff-role","super_admin");
+    localStorage.setItem("fixture-mfa-verified","1");
+  });
+  await page.goto("/admin.html");
+  await page.getByRole("button", { name: "계정 보안 점검" }).click();
+  await page.getByRole("button", { name: "현재 MFA 상태 확인" }).click();
+  await page.getByRole("button", { name: "등록된 인증 앱으로 추가 인증" }).click();
+  await page.getByLabel("인증 앱의 6자리 코드").fill("999999");
+  await page.getByRole("button", { name: "추가 인증 확인" }).click();
+  await expect(page.getByText("추가 인증을 완료하지 못했습니다.", { exact: false })).toBeVisible();
+  await expect(page.getByLabel("인증 앱의 6자리 코드")).toHaveValue("");
+  await expect(page.locator("#content")).toContainText("현재 세션 인증수준 AAL1");
+  await page.getByLabel("인증 앱의 6자리 코드").fill("654321");
+  await page.getByRole("button", { name: "추가 인증 확인" }).click();
+  await expect(page.locator("#content")).toContainText("현재 세션 인증수준 AAL2");
+  expect(await page.evaluate(() => window.__bridgeFixture.challengeCount)).toBe(2);
+});
+
+test("MFA step-up cancellation makes no challenge or verification calls", async ({ page }) => {
+  await seed(page, ["staff"]);
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-staff-role","super_admin");
+    localStorage.setItem("fixture-mfa-verified","1");
+  });
+  await page.goto("/admin.html");
+  await page.getByRole("button", { name: "계정 보안 점검" }).click();
+  await page.getByRole("button", { name: "현재 MFA 상태 확인" }).click();
+  await page.getByRole("button", { name: "등록된 인증 앱으로 추가 인증" }).click();
+  await page.getByLabel("인증 앱의 6자리 코드").fill("654321");
+  await page.getByRole("button", { name: "추가 인증 취소" }).click();
+  await expect(page.getByRole("heading", { name: "현재 세션 추가 인증" })).toHaveCount(0);
+  expect(await page.evaluate(() => [
+    window.__bridgeFixture.challengeCount || 0, window.__bridgeFixture.verifyCount || 0
+  ])).toEqual([0,0]);
+});
+
+test("MFA step-up never verifies a code when administrator authorization is revoked", async ({ page }) => {
+  await seed(page, ["staff"]);
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-staff-role","super_admin");
+    localStorage.setItem("fixture-mfa-verified","1");
+  });
+  await page.goto("/admin.html");
+  await page.getByRole("button", { name: "계정 보안 점검" }).click();
+  await page.getByRole("button", { name: "현재 MFA 상태 확인" }).click();
+  await page.getByRole("button", { name: "등록된 인증 앱으로 추가 인증" }).click();
+  await page.evaluate(() => localStorage.setItem("fixture-staff-role","viewer"));
+  await page.getByLabel("인증 앱의 6자리 코드").fill("654321");
+  await page.getByRole("button", { name: "추가 인증 확인" }).click();
+  await expect(page.locator("#access-check")).toBeVisible();
+  expect(await page.evaluate(() => [
+    window.__bridgeFixture.challengeCount || 0,window.__bridgeFixture.verifyCount || 0
+  ])).toEqual([0,0]);
+});
+
+test("already AAL2 administrator has no unnecessary step-up form", async ({ page }) => {
+  await seed(page, ["staff"]);
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-staff-role","super_admin");
+    localStorage.setItem("fixture-mfa-verified","2");
+    localStorage.setItem("fixture-mfa-aal","aal2");
+  });
+  await page.goto("/admin.html");
+  await page.getByRole("button", { name: "계정 보안 점검" }).click();
+  await page.getByRole("button", { name: "현재 MFA 상태 확인" }).click();
+  await expect(page.getByRole("button", { name: "등록된 인증 앱으로 추가 인증" })).toHaveCount(0);
+  expect(await page.evaluate(() => window.__bridgeFixture.challengeCount || 0)).toBe(0);
 });
