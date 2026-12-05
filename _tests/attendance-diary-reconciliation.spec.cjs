@@ -137,8 +137,8 @@ test("client uses read-only attendance_report RPC, and does not introduce a comp
   assert.match(admin,/practicum-attendance-audit\.js\?v=2/);
   assert.match(admin,/practicum-attendance\.js\?v=6/);
   assert.match(trainee,/practicum-attendance\.js\?v=6/);
-  assert.match(admin,/practicum-ui\.js\?v=8/);
-  assert.match(trainee,/practicum-ui\.js\?v=8/);
+  assert.match(admin,/practicum-ui\.js\?v=9/);
+  assert.match(trainee,/practicum-ui\.js\?v=9/);
   assert.match(attendance,/출결·일지 불일치 점검/);
   assert.match(attendance,/rpc\(db, "attendance_report"/);
   assert.match(attendance,/공식 이수 확정이 아닙니다/);
