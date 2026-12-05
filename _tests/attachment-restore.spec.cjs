@@ -70,3 +70,39 @@ test("synthetic attachment verification rejects missing, modified and unexpected
     await assert.rejects(()=>verify(restored,saved),{name:"AssertionError"});
   });
 });
+
+// Independent synthetic record references: this checks correspondence, not a hosted DB.
+function verifyReferences(records,entries){
+  const keys=new Set(entries.map(e=>e.key));
+  assert.equal(keys.size,entries.length,"duplicate file manifest key");
+  const references=new Set(),versions=new Set();
+  for(const row of records){
+    assert.ok(typeof row.person==="string"&&row.person.length>0);
+    assert.ok(Number.isSafeInteger(row.version)&&row.version>0);
+    const id=JSON.stringify([row.person,row.version]);
+    assert.ok(!versions.has(id),"duplicate record version");
+    versions.add(id);
+    assert.ok(typeof row.attachment==="string"&&row.attachment.startsWith("synthetic-cohort/"+row.person+"/"),"cross-learner file reference");
+    assert.ok(keys.has(row.attachment),"missing referenced file");
+    references.add(row.attachment);
+  }
+  assert.equal(references.size,keys.size,"unreferenced restored file");
+}
+const recordFixture=[
+  {person:"student-a",version:1,attachment:"synthetic-cohort/student-a/report-v1.bin"},
+  {person:"student-a",version:2,attachment:"synthetic-cohort/student-a/report-v2.bin"},
+  {person:"student-b",version:1,attachment:"synthetic-cohort/student-b/report-v1.bin"}
+];
+test("restored synthetic version references match all recovered attachment paths",async()=>{
+  await rehearsal(async({restored,saved})=>{
+    await verify(restored,saved);
+    const entries=await manifest(restored);
+    verifyReferences(recordFixture,entries);
+    assert.throws(()=>verifyReferences(recordFixture.slice(0,2),entries),/unreferenced/);
+    assert.throws(()=>verifyReferences(recordFixture,entries.slice(0,2)),/missing referenced/);
+    assert.throws(()=>verifyReferences([...recordFixture,recordFixture[0]],entries),/duplicate record version/);
+    const other=recordFixture.map(x=>({...x}));
+    other[0].attachment=recordFixture[2].attachment;
+    assert.throws(()=>verifyReferences(other,entries),/cross-learner/);
+  });
+});
