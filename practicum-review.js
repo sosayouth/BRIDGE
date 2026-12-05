@@ -475,15 +475,39 @@
       const outcome = select([["reviewed", "검토 완료"], ["changes", "보완 요청"]]);
       const note = el("textarea");
       note.maxLength = 4000;
+      let reviewPaused = false;
       const { form, submit } = formSubmit("검토 결과 저장", control => run(async () => {
+        if (reviewPaused) throw new Error("검토 결과를 다시 보내기 전에 최신 제출 상태를 확인해 주세요.");
         if (outcome.value === "changes" && !note.value.trim()) throw new Error("실습생이 보완할 내용을 입력해 주세요.");
-        await rpc(db, "review", {
-          p_work: item.id, p_version: item.version, p_outcome: outcome.value, p_feedback: note.value
-        });
-        await fetchBoard();
+        try {
+          await rpc(db, "review", {
+            p_work: item.id, p_version: item.version, p_outcome: outcome.value, p_feedback: note.value
+          });
+        } catch(error) {
+          reviewPaused = true;
+          checkReview.hidden = false;
+          throw error;
+        }
+        reviewPaused = true;
+        checkReview.hidden = false;
+        try { await fetchBoard(); }
+        catch { say("검토 저장 응답은 확인했으나 최신 목록을 불러오지 못했습니다. 다시 저장하지 말고 현재 처리 상태를 확인해 주세요.", true); return; }
         say("검토 결과를 저장했습니다. 실습생 화면에 반영됩니다.");
       }, control));
-      form.append(field("검토 결과", outcome), field("실습생에게 남길 의견", note), submit);
+      const checkReview = button("검토 처리 상태 확인", event=>run(async()=>{
+        const current = await rpc(db,"item",{p_work:item.id});
+        if (!form.isConnected) return;
+        if (current?.id !== item.id || !Number.isInteger(current.version)) throw new Error("최신 제출 상태를 확인하지 못했습니다.");
+        if (current.version === item.version && current.status === "submitted" && current.can_review === true) {
+          reviewPaused = false;
+          checkReview.hidden = true;
+          say("같은 제출본이 검토 대기 중입니다. 의견을 확인한 뒤 저장해 주세요.");
+        } else {
+          say("제출 또는 검토 상태가 변경되었습니다. 현재 의견을 확인하고 최신 제출본을 다시 열어 주세요.",true);
+        }
+      },event.currentTarget));
+      checkReview.hidden=true;
+      form.append(field("검토 결과", outcome), field("실습생에게 남길 의견", note), submit,checkReview);
       body.append(panel(el("h3", "검토 의견 작성"), form));
     }
 
