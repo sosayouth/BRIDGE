@@ -43,6 +43,32 @@ export function createDemo(today, diaryMinutes) {
     };
   }
 
+  // Disposable training scenario: an incomplete departure, then a correction and manager decision.
+  let correction = { status: "missing", requestedEnd: null, reason: "", note: "" };
+  function requestCorrection(end, reason) {
+    if (!["missing","rejected"].includes(correction.status)) throw new Error("이미 처리 중이거나 승인된 연습 요청입니다.");
+    if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(end) || diaryMinutes("09:00",end,"60") == null || diaryMinutes("09:00",end,"60") <= 0 || !reason.trim())
+      throw new Error("실습 종료 시각과 정정 사유를 확인해 주세요.");
+    correction = {status:"pending",requestedEnd:end,reason:reason.trim(),note:""};
+  }
+  function decideCorrection(outcome,note) {
+    if(correction.status!=="pending"||!["approved","rejected"].includes(outcome))throw new Error("승인 대기 중인 정정 요청을 확인해 주세요.");
+    if(!note.trim())throw new Error("확인 의견을 입력해 주세요.");
+    correction={...correction,status:outcome,note:note.trim()};
+  }
+  const correctionState=()=>structuredClone(correction);
+  function closeoutPractice() {
+    const records=progress().items;
+    const totals=window.EorapPracticum.confirmedPractice(records,today,7800);
+    const outstanding=records.filter(w=>w.status!=="reviewed").length;
+    const reasons=[];
+    if(correction.status!=="approved")reasons.push("출결 정정 확인 필요");
+    if(outstanding)reasons.push("미완료 일지·보고서 "+outstanding+"건");
+    if(totals.shortfall)reasons.push(totals.shortfall);
+    if(totals.checkDays)reasons.push("일별 인정시간 확인 필요");
+    return {totals,outstanding,reasons};
+  }
+
   function writable(work) {
     return work.status === "draft" || work.status === "changes";
   }
@@ -108,7 +134,7 @@ export function createDemo(today, diaryMinutes) {
       return { error: { message: error.message } };
     }
   } };
-  return { person, db, progress, review };
+  return { person, db, progress, review, requestCorrection, decideCorrection, correctionState, closeoutPractice };
 }
 
 export function mountDemo(root, { today, showStudent, leaveStudent }) {
@@ -124,7 +150,7 @@ export function mountDemo(root, { today, showStudent, leaveStudent }) {
   const body = el("div");
   body.tabIndex = -1;
   root.replaceChildren(panel(el("h2", "역할별 가상 체험"),
-    el("p", "역할을 바꾸며 일지와 보고서의 작성, 제출, 보완, 검토, 인쇄를 연습하세요. 기록은 이 화면을 닫으면 지워집니다.", "pr-note"),
+    el("p", "역할을 바꾸며 출결 정정, 일지·보고서 제출·보완·검토, 마감 확인과 인쇄를 연습하세요. 연습 기록은 실제 서버에 저장되지 않으며 화면을 닫으면 지워집니다.", "pr-note"),
     nav, notice), body);
 
   async function switchTo(role, reset = false) {
@@ -153,7 +179,9 @@ export function mountDemo(root, { today, showStudent, leaveStudent }) {
       if (window.confirm("작성한 연습 기록을 초기화하시겠습니까?")) switchTo("student", true);
     }));
     if (activeRole === "student") {
-      showStudent(body, demo);
+      const student = el("div");
+      body.replaceChildren(correctionPanel(),student);
+      showStudent(student, demo);
       return;
     }
     const items = demo.progress().items;
@@ -171,7 +199,50 @@ export function mountDemo(root, { today, showStudent, leaveStudent }) {
     const title = activeRole === "teacher" ? "가상 제출물 검토" : "가상 차수 점검";
     body.replaceChildren(el("h2", title),
       el("p", [demo.person.institution, demo.person.cohort, demo.person.name].join(" · "), "pr-muted"),
-      ...(totals ? [totals] : []), ...cards);
+      ...(totals ? [totals,correctionPanel(),closeoutPanel()] : []), ...cards);
+  }
+
+  function correctionPanel() {
+    const data=demo.correctionState();
+    const labels={missing:"퇴근 미기록",pending:"정정 승인 대기",approved:"정정 승인",rejected:"정정 반려"};
+    const section=panel(el("h3","출결 정정 연습"),el("p","합성 출결 사례 · 실제 출석 기록과 별도입니다.","pr-muted"),
+      el("p","출석 09:00 · 종료 "+(data.status==="approved"?data.requestedEnd:"미기록")),
+      el("p","상태: "+labels[data.status],"pr-note"));
+    if(data.requestedEnd)section.append(el("p","요청 종료 시각: "+data.requestedEnd),el("p","정정 사유: "+data.reason,"pr-safe-text"));
+    if(data.note)section.append(el("p","기관 확인 의견: "+data.note,"pr-safe-text"));
+    const feedback=el("p");feedback.hidden=true;
+    if(activeRole==="student"&&["missing","rejected"].includes(data.status)){
+      const end=el("input");end.type="time";end.value="18:00";
+      const reason=el("textarea");reason.maxLength=500;
+      section.append(field("정정할 종료 시각",end),field("정정 사유",reason),
+        button("연습 정정 요청",()=>{
+          try{demo.requestCorrection(end.value,reason.value);section.replaceWith(correctionPanel());message(notice,"정정 요청을 등록했습니다. 기관관리자 역할에서 확인하세요.");}
+          catch(error){message(feedback,error.message,true);}
+        },true));
+    }
+    if(activeRole==="manager"&&data.status==="pending"){
+      const note=el("textarea");note.maxLength=500;
+      const decide=(outcome,label)=>button(label,()=>{
+        try{demo.decideCorrection(outcome,note.value);render();body.focus();message(notice,"연습 정정 처리를 완료했습니다.");}
+        catch(error){message(feedback,error.message,true);}
+      },outcome==="approved");
+      section.append(field("정정 확인 의견",note),layout("pr-row",decide("approved","연습 정정 승인"),decide("rejected","연습 정정 반려")));
+    }
+    section.append(feedback);
+    return section;
+  }
+  function closeoutPanel(){
+    const {totals,outstanding,reasons}=demo.closeoutPractice();
+    const {formatMinutes,showPrint}=window.EorapPracticum;
+    return panel(el("h3","행정 마감 연습"),
+      el("p","검토 완료 "+totals.days+"일 · "+formatMinutes(totals.minutes)+" / "+formatMinutes(totals.targetMinutes)),
+      el("p","미완료 자료 "+outstanding+"건"),
+      el("p",reasons.length?reasons.join(" · "):"추가 확인 사항 없음",reasons.length?"pr-alert":"pr-note"),
+      el("p","이 연습에는 일부 실습일만 제공됩니다. 130시간 이수 또는 실제 행정처리를 인증하지 않습니다.","pr-muted"),
+      button("연습 마감 점검표 인쇄",()=>showPrint(layout("pr-print-only",layout("pr-attendance-print",
+        el("h1","가상 현장실습 마감 점검표"),el("p","교육용 · 실제 평가서 또는 확인서가 아닙니다."),
+        el("p",demo.person.name+" · "+formatMinutes(totals.minutes)),
+        ...reasons.map(r=>el("p",r)),el("p","평가서 작성·발송 / 공식 이력 등록 / 확인서 발급: 담당자 확인 필요"))))));
   }
 
   function reviewForm(work) {
