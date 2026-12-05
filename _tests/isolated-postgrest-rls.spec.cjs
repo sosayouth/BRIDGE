@@ -325,14 +325,17 @@ test("original BRIDGE diary SQL: attendance, draft, revision, correction, review
   assert.equal(submitted.data.version,1);
   assert.equal((await summary()).data.confirmed_minutes,0,
     "Unreviewed submission must not count toward 130 hours");
-  assert.ok((await save(workId,draft.data.revision,body,true)).status>=400,
-    "Stale revision must not overwrite submitted diary");
+  const staleSave=await save(workId,draft.data.revision,body,true);
+  assert.equal(staleSave.status,422,
+    "Stale revision must yield non-retryable PT422 rather than 40001 retry loop");
   assert.ok((await review(workId,1,"reviewed","Cross institution",tokens.instructorA)).status>=400,
     "Unassigned reviewer must be denied");
 
   const changes=await review(workId,1,"changes","Clarify the activity and learning");
   assert.equal(changes.status,200);
   assert.equal(changes.data.status,"changes");
+  const staleReview=await review(workId,1,"reviewed","Stale review");
+  assert.equal(staleReview.status,422,"Old submitted version must return non-retryable 422");
   assert.equal((await summary()).data.confirmed_minutes,0);
   const updated=await save(workId,changes.data.revision,{
     ...body,learning:"Revised supervised reflection"
