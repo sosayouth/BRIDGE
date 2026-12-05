@@ -1,0 +1,76 @@
+name: BRIDGE Approved Staging Acceptance Boundary
+
+on:
+  workflow_dispatch:
+    inputs:
+      staging_project_ref:
+        description: 'Separate QA Supabase project ref, never the production ref'
+        required: true
+        type: string
+      approval_confirmed:
+        description: 'Authorized QA owner has approved isolated testing and disposal plan'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bridge-approved-staging-acceptance
+  cancel-in-progress: false
+
+jobs:
+  isolated-staging:
+    name: Approved staging-only Auth & anonymous closeout smoke
+    if: ${{ inputs.approval_confirmed == true }}
+    environment: bridge-qa-approval
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BRIDGE_STAGING_URL: ${{ vars.BRIDGE_STAGING_URL }}
+      BRIDGE_STAGING_PROJECT_REF: ${{ vars.BRIDGE_STAGING_PROJECT_REF }}
+      BRIDGE_STAGING_ANON_KEY: ${{ secrets.BRIDGE_STAGING_ANON_KEY }}
+      BRIDGE_STAGING_APPROVED: 'true'
+      EXPECTED_STAGING_PROJECT_REF: ${{ inputs.staging_project_ref }}
+    steps:
+      - name: Check out audited release manifest and safety guard
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+
+      - name: Refuse production, wrong target, and unapproved environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$BRIDGE_STAGING_PROJECT_REF" || "$EXPECTED_STAGING_PROJECT_REF" != "$BRIDGE_STAGING_PROJECT_REF" ]]; then
+            echo "::error::Approved QA project ref does not match requested project."
+            exit 1
+          fi
+          node -e '
+            const {validateTarget}=require("./scripts/check-staging-boundary.cjs");
+            validateTarget({
+              url:process.env.BRIDGE_STAGING_URL,
+              ref:process.env.BRIDGE_STAGING_PROJECT_REF,
+              anonKey:process.env.BRIDGE_STAGING_ANON_KEY,
+              approved:process.env.BRIDGE_STAGING_APPROVED==="true"
+            });
+            process.stdout.write("PASS: approved isolated staging target; production blocked.\n");
+          '
+
+      - name: Verify isolated Auth health and anonymous closeout denial only
+        shell: bash
+        run: node scripts/check-staging-boundary.cjs
+
+      - name: Display manual E2E acceptance gate status (not a pass claim)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/check-auth-acceptance.cjs qa/auth-acceptance-template.json
+          echo "E2E-01..08 remain manual, separately approved real-role acceptance."
+          echo "This non-mutating smoke does not issue invitations, log in, change MFA or write evidence."
