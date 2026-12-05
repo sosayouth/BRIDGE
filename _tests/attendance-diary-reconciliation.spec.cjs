@@ -162,3 +162,25 @@ test("cohort goal above 130h is reflected consistently; lower or invalid target 
   assert.match(trainee,/일별 시간 또는 중복 기록 확인 필요/);
   assert.match(review,/confirmedPractice\(records, today, cohort\.target_hours \* 60\)/);
 });
+
+test("planned calendar warns when even maximum daily hours cannot reach the cohort goal",()=>{
+  const {plannedPractice}=uiFixture();
+  const days=Array.from({length:18},(_,i)=>({day:"2027-01-"+String(i+1).padStart(2,"0"),cancelled:false}));
+  const short=plannedPractice(days.slice(0,15),7800);
+  assert.equal(short.days,15);
+  assert.equal(short.requiredDays,17);
+  assert.equal(short.capacityMinutes,7200);
+  assert.equal(short.missingDays,2);
+  assert.equal(short.missingMinutes,600);
+  assert.equal(plannedPractice(days.slice(0,17),7800).missingMinutes,0);
+  const higher=plannedPractice(days.slice(0,17),8400);
+  assert.equal(higher.requiredDays,18);
+  assert.equal(higher.missingMinutes,240);
+  assert.equal(higher.missingDays,1);
+  assert.equal(plannedPractice(days,8400).missingMinutes,0);
+  assert.equal(plannedPractice([...days.slice(0,15),days[0],{...days[16],cancelled:true}],1800).days,15);
+  assert.equal(plannedPractice([],NaN).requiredDays,17);
+  const review=fs.readFileSync(path.join(root,"practicum-review.js"),"utf8");
+  assert.match(review,/plannedPractice\(days, cohort\.target_hours \* 60\)/);
+  assert.match(review,/일정 상한은 이수 판정이 아닙니다/);
+});
