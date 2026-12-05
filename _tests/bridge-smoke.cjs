@@ -849,16 +849,16 @@ test("ordinary institution cohort deletion requires original confirmation only",
 });
 
 test("published administrator script reference is advanced for typed purge confirmation", () => {
-  assert.match(read("admin.html"), /admin\.js\?v=1\.18/);
+  assert.match(read("admin.html"), /admin\.js\?v=1\.19/);
   assert.match(read("admin.js"), /window\.prompt\("영구 삭제는 되돌릴 수 없습니다/);
 });
 
 
-test("staff MFA readiness does not enroll, challenge, unenroll or alter auth while reporting AAL", () => {
+test("staff MFA step-up is explicit and never enrolls or removes authentication factors", () => {
   const source=read("admin.js");
   const from=source.indexOf("  async function securityView(box){");
   const to=source.indexOf("  function peopleView(box){",from);
-  assert.ok(from>=0&&to>from,"read-only admin security tab exists");
+  assert.ok(from>=0&&to>from,"admin security and optional step-up tab exists");
   const section=source.slice(from,to);
   assert.match(section,/auth\.mfa\.listFactors\(\)/);
   assert.match(section,/auth\.mfa\.getAuthenticatorAssuranceLevel\(\)/);
@@ -879,5 +879,5 @@ test("staff password policy applies 10 characters to new or reset credentials bu
   assert.match(source,/newPassword\.querySelector\("input"\)\.minLength=10/);
   const html=read("admin.html");
   assert.match(html,/id="password"[^>]*minlength="6"/);
-  assert.match(html,/admin\.js\?v=1\.18/);
+  assert.match(html,/admin\.js\?v=1\.19/);
 });
