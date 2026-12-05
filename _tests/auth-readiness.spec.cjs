@@ -214,3 +214,21 @@ test("stale work/review/purge conflicts never use retryable SQLSTATE 40001",()=>
   assert.doesNotMatch(original,/errcode\s*=\s*'40001'/);
   assert.match(original,/errcode\s*=\s*'PT422'/);
 });
+
+
+test("live-role closeout acceptance uses exact staged SQL, genuine GoTrue logins and localhost-only RPCs",()=>{
+  const workflow=fs.readFileSync(path.resolve(__dirname,"..",".github","workflows","bridge-gotrue-isolated.yml"),"utf8");
+  const suite=fs.readFileSync(path.resolve(__dirname,"..","_tests","isolated-closeout-live-auth.spec.cjs"),"utf8");
+  assert.match(workflow,/eorapshow_practicum_closeout_preflight_readonly\.sql/);
+  assert.match(workflow,/eorapshow_practicum_closeout_candidate\.sql/);
+  assert.match(workflow,/node --test _tests\/isolated-closeout-live-auth\.spec\.cjs/);
+  assert.match(workflow,/closeout-auth-preflight\.txt/);
+  assert.match(workflow,/PGRST_JWT_SECRET="\$BRIDGE_LOCAL_GOTRUE_JWT_SECRET"/);
+  assert.match(suite,/\/admin\/users/);
+  assert.match(suite,/\/token\?grant_type=password/);
+  assert.match(suite,/Only disposable localhost endpoints are allowed/);
+  assert.match(suite,/Previously valid JWT cannot mutate after staff suspension/);
+  assert.match(suite,/Prior evidence must stay immutable after reopening/);
+  assert.match(suite,/Trainee cannot access final closeout administration/);
+  assert.doesNotMatch(workflow,/\.supabase\.co|SUPABASE_SERVICE_ROLE_KEY/);
+});
