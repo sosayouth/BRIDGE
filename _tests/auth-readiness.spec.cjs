@@ -155,7 +155,7 @@ test("review workflow fixture runs original stored SQL, not a hand-written copy 
   assert.equal(selected.length,8);
   for(const name of ["practicum_diary_minutes","practicum_open","practicum_save",
     "practicum_review","practicum_attendance_minutes","practicum_reviewer"]) {
-    assert.match(sql,new RegExp("FUNCTION private\\."+name+"\\("));
+    assert.match(sql,new RegExp("FUNCTION private\\."+name+"\\(","i"));
   }
   assert.match(sql,/current_database\(\) <> 'bridge_auth_fixture'/);
   assert.match(sql,/private\.practicum_owner\(person_id,true\)/);
