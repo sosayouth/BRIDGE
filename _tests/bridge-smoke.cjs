@@ -426,3 +426,51 @@ test("trainee phone login distinguishes rate limit and service errors", () => {
   assert.match(source, /error\?\.context\?\.status >= 500/);
   assert.match(source, /로그인 요청이 많습니다/);
 });
+
+
+test("invitation permission throttling returns 429 without generating a link", async () => {
+  const h = inviteHarness({ responses: [{ status: 429, body: { message: "upstream detail" } }] });
+  const response = await h.post(inviteInput);
+  assert.equal(response.status, 429);
+  assert.equal(h.calls.length, 1);
+  const body = await response.json();
+  assert.match(body.error, /인증 요청/);
+  assert.equal(body.url, undefined);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("invitation link generation throttling hides tokens and upstream details", async () => {
+  const h = inviteHarness({ responses: [
+    { status: 200, body: { email: inviteInput.email, existing: false, ticket: "synthetic-ticket" } },
+    { status: 429, body: { message: "private upstream error", hashed_token: "must-not-escape" } }
+  ] });
+  const response = await h.post(inviteInput);
+  assert.equal(response.status, 429);
+  const body = await response.json();
+  assert.equal(body.url, undefined);
+  assert.equal(body.hashed_token, undefined);
+  assert.doesNotMatch(body.error, /private upstream/);
+  assert.equal(h.calls.length, 2);
+});
+
+test("activation throttle preserves one-time token secrecy", async () => {
+  const h = inviteHarness({ responses: [{ status: 429, body: { detail: "private-auth-detail" } }] });
+  const response = await h.post({
+    action: "activate", tokenHash: "synthetic-token", type: "invite",
+    temporaryPassword: "111111", password: "synthetic-new-password"
+  }, { auth: null });
+  assert.equal(response.status, 429);
+  const body = await response.json();
+  assert.equal(body.access_token, undefined);
+  assert.equal(body.refresh_token, undefined);
+  assert.doesNotMatch(JSON.stringify(body), /private-auth-detail/);
+  assert.equal(h.calls.length, 1);
+});
+
+test("recovery request throttle does not call privileged link generation", async () => {
+  const h = inviteHarness({ responses: [{ status: 429, body: {} }] });
+  const response = await h.post({ action: "reset", personId: invitePerson, cohortId: inviteCohort });
+  assert.equal(response.status, 429);
+  assert.equal(h.calls.length, 1);
+  assert.ok(h.calls[0].url.endsWith("/rpc/practicum_account_link_target"));
+});
