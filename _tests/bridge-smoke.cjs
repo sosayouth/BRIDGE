@@ -864,7 +864,10 @@ test("staff MFA readiness does not enroll, challenge, unenroll or alter auth whi
   assert.match(section,/auth\.mfa\.getAuthenticatorAssuranceLevel\(\)/);
   assert.match(section,/\.select\("user_id,role,status"\)/);
   assert.match(section,/state\.profile\?\.role!=="super_admin"/);
-  assert.doesNotMatch(section,/auth\.mfa\.(?:enroll|unenroll|challenge|verify)\(/);
+  assert.doesNotMatch(section,/auth\.mfa\.(?:enroll|unenroll)\(/);
+  assert.match(section,/auth\.mfa\.challenge\(\{factorId:selected\.id\}\)/);
+  assert.match(section,/auth\.mfa\.verify\(\{/);
+  assert.match(section,/현재 세션의 추가 인증\(AAL2\)이 완료되었습니다/);
   assert.doesNotMatch(section,/auth\.updateUser\(|signOut\(/);
   assert.match(section,/서버 중요 RPC의 MFA 강제: 미적용/);
 });
