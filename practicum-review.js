@@ -1,7 +1,7 @@
 (() => {
   "use strict";
   const { el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, versionList,
-    printBundle, showPrint, formatMinutes, practiceStandards, confirmedPractice } = window.EorapPracticum;
+    printBundle, showPrint, formatMinutes, practiceStandards, confirmedPractice, plannedPractice } = window.EorapPracticum;
   const names = {
     missing: "미작성", draft: "임시저장", submitted: "검토 대기",
     changes: "보완 요청", reviewed: "검토 완료", scheduled: "예정"
@@ -716,18 +716,19 @@
       deadlineForm.append(layout("pr-grid", field("실습일로부터 며칠 뒤", delay),
         field("일지 마감 시각 (한국시간)", time)), deadlineSubmit);
 
-      const plannedDays = days.filter(day => !day.cancelled).length;
-      const dayNote = "저장된 실습일 " + plannedDays + "일 · 최소 " + practiceStandards.days + "일";
-      const scheduleExample = plannedDays
-        ? "저장된 실습일을 하루 8시간으로 운영할 경우 총 " + formatMinutes(plannedDays * 8 * 60) + "입니다."
-        : "예를 들어 하루 8시간씩 15일을 운영하면 총 120시간입니다.";
+      const plan = plannedPractice(days, cohort.target_hours * 60);
+      const dayNote = "저장된 실습일 " + plan.days + "일 · 적용 목표 " + formatMinutes(plan.targetMinutes)
+        + " · 하루 최대 8시간 기준 필요 " + plan.requiredDays + "일";
+      const capacityNote = "하루 최대 인정시간 기준 예상 상한: " + formatMinutes(plan.capacityMinutes);
+      const capacityStatus = plan.missingDays || plan.missingMinutes
+        ? "현재 일정으로는 적용 기준 충족이 어렵습니다. 최소 " + plan.missingDays + "일 추가 · 시간 상한 " + formatMinutes(plan.missingMinutes) + " 부족"
+        : "등록된 일수의 시간 상한은 적용 기준을 충족합니다. 실제 인정시간은 별도로 확인해야 합니다.";
       const schedule = panel(el("h3", "실습일 등록"),
         el("p", "센터 운영일인 화~토요일을 기준으로 채우거나, 실제 일정을 직접 입력할 수 있습니다.", "pr-muted"),
-        el("p", plannedDays < practiceStandards.days
-          ? dayNote + " · " + (practiceStandards.days - plannedDays) + "일 추가 필요" : dayNote,
-          plannedDays < practiceStandards.days ? "pr-alert" : "pr-note"),
-        el("p", scheduleExample + " 휴게시간을 빼고 실제 예정시간이 " + formatMinutes(practiceStandards.minutes)
-          + " 이상인지 확인해 주세요.", "pr-muted"),
+        el("p", dayNote, "pr-note"),
+        el("p", capacityNote, "pr-muted"),
+        el("p", capacityStatus, plan.missingDays || plan.missingMinutes ? "pr-alert" : "pr-note"),
+        el("p", "일정 상한은 이수 판정이 아닙니다. 휴게시간을 제외한 실제 실습시간과 지도자 검토를 확인해 주세요.", "pr-muted"),
         dateForm);
       const settings = panel(el("h3", "일지 마감 기준"),
         el("p", "기본은 실습일 7일 뒤 오후 6시입니다. 0일은 실습일 당일을 뜻합니다. 기준을 바꾸면 이 차수에 등록된 실습일에도 적용됩니다.", "pr-muted"),
