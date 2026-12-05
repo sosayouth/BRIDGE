@@ -116,11 +116,16 @@
     form.addEventListener("submit", event => {
       event.preventDefault();
       run(async () => {
-        if (password.value !== confirm.value) throw new Error("입력한 비밀번호가 서로 다릅니다.");
+        // Keep a single transient value for the request; clear shared-PC inputs before any network call.
+        const proposedPassword = password.value;
+        const confirmedPassword = confirm.value;
+        password.value = "";
+        confirm.value = "";
+        if (proposedPassword !== confirmedPassword) throw new Error("입력한 비밀번호가 서로 다릅니다.");
         if (setup) {
           const { data, error } = await state.db.functions.invoke("practicum-invite", {
             body: { action: "activate", tokenHash: setup.token, type: setup.type,
-              password: password.value }
+              password: proposedPassword }
           });
           if (error || !data?.access_token || !data?.refresh_token) {
             const detail = await error?.context?.json?.().catch(() => null);
@@ -131,7 +136,7 @@
           const result = await state.db.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
           if (result.error) throw new Error("설정한 새 비밀번호로 로그인해 주세요.");
         } else {
-          const result = await state.db.auth.updateUser({ password: password.value });
+          const result = await state.db.auth.updateUser({ password: proposedPassword });
           if (result.error) throw new Error("비밀번호를 저장하지 못했습니다. 10자 이상으로 확인해 주세요.");
         }
         await connected();
