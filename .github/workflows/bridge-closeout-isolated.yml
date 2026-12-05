@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - backend/eorapshow_practicum_closeout_candidate.sql
+      - backend/eorapshow_practicum_closeout_preflight_readonly.sql
+      - backend/eorapshow_practicum_closeout_rollback_empty_only.sql
       - supabase/tests/isolated/closeout-prerequisites.sql
       - supabase/tests/isolated/closeout-ledger-test.sql
       - .github/workflows/bridge-closeout-isolated.yml
@@ -12,6 +14,8 @@ on:
     branches: [main]
     paths:
       - backend/eorapshow_practicum_closeout_candidate.sql
+      - backend/eorapshow_practicum_closeout_preflight_readonly.sql
+      - backend/eorapshow_practicum_closeout_rollback_empty_only.sql
       - supabase/tests/isolated/closeout-prerequisites.sql
       - supabase/tests/isolated/closeout-ledger-test.sql
       - .github/workflows/bridge-closeout-isolated.yml
@@ -43,18 +47,73 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Apply candidate exclusively to disposable DB and test event trail
+      - name: Verify preflight, preserve-data refusal, and empty-only rollback in disposable database
         env:
           FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
         shell: bash
         run: |
           set -euo pipefail
+          db="bridge_closeout_fixture"
           for file in \
             supabase/tests/isolated/closeout-prerequisites.sql \
+            backend/eorapshow_practicum_closeout_preflight_readonly.sql \
             backend/eorapshow_practicum_closeout_candidate.sql \
-            supabase/tests/isolated/closeout-ledger-test.sql; do
+            supabase/tests/isolated/closeout-ledger-test.sql \
+            backend/eorapshow_practicum_closeout_rollback_empty_only.sql; do
             docker cp "$file" "$FIXTURE_CONTAINER:/tmp/$(basename "$file")"
-            docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_closeout_fixture \
-              -v ON_ERROR_STOP=1 -f "/tmp/$(basename "$file")"
           done
-          echo "Closeout candidate tested only in disposable PostgreSQL."
+          psql_fixture() { docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d "$db" -v ON_ERROR_STOP=1 "$@"; }
+
+          psql_fixture -f /tmp/closeout-prerequisites.sql
+          psql_fixture -A -t -F '|' -f /tmp/eorapshow_practicum_closeout_preflight_readonly.sql > /tmp/preflight-before.txt
+          test "$(wc -l < /tmp/preflight-before.txt)" -eq 7
+          if grep -Eq '\|f\|' /tmp/preflight-before.txt; then
+            echo "::error::Preflight unexpectedly fails against the production-like fixture."
+            cat /tmp/preflight-before.txt
+            exit 1
+          fi
+          echo "PASS: all 7 production-equivalent read-only preflight checks."
+
+          psql_fixture -f /tmp/eorapshow_practicum_closeout_candidate.sql
+          psql_fixture -f /tmp/closeout-ledger-test.sql
+
+          # Repeat preflight to prove an already-installed or partial release is refused.
+          psql_fixture -A -t -F '|' -f /tmp/eorapshow_practicum_closeout_preflight_readonly.sql > /tmp/preflight-after.txt
+          grep -Fq 'no existing closeout tables (refuse partial rollout)|f|' /tmp/preflight-after.txt
+          grep -Fq 'no existing closeout RPCs (refuse conflicting release)|f|' /tmp/preflight-after.txt
+          echo "PASS: already installed closeout SQL cannot pass the initial release gate."
+
+          # An unset approval marker must block rollback before any DDL.
+          if psql_fixture -f /tmp/eorapshow_practicum_closeout_rollback_empty_only.sql >/tmp/rollback-no-approval.log 2>&1; then
+            echo "::error::Rollback unexpectedly bypassed explicit approval."
+            exit 1
+          fi
+          test "$(psql_fixture -A -t -c "select count(*) from pg_class where relname in ('practicum_closeout_state','practicum_closeout_events')")" -eq 2
+          echo "PASS: rollback without explicit approval refused and left schema intact."
+
+          # Insert a real append-only fixture event; approved rollback must STILL refuse.
+          psql_fixture -c "set fixture.user_id='33333333-3333-4333-8333-333333333333';
+            select public.practicum_closeout_record(
+             'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid,
+             'discrepancy_reviewed','recorded',0,'QA-ROLLBACK-001',
+             current_date,'Retention guard synthetic evidence must remain');"
+          if psql_fixture -c "set bridge.closeout_rollback_approved='YES'" \
+              -f /tmp/eorapshow_practicum_closeout_rollback_empty_only.sql >/tmp/rollback-data-present.log 2>&1; then
+            echo "::error::Rollback deleted historical closeout evidence."
+            exit 1
+          fi
+          test "$(psql_fixture -A -t -c 'select count(*) from private.practicum_closeout_events')" -eq 1
+          echo "PASS: populated ledger cannot be rolled back, even with approval."
+
+          # Clear ONLY disposable fixture rows to exercise the new/empty deployment rollback.
+          psql_fixture -c "delete from private.practicum_closeout_events;
+            delete from private.practicum_closeout_state;"
+          psql_fixture -c "set bridge.closeout_rollback_approved='YES'" \
+            -f /tmp/eorapshow_practicum_closeout_rollback_empty_only.sql
+          psql_fixture -A -t -F '|' -f /tmp/eorapshow_practicum_closeout_preflight_readonly.sql > /tmp/preflight-restored.txt
+          if grep -Eq '\|f\|' /tmp/preflight-restored.txt; then
+            echo "::error::Schema did not return to its pre-release condition."
+            cat /tmp/preflight-restored.txt
+            exit 1
+          fi
+          echo "PASS: empty-only rollback restored all 7 pre-release schema checks."
