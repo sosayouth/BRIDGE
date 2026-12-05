@@ -12,7 +12,7 @@
 | `public.practicum_cohort_cleanup_batch` → `private.practicum_cohort_cleanup_batch` | 실제 내부 함수의 `practicum_can_purge_cohort()` 최고관리자 검사 확인; 첨부파일 정리 큐를 조회·정리 | 높음 | **사용자 MFA 일괄 적용 금지**. 자동화 여부와 실제 호출 주체·파일 삭제 권한을 별도 확인 |
 | `public.practicum_cohort_purge_preview` → `private.practicum_cohort_purge_preview` | 삭제 예정 범위 확인 | 중간 | 영구 삭제 직전 별도 확인 절차; 민감한 미리보기 내용 및 접근권한 별도 점검 |
 
-※ 실제 운영 함수의 명시적인 AAL2 연계는 아직 확인되지 않았다. `private` 스키마는 `anon`/일반 `authenticated`의 USAGE가 없으며, 공개 래퍼와 내부 SECURITY DEFINER 함수의 EXECUTE/호출 경계를 함께 점검해야 한다.
+※ 실제 운영 함수의 명시적인 AAL2 연계는 아직 확인되지 않았다. 2026-12-05 운영 카탈로그 재조회 결과 `private` 스키마의 USAGE는 `anon`에 없고 `authenticated`에는 있다. USAGE는 함수 EXECUTE, PostgREST 노출 스키마 및 내부 인가와 동일하지 않으므로 공개 래퍼와 내부 SECURITY DEFINER 함수의 호출 경계를 각각 검증해야 한다. 이 정정은 권한 변경이 아니다.
 
 ## 2. 1차 적용안: 실습기록 영구 삭제 경로
 
@@ -61,3 +61,7 @@
 6. 회귀: 실습생·기관직원·재단·참관자 일상 활동에 부당한 제한이 없는가?
 
 **현재 단계에서는 운영 SQL/권한을 수정하지 않고 검증 후보와 배포 체크리스트만 구현한다.**
+
+## 7. 운영 SQL 재대조 결과 (2026-12-05)
+
+저장소 원본 기준 9개 함수 본문을 앞뒤 공백 제외 비교한 결과 8개 일치, `private.practicum_purge_cohort` 1개 불일치. 운영 함수에는 `40001`, 저장소에는 `PT422`가 사용된다. 저장소의 PT422만 40001로 치환한 재대조도 불일치하므로 차이가 오류 코드에만 국한된다고 단정하지 않는다. 기존 업무권한 검사 존재 및 AAL2 검사 미연계는 확인했다. PG-01 승인 보류, 실제 원문 차이 정밀검토 및 별도 변경 승인 전 운영 함수 변경 금지. E2E 0/8 유지.
