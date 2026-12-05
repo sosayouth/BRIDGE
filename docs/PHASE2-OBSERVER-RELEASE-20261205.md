@@ -20,7 +20,7 @@
 | PR #17 독립 DB Gate | SUCCESS | GitHub Actions `47460634515` |
 | 병합 후 공개 GitHub Pages 검사 | SUCCESS | GitHub Actions `47460852498` |
 | 병합 후 독립 DB Gate | SUCCESS | GitHub Actions `47460852398` |
-| 병합 후 전체 홈페이지 Quality Gate | 최종 실행결과 별도 확인 | GitHub Actions `47460852432` |
+| 병합 후 전체 홈페이지 Quality Gate | SUCCESS | GitHub Actions `47460852432` |
 
 합성 인증 테스트 10개 추가(참관자 8개, 실습생 가입·복구 후속 429 검사 2개), 참관자 두 화면의 다중 창 로그아웃/다른 역할 세션 독립성 PC·모바일 브라우저 검사 추가.
 
