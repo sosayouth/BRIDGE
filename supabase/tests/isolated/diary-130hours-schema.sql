@@ -30,6 +30,11 @@ SELECT '11111111-1111-4111-8111-111111111111'::uuid,
        date '2026-11-01'+n,
        (date '2026-11-01'+n)::timestamp+interval '18 hours'
 FROM generate_series(0,16) n;
+INSERT INTO private.practicum_days(cohort_id,practice_date,due_at)
+SELECT '22222222-2222-4222-8222-222222222222'::uuid,
+       date '2026-11-01'+n,
+       (date '2026-11-01'+n)::timestamp+interval '18 hours'
+FROM generate_series(0,16) n;
 
 CREATE TABLE private.practicum_work(
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
