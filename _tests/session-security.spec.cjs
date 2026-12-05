@@ -201,6 +201,7 @@ test("observer access removal on focus hides private overview and preserves othe
   await staff.goto("/admin.html");
   await trainee.goto("/trainee.html");
   await expect(page.getByText("fixture-observer", { exact: false })).toBeVisible();
+  await page.bringToFront(); // The focus guard intentionally skips hidden tabs.
   await page.evaluate(() => {
     localStorage.setItem("fixture-observer-denied", "1");
     window.dispatchEvent(new Event("focus"));
