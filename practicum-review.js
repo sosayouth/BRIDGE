@@ -208,7 +208,7 @@
       for (const item of items) learnerItems.get(item.person_id)?.push(item);
       const rows = roster.map(person => {
         const records = learnerItems.get(person.id);
-        const totals = confirmedPractice(records, today);
+        const totals = confirmedPractice(records, today, cohort.target_hours * 60);
         const outstanding = records.filter(item => (!item.day || item.day <= today) && item.status !== "reviewed").length;
         return { person, totals, outstanding };
       });
@@ -216,7 +216,7 @@
       guide.href = "./index.html#official";
       const controls = layout("pr-row", guide);
       const summary = panel(el("h3", "실습생별 마감 확인"),
-        el("p", minimumLabel + " 검토 완료 일지에 기록된 일수와 시간을 모았습니다.", "pr-note"),
+        el("p", minimumLabel + " 차수 적용 목표: " + formatMinutes(Math.max(practiceStandards.minutes, (cohort.target_hours || 0) * 60)) + ". 검토 완료 일지에 기록된 일수와 시간을 모았습니다.", "pr-note"),
         el("p", "하루 인정시간은 원칙적으로 4~8시간입니다. 범위를 벗어나거나 시간이 비어 있는 기록은 운영계획과 대조해 주세요.", "pr-muted"),
         controls);
       if (!rows.length) {
@@ -225,7 +225,7 @@
       }
 
       const status = ({ shortfall, checkDays }) =>
-        [shortfall, checkDays ? "일별 시간 확인 " + checkDays + "일" : ""].filter(Boolean).join(" · ") || "최소 일수·시간 도달";
+        [shortfall, checkDays ? "일별 시간 확인 " + checkDays + "일" : ""].filter(Boolean).join(" · ") || "최소 일수·적용 목표시간 도달";
       summary.append(table(
         ["실습생", "확인 일수", "확인 시간", "기준 점검", "미완료 일지·보고서", "기록"],
         rows, ({ person, totals, outstanding }) => [
