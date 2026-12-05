@@ -74,3 +74,10 @@ supabase test db
 `BRIDGE Public Deployment Smoke`는 `admin.html`, `trainee.html` 두 화면에서 `practicum-observer.js?v=4`를 참조하고 공개 JavaScript에 서버 권한 재확인 및 잠금 구현이 제공되는지도 조회한다. GitHub Pages 배포와 Actions 실행 사이의 전파 지연을 고려하여 공개 파일을 최대 8회(재시도 간 15초) 재조회한다. **최종 버전이 여전히 불일치하면 실패 처리하며, 재시도 성공도 최초 실패 이력과 구분해 기록한다.** 이는 **배포된 소스의 확인**이며 실계정의 권한 변경에 대한 종단 간 검증을 의미하지 않는다.
 
 운영 상세 기준은 [참관자 권한 재확인 및 화면 보호](./OBSERVER-ACCESS-RECHECK-20261205.md)를 참고한다.
+
+
+## 최고관리자 MFA 시범운영 회귀검사
+
+`npm run test:session`에는 `_tests/mfa-preview.spec.cjs`가 포함되어 PC·모바일에서 합성 TOTP 등록·인증 실패·중단 등록 정리·예비 인증기기 해제·마지막 기기 보호·일반직원·비활성 최고관리자·계정 교체·로그아웃 시 비밀값 제거 및 접근성 검사를 수행한다.
+
+`pilot/admin-mfa-preview.html`은 합성 데이터와 메모리 인증수단만 사용하며 실제 Supabase 운영 서버 또는 관리자 계정에 연결하지 않는다. 테스트 코드에 표시되는 값은 실운영 인증수단이 아니다. 실제 MFA 강제/복구의 인수검증 기준은 [MFA 복구 준비](./MFA-RECOVERY-READINESS-20261205.md)에 별도로 기록한다.
