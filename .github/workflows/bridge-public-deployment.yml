@@ -26,24 +26,50 @@ jobs:
           set -euo pipefail
           base="https://sosayouth.github.io/BRIDGE"
           mkdir -p /tmp/bridge-public-smoke
-          for asset in index.html admin.html trainee.html trainee.js practicum-observer.js; do
-            echo "Checking public asset: ${asset}"
-            curl --fail --silent --show-error --location \
-              --retry 6 --retry-delay 12 --retry-all-errors \
-              --connect-timeout 8 --max-time 20 \
-              --output "/tmp/bridge-public-smoke/${asset}" \
-              "${base}/${asset}"
-            test -s "/tmp/bridge-public-smoke/${asset}"
+          # GitHub Pages may publish a main commit after this workflow starts.
+          # Retry real public GETs, but fail when the new version does not appear.
+          verified=false
+          for attempt in 1 2 3 4 5 6 7 8; do
+            echo "Checking public Pages propagation (attempt ${attempt}/8)"
+            available=true
+            for asset in index.html admin.html trainee.html trainee.js practicum-observer.js; do
+              if ! curl --fail --silent --show-error --location \
+                  --header "Cache-Control: no-cache" \
+                  --retry 1 --retry-delay 3 \
+                  --connect-timeout 8 --max-time 20 \
+                  --output "/tmp/bridge-public-smoke/${asset}" \
+                  "${base}/${asset}"; then
+                available=false
+                break
+              fi
+              if [[ ! -s "/tmp/bridge-public-smoke/${asset}" ]]; then
+                available=false
+                break
+              fi
+            done
+            if [[ "${available}" == true ]] \
+               && grep -Fq 'trainee.js?v=18' /tmp/bridge-public-smoke/trainee.html \
+               && grep -Fq 'practicum-observer.js?v=4' /tmp/bridge-public-smoke/admin.html \
+               && grep -Fq 'practicum-observer.js?v=4' /tmp/bridge-public-smoke/trainee.html \
+               && grep -Fq 'checkObserverAccess' /tmp/bridge-public-smoke/practicum-observer.js \
+               && grep -Fq '운영 점검 권한 확인 필요' /tmp/bridge-public-smoke/practicum-observer.js \
+               && grep -Fq '새 비밀번호 (10자 이상)' /tmp/bridge-public-smoke/trainee.js \
+               && grep -Fq '공통 초기 비밀번호는 필요하지 않습니다.' /tmp/bridge-public-smoke/trainee.js \
+               && ! grep -Eq 'temporaryPassword|111111' /tmp/bridge-public-smoke/trainee.js; then
+              verified=true
+              break
+            fi
+            if [[ "${attempt}" != 8 ]]; then
+              echo "Public assets are not yet consistent; retrying after propagation."
+              sleep 15
+            fi
           done
-          grep -Fq 'trainee.js?v=18' /tmp/bridge-public-smoke/trainee.html
-          grep -Fq 'practicum-observer.js?v=4' /tmp/bridge-public-smoke/admin.html
-          grep -Fq 'practicum-observer.js?v=4' /tmp/bridge-public-smoke/trainee.html
-          grep -Fq 'checkObserverAccess' /tmp/bridge-public-smoke/practicum-observer.js
-          grep -Fq '운영 점검 권한 확인 필요' /tmp/bridge-public-smoke/practicum-observer.js
-          grep -Fq '새 비밀번호 (10자 이상)' /tmp/bridge-public-smoke/trainee.js
-          grep -Fq '공통 초기 비밀번호는 필요하지 않습니다.' /tmp/bridge-public-smoke/trainee.js
-          if grep -Eq 'temporaryPassword|111111' /tmp/bridge-public-smoke/trainee.js; then
-            echo "ERROR: public trainee script still contains shared-setup legacy code" >&2
+          if [[ "${verified}" != true ]]; then
+            echo "::error::Public GitHub Pages assets did not reach the expected version after 8 checks."
+            for asset in admin.html trainee.html; do
+              echo "Published observer references in ${asset}:"
+              grep -o 'practicum-observer.js?v=[0-9]*' "/tmp/bridge-public-smoke/${asset}" || true
+            done
             exit 1
           fi
           {
