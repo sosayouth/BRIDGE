@@ -22,9 +22,13 @@ Supabase 공식 가이드는 JWT의 `session_id`를 `auth.sessions` 행과 대�
 |---|---|
 | `supabase/tests/isolated/high-risk-aal2-candidate.sql` | 세션/권한/AAL 결합검사 후보, `SECURITY DEFINER` 및 `search_path=''` 고정 |
 | `supabase/tests/isolated/high-risk-aal2-test.sql` | PostgreSQL 17용 합성 사용자·세션·JWT 테스트 (27개 명시 검증) |
-| `.github/workflows/bridge-db-isolated.yml` | 독립 DB Gate 자동 실행. 격리 DB명 외에는 시험 자체를 거부 |
+| `supabase/tests/isolated/purge-compatibility-test.sql` | 기존 업무권한·차수명·삭제영향 범위를 MFA와 함께 검사하는 합성 통합검증 14개 |\n| `.github/workflows/bridge-db-isolated.yml` | 독립 DB Gate 자동 실행. 격리 DB명 외에는 시험 자체를 거부 |
 
 포함된 27개 검증은 스키마/함수 공개권한 5개, 정상 AAL2 승인, JWT AAL1/누락, 세션 식별 누락·오형식·미등록·타 사용자 세션, 데이터베이스 AAL1, 만료 세션, 비활성 최고관리자, 일반 열람자, 미등록 계정, 사용자 정보 누락, **폐기 세션**, **실시간 직원 상태·역할 변경**, 격리 DB 데이터 변경 범위 확인으로 구성한다. 또한 **합성 영구삭제 RPC**를 별도로 생성해 AAL1·일반 직원의 삭제 시도는 데이터에 영향이 없고, 유효한 AAL2 최고관리자의 삭제만 실제 합성 행에 반영되는지 검증한다.
+
+격리 DB 전체 MFA 검증은 **27개 AAL2·세션 계약검증 + 14개 삭제 업무조건 통합검증 = 41개**다. 추가 검증에서 MFA AAL2가 성립해도 기존 업무권한, 정확한 차수명 및 삭제 영향범위 확인이 충족되지 않으면 합성 기록을 삭제하지 않는다. 실제 운영 함수 자체를 복제한 것은 아니며, 업무적으로 중요한 조건과 검사 순서를 모사한 테스트다.
+
+`_tests/bridge-smoke.cjs`에서도 실제 운영 `admin.js`가 삭제 예상범위 조회·사용자 재확인·서버 영향범위 매개변수를 유지하는지 확인한다.
 
 테스트에서 Auth JWT는 **서명되지 않은 합성 입력**으로 SQL 상태를 모사하고, 함수 결과만 검사한다. 진짜 Supabase Auth 인프라·기기·이메일 전송을 확인하지 않는다. 운영 테이블·실습생 데이터 또는 Auth 세션을 읽거나 변경하지 않는다.
 
