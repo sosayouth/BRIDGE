@@ -134,7 +134,7 @@ test("client uses read-only attendance_report RPC, and does not introduce a comp
   const admin=fs.readFileSync(path.join(root,"admin.html"),"utf8");
   const trainee=fs.readFileSync(path.join(root,"trainee.html"),"utf8");
   const attendance=fs.readFileSync(path.join(root,"practicum-attendance.js"),"utf8");
-  assert.match(admin,/practicum-attendance-audit\.js\?v=1/);
+  assert.match(admin,/practicum-attendance-audit\.js\?v=2/);
   assert.match(admin,/practicum-attendance\.js\?v=6/);
   assert.match(trainee,/practicum-attendance\.js\?v=6/);
   assert.match(admin,/practicum-ui\.js\?v=8/);
