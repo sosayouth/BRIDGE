@@ -265,6 +265,36 @@
     return summary;
   }
 
+  const aggregateFields = ["learners","connected","reviewerMissing","cappedMinutes","targetMinutes",
+    "shortfallMinutes","numericReached","needsReview","expected","submitted","reviewed","pending","longWait","overdue","changes"];
+  function foundationOverview(entries) {
+    const blank=()=>Object.fromEntries(aggregateFields.map(key=>[key,0]));
+    const totals={...blank(),cohorts:0,checked:0,unavailable:0};
+    const institutions=new Map(),seen=new Set();
+    for (const entry of Array.isArray(entries)?entries:[]) {
+      const c=entry?.cohort;
+      if(!c?.id||!c.institution_id||seen.has(c.id))continue;
+      seen.add(c.id);
+      if(!institutions.has(c.institution_id))institutions.set(c.institution_id,
+        {...blank(),institutionId:c.institution_id,cohorts:0,checked:0,unavailable:0});
+      const group=institutions.get(c.institution_id);
+      const valid=entry.summary&&aggregateFields.every(key=>Number.isSafeInteger(entry.summary[key])&&entry.summary[key]>=0);
+      for(const target of [totals,group]){
+        target.cohorts++;
+        if(!valid){target.unavailable++;continue;}
+        target.checked++;
+        for(const key of aggregateFields)target[key]+=entry.summary[key];
+      }
+    }
+    return {totals,institutions:[...institutions.values()],partial:totals.unavailable>0};
+  }
+  function aggregateCohort(board,cohort,today,now=Date.now()) {
+    if(board?.can_manage!==true||board.today!==today||!Array.isArray(board.roster)||
+      !Array.isArray(board.items)||!cohort?.id||!Number.isSafeInteger(cohort.target_hours)||cohort.target_hours<1)return null;
+    const summary=cohortOverview({...board,end_date:cohort.end_date},cohort.target_hours*60,now);
+    return Object.fromEntries(aggregateFields.map(key=>[key,summary[key]]));
+  }
+
   function diaryMinutes(start, end, rest) {
     const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
     const pause = rest || "0";
@@ -510,5 +540,5 @@
     });
     return section;
   }
-  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks, reviewQueue, cohortOverview };
+  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks, reviewQueue, cohortOverview, foundationOverview, aggregateCohort };
 })();
