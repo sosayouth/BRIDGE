@@ -96,9 +96,21 @@
 
   const practiceStandards = Object.freeze({ days: 15, minutes: 130 * 60, minDayMinutes: 4 * 60, maxDayMinutes: 8 * 60 });
 
-  function confirmedPractice(items, today, targetMinutes = practiceStandards.minutes) {
-    const goalMinutes = Number.isSafeInteger(targetMinutes) && targetMinutes > 0
+  function effectiveTargetMinutes(targetMinutes) {
+    return Number.isSafeInteger(targetMinutes) && targetMinutes > 0
       ? Math.max(practiceStandards.minutes, targetMinutes) : practiceStandards.minutes;
+  }
+  function plannedPractice(days, targetMinutes) {
+    const goalMinutes = effectiveTargetMinutes(targetMinutes);
+    const unique = new Set((Array.isArray(days) ? days : []).filter(day => day && !day.cancelled && typeof day.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day.day)).map(day => day.day));
+    const count = unique.size;
+    const capacityMinutes = count * practiceStandards.maxDayMinutes;
+    const requiredDays = Math.max(practiceStandards.days, Math.ceil(goalMinutes / practiceStandards.maxDayMinutes));
+    return { days: count, targetMinutes: goalMinutes, capacityMinutes, requiredDays,
+      missingDays: Math.max(0, requiredDays - count), missingMinutes: Math.max(0, goalMinutes - capacityMinutes) };
+  }
+  function confirmedPractice(items, today, targetMinutes = practiceStandards.minutes) {
+    const goalMinutes = effectiveTargetMinutes(targetMinutes);
     const dates = new Map();
     for (const item of items) {
       if (item.status !== "reviewed" || !item.day || item.day > today) continue;
@@ -382,5 +394,5 @@
     });
     return section;
   }
-  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice };
+  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice };
 })();
