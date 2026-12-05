@@ -26,7 +26,7 @@ $cmd$,'22023','reject email as evidence reference');
 select fixture.expect_error($cmd$
   select public.practicum_closeout_record(
     'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','discrepancy_reviewed','recorded',0,
-    'QA-CHECK-000001',current_date+1,'Future handling must not be accepted'
+    'QA-CHECK-000001',timezone('Asia/Seoul',now())::date+1,'Future handling must not be accepted'
   )
 $cmd$,'22023','reject future processing date');
 select fixture.expect_error($cmd$
