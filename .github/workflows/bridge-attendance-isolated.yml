@@ -8,6 +8,7 @@ on:
       - scripts/render-attendance-original.cjs
       - supabase/tests/isolated/attendance-nfc-prerequisites.sql
       - supabase/tests/isolated/attendance-nfc-corrections-test.sql
+      - supabase/tests/isolated/attendance-restore-fingerprint.sql
       - .github/workflows/bridge-attendance-isolated.yml
   push:
     branches: [main]
@@ -16,6 +17,7 @@ on:
       - scripts/render-attendance-original.cjs
       - supabase/tests/isolated/attendance-nfc-prerequisites.sql
       - supabase/tests/isolated/attendance-nfc-corrections-test.sql
+      - supabase/tests/isolated/attendance-restore-fingerprint.sql
       - .github/workflows/bridge-attendance-isolated.yml
   workflow_dispatch:
 
@@ -73,3 +75,35 @@ jobs:
             docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_attendance_fixture \
               -v ON_ERROR_STOP=1 -f "/tmp/$(basename "$file")"
           done
+
+      - name: Rehearse synthetic attendance backup and restore in a second disposable database
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The prior test rolled back. Commit only the same synthetic test in this
+          # disposable service, so that the backup contains real correction history.
+          test -n "$FIXTURE_CONTAINER"
+          node -e 'const fs=require("node:fs");const s=fs.readFileSync("supabase/tests/isolated/attendance-nfc-corrections-test.sql","utf8");if(!/\nROLLBACK;\s*$/.test(s)||!s.includes("ATTENDANCE FIXTURE DATABASE REQUIRED"))throw Error("Unexpected fixture contract");process.stdout.write(s.replace(/\nROLLBACK;\s*$/,"\nCOMMIT;\n"))' > /tmp/bridge-attendance-committed-fixture.sql
+          docker cp /tmp/bridge-attendance-committed-fixture.sql "$FIXTURE_CONTAINER:/tmp/bridge-attendance-committed-fixture.sql"
+          docker cp supabase/tests/isolated/attendance-restore-fingerprint.sql "$FIXTURE_CONTAINER:/tmp/attendance-restore-fingerprint.sql"
+          fixture_psql() { local database="$1"; shift; docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d "$database" -v ON_ERROR_STOP=1 "$@"; }
+          # No hosted service, network DSN, secrets, or production data are used.
+          fixture_psql bridge_attendance_fixture -f /tmp/bridge-attendance-committed-fixture.sql
+          fixture_psql bridge_attendance_fixture -qAt -f /tmp/attendance-restore-fingerprint.sql > /tmp/bridge-attendance-source.txt
+          echo "Source fingerprint created."
+          docker exec "$FIXTURE_CONTAINER" pg_dump -U postgres -Fc bridge_attendance_fixture > /tmp/bridge-attendance-fixture.dump
+          test -s /tmp/bridge-attendance-fixture.dump
+          docker exec "$FIXTURE_CONTAINER" createdb -U postgres bridge_attendance_restored
+          docker exec -i "$FIXTURE_CONTAINER" pg_restore -U postgres -d bridge_attendance_restored --exit-on-error --single-transaction < /tmp/bridge-attendance-fixture.dump
+          echo "Synthetic database restored."
+          fixture_psql bridge_attendance_restored -qAt -f /tmp/attendance-restore-fingerprint.sql > /tmp/bridge-attendance-restored.txt
+          test -s /tmp/bridge-attendance-source.txt
+          if ! cmp -s /tmp/bridge-attendance-source.txt /tmp/bridge-attendance-restored.txt; then
+            echo "::error::Synthetic fixture fingerprints differ. Only counts, hashes and public fixture catalog metadata follow."
+            diff -u /tmp/bridge-attendance-source.txt /tmp/bridge-attendance-restored.txt || true
+            exit 1
+          fi
+          echo "PASS: committed synthetic attendance, correction history, schema constraints and permission metadata match after restore."
+          echo "Fixture only: real Auth users, Storage bytes, hosted backups, PITR, RTO/RPO and field F-12 are not certified."
