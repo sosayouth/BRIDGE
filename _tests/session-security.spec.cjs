@@ -30,6 +30,9 @@ window.supabase = { createClient(url, publicKey, options = {}) {
     const row = () => table === "staff_profiles" ? profile() : null;
     const rows = () => table === "institutions" ? [
       { id: "fixture-center", name: "검증 기관", is_active: true, sort_order: 1 }
+    ] : table === "cohorts" && localStorage.getItem("fixture-foundation-overview")==="1" ? [
+      {id:"fixture-cohort-ok",institution_id:"fixture-center",year:2026,name:"합성 조회 성공",target_hours:130,end_date:"2027-01-31"},
+      {id:"fixture-cohort-fail",institution_id:"fixture-center",year:2026,name:"합성 미조회",target_hours:130,end_date:"2027-01-31"}
     ] : [];
     const builder = {
       select(){return this;}, eq(){return this;}, limit(){return this;}, order(){return this;},
@@ -106,6 +109,12 @@ window.supabase = { createClient(url, publicKey, options = {}) {
       }
       if (name === "practicum_observer_overview") return { data: { today: "2026-12-05",
         as_of: "2026-12-05T01:00:00Z", institution_options: [], cohort_options: [], institutions: [] } };
+      if(name==="practicum_board"&&localStorage.getItem("fixture-foundation-overview")==="1"){
+        if(args.p_cohort!=="fixture-cohort-ok")return {data:null,error:{message:"합성 미조회"}};
+        const today=new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Seoul"});
+        return {data:{can_manage:true,today,roster:[{id:"fixture-learner",name:"합성 개인 이름",account:"active",reviewer_id:"fixture-guide"}],
+          items:[{person_id:"fixture-learner",status:"submitted",version:1,title:"합성 보고서"}]}};
+      }
       const model = await getDemo();
       if (name === "practicum_home") return { data: [model.person] };
       if (name === "practicum_item" && window.__bridgeFixture.itemOffline) return {error:{status:503,message:"synthetic read failure"}};
@@ -653,4 +662,29 @@ test("confirmed submission followed by read failure recovers without resubmissio
   await expect(page.getByText("제출 및 검토 이력",{exact:false}).first()).toBeVisible();
   expect(await page.locator("textarea").count()).toBe(0);
   expect(await saveCount(page)).toBe(1);
+});
+
+test("foundation report prints aggregate scope and partial warning without individual names",async({page})=>{
+  await seed(page,["staff"]);
+  await page.evaluate(()=>{
+    localStorage.setItem("fixture-staff-role","foundation_admin");
+    localStorage.setItem("fixture-foundation-overview","1");
+  });
+  await page.goto("/admin.html");
+  await page.getByRole("button",{name:"재단 종합 운영현황",exact:true}).click();
+  await page.getByLabel("실습 연도",{exact:true}).fill("2026");
+  await page.getByRole("button",{name:"선택 연도 운영현황 조회",exact:true}).click();
+  await expect(page.getByText("조회 성공 1 / 2차수",{exact:false}).first()).toBeVisible();
+  await page.evaluate(()=>{window.print=()=>{};});
+  await page.getByRole("button",{name:"기관별 운영현황 인쇄",exact:true}).click();
+  const print=page.locator(".pr-print-only");
+  await expect(print).toContainText("부분 집계");
+  await expect(print).toContainText("미조회 1차수");
+  await expect(print).toContainText("2026년");
+  await expect(print).toContainText("검증 기관");
+  await expect(print).not.toContainText("합성 개인 이름");
+  await page.evaluate(()=>window.dispatchEvent(new Event("afterprint")));
+  await expect(print).toHaveCount(0);
+  await page.getByLabel("실습 연도",{exact:true}).fill("2027");
+  await expect(page.getByRole("button",{name:"기관별 운영현황 인쇄",exact:true})).toHaveCount(0);
 });

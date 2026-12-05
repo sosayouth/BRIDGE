@@ -850,7 +850,7 @@ test("ordinary institution cohort deletion requires original confirmation only",
 });
 
 test("published administrator script reference is advanced for typed purge confirmation", () => {
-  assert.match(read("admin.html"), /admin\.js\?v=1\.20/);
+  assert.match(read("admin.html"), /admin\.js\?v=1\.21/);
   assert.match(read("admin.js"), /window\.prompt\("영구 삭제는 되돌릴 수 없습니다/);
 });
 
@@ -880,5 +880,5 @@ test("staff password policy applies 10 characters to new or reset credentials bu
   assert.match(source,/newPassword\.querySelector\("input"\)\.minLength=10/);
   const html=read("admin.html");
   assert.match(html,/id="password"[^>]*minlength="6"/);
-  assert.match(html,/admin\.js\?v=1\.20/);
+  assert.match(html,/admin\.js\?v=1\.21/);
 });

@@ -64,6 +64,9 @@ npm run test:lighthouse
 5. 장애 시 직전 정상 커밋과 DB 백업을 기준으로 복구합니다.
 
 ## 관리 문서
+- [저장 오류 후 업무 복귀](docs/EDITOR-RECOVERY-20261205.md)
+- [기관관리자 마감 업무 지원](docs/MANAGER-CLOSEOUT-WORKFLOW-20261205.md)
+- [기관별 집계 출력 및 운영 기준선 후보](docs/PHASE-C-OPERATIONS-BASELINE-20261206.md)
 - [5차 현장 인수검증 계획](docs/PHASE5-FIELD-ACCEPTANCE-PLAN-2027.md)
 - [기관별 시범운영 준비](docs/PHASE5-INSTITUTION-READINESS-2027.md)
 - [시범운영 통합 검수 실행 패키지](docs/PHASE5-PILOT-EXECUTION-PACKAGE-2027.md)

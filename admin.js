@@ -386,6 +386,37 @@
           pct(row.submitted,row.expected),pct(row.reviewed,row.expected),row.checked?row.pending+" / "+row.longWait+"건":"—",
           row.checked?row.needsReview+"명":"—"]);
         if(data.partial)result.append(el("p","미조회 차수: "+t.unavailable+"건. 권한·연결·응답 기준일을 확인해 다시 조회해 주세요.","muted"));
+        const scopeLabel=scope==="all"?"전체 기관":centerName(scope);
+        result.append(button("기관별 운영현황 인쇄",()=>{
+          if(!visible()||!result.isConnected||!stats.isConnected||today()!==date||
+            Number(year.querySelector("input").value)!==selectedYear){
+            status.textContent="현재 조회 조건 또는 기준일이 변경되었습니다. 다시 조회해 주세요.";return;
+          }
+          const sheet=ui.layout("pr-attendance-print",ui.el("h1","기관별 현장실습 운영현황"),
+            ui.el("p",selectedYear+"년 · "+scopeLabel+" · "+date+" 기준"),
+            ui.el("p","조회 성공 "+t.checked+" / "+t.cohorts+"차수 · 미조회 "+t.unavailable+"차수"),
+            ui.el("p",data.partial?"부분 집계 — 조회 성공 차수만 포함하며 전체 실적이 아닙니다.":"현재 조회 범위의 집계입니다."),
+            ui.el("p","차수별 등록 건수 기준이며 중복 참여자를 통합한 실인원이 아닙니다. 공식 이수·행정 처리 실적을 의미하지 않습니다."));
+          const printTable=el("table",undefined,"pr-table"),thead=el("thead"),header=el("tr"),tbody=el("tbody");
+          for(const name of ["기관","조회 차수","등록 인원","계정 연결","목표시간 달성률","검토 완료","확인 필요"]){
+            const th=el("th",name);th.scope="col";header.append(th);
+          }
+          thead.append(header);
+          for(const row of data.institutions){
+            const tr=el("tr");
+            for(const value of [centerName(row.institutionId),row.checked+" / "+row.cohorts,
+              row.checked?row.learners+"명":"—",pct(row.connected,row.learners),pct(row.cappedMinutes,row.targetMinutes),
+              pct(row.reviewed,row.expected),row.checked?row.needsReview+"명":"—"])tr.append(el("td",value));
+            tbody.append(tr);
+          }
+          printTable.append(thead,tbody);
+          sheet.append(ui.el("h2","조회 성공 차수 요약"),
+            ui.el("p","등록 "+t.learners+"명 · 지도자 미지정 "+t.reviewerMissing+"명 · 개인별 부족시간 합계 "+ui.formatMinutes(t.shortfallMinutes)),
+            ui.el("p","제출 이력 "+pct(t.submitted,t.expected)+" · 검토 완료 "+pct(t.reviewed,t.expected)+" · 검토대기 "+t.pending+"건 / 장기대기 "+t.longWait+"건"),
+            printTable,ui.el("p","검토자: ____________________    확인자: ____________________"),
+            ui.el("p","기관 운영 참고용 집계자료 · 개인별 명단 및 실제 행정 증빙은 별도 확인"));
+          ui.showPrint(ui.layout("pr-print-only",sheet));
+        }));
       }catch{
         if(visible())status.textContent="종합 운영현황 조회를 완료하지 못했습니다. 다시 시도해 주세요.";
       }finally{runButton.disabled=false;year.querySelector("input").disabled=false;}
