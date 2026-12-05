@@ -1,0 +1,189 @@
+"use strict";
+// Genuine localhost GoTrue MFA TOTP enrollment -> AAL2 JWT -> PostgREST ->
+// the ORIGINAL candidate private.practicum_high_risk_aal2_allowed() guard.
+// Does not execute any permanent delete, hosted project API or user email.
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {randomBytes,createHmac}=require("node:crypto");
+
+const authUrl=process.env.BRIDGE_LOCAL_GOTRUE_URL;
+const restUrl=process.env.BRIDGE_LOCAL_POSTGREST_URL;
+const jwtSecret=process.env.BRIDGE_LOCAL_GOTRUE_JWT_SECRET;
+if(!authUrl||!restUrl||!jwtSecret||jwtSecret.length<32)
+  throw Error("Isolated GoTrue MFA/PostgREST fixture is required");
+function loopback(value){
+  const parsed=new URL(value);
+  if(parsed.protocol!=="http:"||!["localhost","127.0.0.1","::1"].includes(parsed.hostname))
+    throw Error("Refuse MFA testing against non-loopback endpoints");
+  return parsed.origin;
+}
+const auth=loopback(authUrl),rest=loopback(restUrl);
+function roleJwt(role,secret=jwtSecret){
+  const e=object=>Buffer.from(JSON.stringify(object)).toString("base64url");
+  const now=Math.floor(Date.now()/1000);
+  const raw=e({alg:"HS256",typ:"JWT"})+"."+e({
+    role,aud:"authenticated",iss:"supabase",iat:now,exp:now+1800
+  });
+  return raw+"."+createHmac("sha256",secret).update(raw).digest("base64url");
+}
+const service=roleJwt("service_role"),anon=roleJwt("anon");
+function payload(token){
+  const fields=token.split(".");
+  assert.equal(fields.length,3);
+  return JSON.parse(Buffer.from(fields[1],"base64url").toString("utf8"));
+}
+async function api(base,path,{method="POST",body,token,prefer}={}){
+  const headers={"content-type":"application/json"};
+  if(token)headers.authorization="Bearer "+token;
+  if(prefer)headers.prefer=prefer;
+  const response=await fetch(base+path,{
+    method,headers,signal:AbortSignal.timeout(15000),
+    ...(body===undefined?{}:{body:JSON.stringify(body)})
+  });
+  return {status:response.status,data:await response.json().catch(()=>null)};
+}
+function base32Bytes(text){
+  const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits=0,value=0;
+  const result=[];
+  for(const char of text.toUpperCase().replace(/[\s=-]/g,"")){
+    const code=alphabet.indexOf(char);
+    if(code<0)throw Error("MFA fixture returned invalid TOTP secret encoding");
+    value=(value<<5)|code;
+    bits+=5;
+    if(bits>=8){
+      bits-=8;
+      result.push((value>>bits)&255);
+      value&=(1<<bits)-1;
+    }
+  }
+  if(result.length<10)throw Error("MFA fixture TOTP seed too short");
+  return Buffer.from(result);
+}
+function totp(secret,at=Date.now()){
+  const counter=Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(at/30000)));
+  const hmac=createHmac("sha1",base32Bytes(secret)).update(counter).digest();
+  const offset=hmac[hmac.length-1]&15;
+  return String((hmac.readUInt32BE(offset)&0x7fffffff)%1000000).padStart(6,"0");
+}
+function checkGate(token){
+  return api(rest,"/rpc/bridge_fixture_high_risk_gate",{body:{},token});
+}
+async function assertGate(token,allowed,scenario){
+  const r=await checkGate(token);
+  assert.equal(r.status,200,scenario+" response");
+  assert.equal(r.data,allowed,scenario+" AAL2 gate decision");
+}
+async function changeStaff(id,values){
+  const r=await api(rest,"/staff_profiles?user_id=eq."+id,{
+    method:"PATCH",body:values,token:service,prefer:"return=minimal"
+  });
+  assert.equal(r.status,204,"fixture-only staff profile update");
+}
+async function expireSession(id){
+  const r=await api(rest,"/rpc/bridge_fixture_expire_mfa_session",{
+    body:{p_session:id},token:service
+  });
+  assert.equal(r.status,200);
+  assert.equal(r.data,true);
+}
+
+test("real TOTP MFA yields an AAL2 JWT and enforces the genuine session+role SQL boundary",
+  {timeout:90000},async()=>{
+  assert.equal((await fetch(auth+"/health")).status,200);
+  assert.equal((await fetch(rest+"/")).status,200);
+  const suffix=randomBytes(8).toString("hex");
+  const email="bridge-mfa-"+suffix+"@test.invalid";
+  const password="SyntheticTotp"+randomBytes(12).toString("base64url")+"Aa1!";
+
+  const created=await api(auth,"/admin/users",{
+    body:{email,password,email_confirm:true},token:service
+  });
+  assert.ok([200,201].includes(created.status),"Synthetic local GoTrue Auth user created");
+  assert.ok(created.data?.id);
+
+  const login=await api(auth,"/token?grant_type=password",{
+    body:{email,password},token:anon
+  });
+  assert.equal(login.status,200);
+  const aal1=login.data?.access_token;
+  assert.ok(aal1);
+  assert.equal(payload(aal1).aal,"aal1");
+  const userId=created.data.id;
+  const staff=await api(rest,"/staff_profiles",{
+    body:[{user_id:userId,institution_id:null,role:"super_admin",status:"active"}],
+    token:service,prefer:"return=minimal"
+  });
+  assert.equal(staff.status,201,"Fixture super_admin setup");
+
+  await assertGate(aal1,false,"AAL1 even for active super_admin");
+  const deniedDirect=await api(rest,"/rpc/bridge_fixture_expire_mfa_session",{
+    body:{p_session:payload(aal1).session_id},token:aal1
+  });
+  assert.ok([401,403].includes(deniedDirect.status),
+    "Authenticated users may not call privileged synthetic session helper");
+
+  const enrolled=await api(auth,"/factors",{
+    body:{factor_type:"totp",friendly_name:"BRIDGE synthetic QA factor"},token:aal1
+  });
+  assert.ok([200,201].includes(enrolled.status),"Real GoTrue TOTP enrollment available");
+  const factorId=enrolled.data?.id;
+  const totpSecret=enrolled.data?.totp?.secret;
+  assert.ok(factorId);
+  assert.equal(typeof totpSecret,"string","GoTrue issues a real TOTP secret");
+  assert.ok(totpSecret.length>=16);
+
+  const invalid=await api(auth,"/factors/"+factorId+"/challenge",{
+    body:{},token:aal1
+  });
+  assert.ok([200,201].includes(invalid.status));
+  assert.ok(invalid.data?.id);
+  const validCode=totp(totpSecret);
+  const wrongCode=String((Number(validCode)+1)%1000000).padStart(6,"0");
+  const wrong=await api(auth,"/factors/"+factorId+"/verify",{
+    body:{challenge_id:invalid.data.id,code:wrongCode},token:aal1
+  });
+  assert.ok([400,401,403,422].includes(wrong.status),
+    "Incorrect synthetic TOTP must not elevate AAL");
+
+  const challenge=await api(auth,"/factors/"+factorId+"/challenge",{
+    body:{},token:aal1
+  });
+  assert.ok([200,201].includes(challenge.status),"New real MFA challenge issued");
+  const verified=await api(auth,"/factors/"+factorId+"/verify",{
+    body:{challenge_id:challenge.data.id,code:totp(totpSecret)},token:aal1
+  });
+  assert.equal(verified.status,200,"Actual TOTP verification by local GoTrue");
+  const aal2=verified.data?.access_token;
+  assert.ok(aal2,"GoTrue returns a step-up session JWT");
+  const claims=payload(aal2);
+  assert.equal(claims.sub,userId);
+  assert.equal(claims.aal,"aal2");
+  assert.match(claims.session_id,/^[0-9a-f-]{36}$/);
+  await assertGate(aal2,true,"Actual GoTrue AAL2 + active DB session + super_admin");
+  await assertGate(aal1,false,"Original AAL1 token cannot piggyback on upgraded session");
+
+  await changeStaff(userId,{role:"viewer"});
+  await assertGate(aal2,false,"Real AAL2 cannot bypass demotion to viewer");
+  await changeStaff(userId,{role:"super_admin",status:"inactive"});
+  await assertGate(aal2,false,"Real AAL2 cannot bypass immediate staff suspension");
+  await changeStaff(userId,{status:"active"});
+  await assertGate(aal2,true,"Reactivated super_admin requires matching active AAL2 session");
+
+  await expireSession(claims.session_id);
+  await assertGate(aal2,false,"Expired underlying session blocks otherwise valid AAL2 JWT");
+  const forged=await checkGate(roleJwt("authenticated","different-fixture-key-not-real-secret-2026"));
+  assert.equal(forged.status,401,"PostgREST rejects wrongly signed JWT");
+  const withoutToken=await checkGate();
+  assert.ok([401,403].includes(withoutToken.status),"Anonymous role cannot invoke test gate");
+
+  // Do not log credentials, factor secrets, token strings, or identifiers.
+  console.log("PASS: genuine GoTrue TOTP verified AAL2, old AAL1, role demotion, session expiry and JWT boundary");
+});
+
+test("TOTP seed parsing and generated one-time code format are deterministic",()=>{
+  assert.equal(totp("JBSWY3DPEHPK3PXP",0),"282760");
+  assert.match(totp("JBSWY3DPEHPK3PXP"),/^\d{6}$/);
+  assert.throws(()=>base32Bytes("<invalid>"),/invalid TOTP secret/);
+});

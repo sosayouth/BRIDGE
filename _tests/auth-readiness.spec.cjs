@@ -232,3 +232,25 @@ test("live-role closeout acceptance uses exact staged SQL, genuine GoTrue logins
   assert.match(suite,/Trainee cannot access final closeout administration/);
   assert.doesNotMatch(workflow,/\.supabase\.co|SUPABASE_SERVICE_ROLE_KEY/);
 });
+
+
+test("real TOTP MFA gate stays on disposable GoTrue with an unchanged original AAL2 candidate",()=>{
+  const wf=fs.readFileSync(path.resolve(__dirname,"..",".github","workflows","bridge-gotrue-isolated.yml"),"utf8");
+  const fixture=fs.readFileSync(path.resolve(__dirname,"..","supabase","tests","isolated","gotrue-totp-aal2-fixture.sql"),"utf8");
+  const spec=fs.readFileSync(path.resolve(__dirname,"..","_tests","isolated-gotrue-totp-aal2.spec.cjs"),"utf8");
+  assert.match(wf,/GOTRUE_MFA_TOTP_ENROLL_ENABLED=true/);
+  assert.match(wf,/GOTRUE_MFA_TOTP_VERIFY_ENABLED=true/);
+  assert.match(wf,/supabase\/tests\/isolated\/high-risk-aal2-candidate\.sql/);
+  assert.match(wf,/node --test _tests\/isolated-gotrue-totp-aal2\.spec\.cjs/);
+  assert.match(fixture,/current_database\(\) <> 'bridge_auth_fixture'/);
+  assert.match(fixture,/\\ir high-risk-aal2-candidate\.sql/);
+  assert.match(fixture,/SELECT private\.practicum_high_risk_aal2_allowed\(\)/i);
+  assert.match(fixture,/REVOKE ALL ON FUNCTION public\.bridge_fixture_high_risk_gate/);
+  assert.match(fixture,/GRANT EXECUTE ON FUNCTION public\.bridge_fixture_expire_mfa_session\(uuid\) TO service_role/);
+  assert.match(spec,/Refuse MFA testing against non-loopback endpoints/);
+  assert.match(spec,/Real GoTrue TOTP enrollment available/);
+  assert.match(spec,/Original AAL1 token cannot piggyback on upgraded session/);
+  assert.match(spec,/Expired underlying session blocks otherwise valid AAL2 JWT/);
+  assert.match(spec,/different-fixture-key-not-real-secret-2026/);
+  assert.doesNotMatch(spec,/delete from public\.cohorts|practicum_purge_cohort/);
+});

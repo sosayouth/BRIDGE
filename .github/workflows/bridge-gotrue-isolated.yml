@@ -8,6 +8,9 @@ on:
       - _tests/isolated-gotrue-auth.spec.cjs
       - _tests/isolated-postgrest-rls.spec.cjs
       - _tests/isolated-closeout-live-auth.spec.cjs
+      - _tests/isolated-gotrue-totp-aal2.spec.cjs
+      - supabase/tests/isolated/gotrue-totp-aal2-fixture.sql
+      - supabase/tests/isolated/high-risk-aal2-candidate.sql
       - backend/eorapshow_practicum_closeout_candidate.sql
       - backend/eorapshow_practicum_closeout_preflight_readonly.sql
       - scripts/render-real-practicum-fixture.cjs
@@ -25,6 +28,9 @@ on:
       - _tests/isolated-gotrue-auth.spec.cjs
       - _tests/isolated-postgrest-rls.spec.cjs
       - _tests/isolated-closeout-live-auth.spec.cjs
+      - _tests/isolated-gotrue-totp-aal2.spec.cjs
+      - supabase/tests/isolated/gotrue-totp-aal2-fixture.sql
+      - supabase/tests/isolated/high-risk-aal2-candidate.sql
       - backend/eorapshow_practicum_closeout_candidate.sql
       - backend/eorapshow_practicum_closeout_preflight_readonly.sql
       - scripts/render-real-practicum-fixture.cjs
@@ -110,6 +116,9 @@ jobs:
             -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true \
             -e GOTRUE_MAILER_AUTOCONFIRM=true \
             -e GOTRUE_DISABLE_SIGNUP=false \
+            -e GOTRUE_MFA_TOTP_ENROLL_ENABLED=true \
+            -e GOTRUE_MFA_TOTP_VERIFY_ENABLED=true \
+            -e GOTRUE_MFA_MAX_ENROLLED_FACTORS=10 \
             -e GOTRUE_EXTERNAL_PHONE_ENABLED=false \
             -e GOTRUE_SMTP_HOST=127.0.0.1 \
             -e GOTRUE_SMTP_PORT=1 \
@@ -174,6 +183,21 @@ jobs:
             -v ON_ERROR_STOP=1 -f /tmp/eorapshow_practicum_closeout_candidate.sql
           echo "Closeout SQL staged in disposable localhost database; hosted Supabase untouched."
 
+      - name: Install original high-risk AAL2 guard into disposable GoTrue database
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in \
+            supabase/tests/isolated/high-risk-aal2-candidate.sql \
+            supabase/tests/isolated/gotrue-totp-aal2-fixture.sql; do
+            docker cp "$file" "$FIXTURE_CONTAINER:/tmp/$(basename "$file")"
+          done
+          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_auth_fixture \
+            -v ON_ERROR_STOP=1 -f /tmp/gotrue-totp-aal2-fixture.sql
+          echo "Original AAL2 candidate installed only behind read-only QA probe."
+
       - name: Launch disposable PostgREST with verified GoTrue JWTs
         shell: bash
         run: |
@@ -210,6 +234,9 @@ jobs:
 
       - name: Verify exact closeout RPCs with real GoTrue roles and active-status revocation
         run: node --test _tests/isolated-closeout-live-auth.spec.cjs
+
+      - name: Verify real TOTP AAL2 step-up against live-session and staff high-risk guard
+        run: node --test _tests/isolated-gotrue-totp-aal2.spec.cjs
 
       - name: Dispose isolated PostgREST container
         if: always()
