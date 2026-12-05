@@ -64,6 +64,21 @@ as $$ select private.practicum_high_risk_aal2_allowed() $$;
 revoke all on function public.practicum_purge_test_gate() from public;
 grant execute on function public.practicum_purge_test_gate() to authenticated;
 
+-- Synthetic irreversible action integration test: only disposable fixture rows.
+create table fixture.high_risk_records(id text primary key);
+insert into fixture.high_risk_records values('synthetic-a'),('synthetic-b');
+create function public.practicum_purge_fixture(p_record text)
+returns boolean language plpgsql security definer set search_path = ''
+as $
+begin
+  if not private.practicum_high_risk_aal2_allowed() then return false; end if;
+  delete from fixture.high_risk_records where id=p_record;
+  return found;
+end
+$;
+revoke all on function public.practicum_purge_fixture(text) from public;
+grant execute on function public.practicum_purge_fixture(text) to authenticated;
+
 select fixture.require(
   not has_schema_privilege('anon','private','USAGE'),
   'internal schema is not usable by anon');
@@ -86,11 +101,19 @@ select set_config('request.jwt.claims',
  '{"sub":"00000000-0000-0000-0000-000000000001","aal":"aal1","session_id":"10000000-0000-0000-0000-000000000011"}',true);
 select fixture.require(not public.practicum_purge_test_gate(),
  'AAL1 JWT rejected even if the database session is AAL2');
+select fixture.require(not public.practicum_purge_fixture('synthetic-a'),
+ 'AAL1 request cannot perform a destructive synthetic high-risk action');
+reset role;
+select fixture.require((select count(*) from fixture.high_risk_records where id='synthetic-a')=1,
+ 'AAL1 rejected action left the synthetic row unchanged');
+set local role authenticated;
 
 select set_config('request.jwt.claims',
  '{"sub":"00000000-0000-0000-0000-000000000001","aal":"aal2","session_id":"10000000-0000-0000-0000-000000000011"}',true);
 select fixture.require(public.practicum_purge_test_gate(),
  'active super admin with AAL2 JWT and live matching AAL2 session is admitted');
+select fixture.require(public.practicum_purge_fixture('synthetic-a'),
+ 'AAL2 active administrator may purge a synthetic fixture row');
 
 select set_config('request.jwt.claims',
  '{"sub":"00000000-0000-0000-0000-000000000001","session_id":"10000000-0000-0000-0000-000000000011"}',true);
@@ -131,6 +154,8 @@ select set_config('request.jwt.claims',
  '{"sub":"00000000-0000-0000-0000-000000000002","aal":"aal2","session_id":"10000000-0000-0000-0000-000000000022"}',true);
 select fixture.require(not public.practicum_purge_test_gate(),
  'viewer with matching AAL2 session is rejected');
+select fixture.require(not public.practicum_purge_fixture('synthetic-b'),
+ 'AAL2 viewer cannot purge a synthetic fixture row');
 
 select set_config('request.jwt.claims',
  '{"sub":"00000000-0000-0000-0000-000000000003","aal":"aal2","session_id":"10000000-0000-0000-0000-000000000033"}',true);
@@ -177,4 +202,8 @@ reset role;
 
 select fixture.require((select count(*) from auth.sessions)=5,
  'revocation test affects only isolated fixture rows');
+select fixture.require(
+  (select count(*) from fixture.high_risk_records)=1
+  and exists(select 1 from fixture.high_risk_records where id='synthetic-b'),
+  'only explicitly authorized synthetic mutation changed data');
 rollback;
