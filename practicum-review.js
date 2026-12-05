@@ -249,6 +249,7 @@
         showPrint(layout("pr-print-only", sheet));
       }, event.currentTarget)));
       summary.append(el("p", "종료 처리 후 평가서 발송일, 공식 이력 등록일, 확인서 발급일을 점검표에 기재할 수 있습니다.", "pr-muted"));
+      if (window.EorapCloseout) summary.append(window.EorapCloseout.mount({ db, cohort, rows }));
       return summary;
     }
 
