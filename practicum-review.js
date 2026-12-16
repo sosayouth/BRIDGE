@@ -647,17 +647,28 @@
       const search = input("search", state.rosterSearch);
       const accounts = select([["", "전체 가입 상태"], ["unlinked", "미연결"], ["registered", "초대 대기"],
         ["invited", "초대 발급"], ["active", "연결 완료"], ["revoked", "접근 중지"]], state.rosterStatus);
+      const summary = layout("pr-row");
+      const statusLabels = [["unlinked","미연결"],["registered","초대 대기"],["invited","초대 발급"],["active","연결 완료"],["revoked","접근 중지"]];
+      for (const [value,label] of statusLabels) {
+        const count = roster.filter(entry => entry.account === value).length;
+        const filter = button(label + " " + count + "명", () => { accounts.value = value; drawRoster(); });
+        filter.dataset.accountFilter = value;
+        summary.append(filter);
+      }
       const rosterBox = el("div");
       const rosterCount = el("p", null, "pr-muted");
       rosterCount.setAttribute("role", "status");
       content.append(layout("pr-grid", field("이름으로 검색", search), field("가입 상태", accounts)),
-        rosterCount, rosterBox);
+        summary, rosterCount, rosterBox);
       search.addEventListener("input", drawRoster);
       accounts.addEventListener("change", drawRoster);
 
       function drawRoster() {
         state.rosterSearch = search.value;
         state.rosterStatus = accounts.value;
+        for (const control of summary.querySelectorAll("button")) {
+          control.setAttribute("aria-pressed", String(control.dataset.accountFilter === accounts.value));
+        }
         const match = search.value.trim().normalize().toLowerCase();
         const shown = roster.filter(entry => entry.name.normalize().toLowerCase().includes(match) &&
           (!accounts.value || entry.account === accounts.value));
@@ -669,7 +680,7 @@
             actions.append(button(label, event => run(() => quickIssue(entry), event.currentTarget)));
           }
           if (["planned", "in_progress"].includes(entry.practice_status)) {
-            if (["active", "invited"].includes(entry.account)) actions.append(button("접근 중지", event => run(() => changeAccess(entry, false), event.currentTarget)));
+            if (["active", "invited", "registered"].includes(entry.account)) actions.append(button("접근 중지", event => run(() => changeAccess(entry, false), event.currentTarget)));
             if (entry.account === "revoked") actions.append(button("접근 재개", event => run(() => changeAccess(entry, true), event.currentTarget), true));
           }
           const guide = entry.reviewer_name || reviewers.find(r => r.id === entry.reviewer_id)?.label || "지정됨";
@@ -718,7 +729,7 @@
       linkResult.tabIndex = -1;
       const accountFields = el("fieldset", null, "pr-account-controls");
       const current = () => roster.find(p => p.id === person.value);
-      const canInvite = entry => entry.practice_status !== "completed" && entry.account !== "active";
+      const canInvite = entry => ["planned", "in_progress"].includes(entry.practice_status) && !["active", "revoked"].includes(entry.account);
       function sync() {
         const selected = current();
         email.value = selected.email || "";
@@ -731,7 +742,6 @@
         email.readOnly = ["active", "revoked"].includes(selected.account) && !!selected.email;
         reviewer.value = reviewers.some(item => item.id === selected.reviewer_id) ? selected.reviewer_id : "";
         saveReviewer.hidden = selected.account === "unlinked";
-        const completed = selected.practice_status === "completed";
         submit.hidden = !canInvite(selected);
         submit.style.display = submit.hidden ? "none" : "";
         submit.disabled = submit.hidden;
@@ -739,7 +749,7 @@
         reset.style.display = reset.hidden ? "none" : "";
         reset.disabled = reset.hidden;
         email.disabled = submit.hidden || emailField.hidden;
-        disable.hidden = !["planned", "in_progress"].includes(selected.practice_status) || !["active", "invited"].includes(selected.account);
+        disable.hidden = !["planned", "in_progress"].includes(selected.practice_status) || !["active", "invited", "registered"].includes(selected.account);
         enable.hidden = !["planned", "in_progress"].includes(selected.practice_status) || selected.account !== "revoked";
         linkResult.hidden = state.link?.person !== selected.id;
         if (linkResult.hidden) linkResult.replaceChildren();
@@ -758,7 +768,7 @@
       const invite = () => issueLink({ email: email.value.trim(), reviewerId: reviewer.value || null });
       const resetPassword = () => issueLink({ action: "reset", cohortId: cohort.id });
       async function quickIssue(selected) {
-        if (state.issuingLink) return;
+        if (state.issuingLink || changingAccess) return;
         choose(selected);
         if (selected.account === "active") return resetPassword();
         if (!selected.email && !selected.mobile) {
@@ -766,17 +776,14 @@
           say("가입 링크를 발급하려면 실습생 이메일을 입력해 주세요.");
           return;
         }
-        if (selected.account === "revoked") {
-          submit.focus();
-          say("접근을 재개하려면 개별 가입 링크를 발급해 주세요.");
-          return;
-        }
+        if (!canInvite(selected)) return;
         if (form.reportValidity()) return invite();
       }
 
       async function issueLink(payload) {
         if (state.issuingLink || changingAccess) return;
         const selected = current();
+        if (payload.action === "reset" ? selected.account !== "active" : !canInvite(selected)) return;
         state.issuingLink = true;
         state.invitee = selected.id;
         state.link = null;
@@ -835,7 +842,7 @@
           name + " 실습생님, " + title + " 안내입니다.",
           "아래 개별 링크를 열어 주세요.", issued.url,
           needsPassword
-            ? "개별 링크에서 임시 비밀번호 111111을 입력하고, 111111과 다른 새 비밀번호를 6자 이상으로 설정해 주세요."
+            ? "개별 링크에서 새 비밀번호를 10자 이상으로 설정해 주세요. 공통 초기 비밀번호는 필요하지 않습니다."
             : "등록한 이메일 또는 휴대전화 번호로 로그인해 주세요.",
           ...(needsPassword ? ["설정 후에는 등록한 이메일 또는 휴대전화 번호와 새 비밀번호로 로그인해 주세요."] : [])
         ].join("\n");
@@ -855,7 +862,7 @@
           }, event.currentTarget));
         }
         if (needsPassword)
-          linkResult.append(el("p", name + " 실습생에게 개별 링크와 임시 비밀번호 111111을 직접 전달하세요."));
+          linkResult.append(el("p", name + " 실습생에게 개별 링크를 안전하게 전달하세요. 공통 초기 비밀번호는 필요하지 않습니다."));
         if (issued.reset)
           linkResult.append(el("p", "실습생이 새 비밀번호를 저장하면 기존 비밀번호가 교체됩니다.", "pr-muted"));
         linkResult.append(field(issued.reset ? "비밀번호 재설정 링크" : "개별 가입 링크", link),
