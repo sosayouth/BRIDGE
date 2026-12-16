@@ -161,30 +161,39 @@
       render();
     }
     function render() {
-      const tabs = [["progress", "일지·보고서 검토"]];
-      if (state.board.can_manage) tabs.unshift(["overview", "차수 운영현황"]);
-      if (state.board.can_manage) tabs.push(["prepare", "실습 준비"], ["access", "실습생 등록·계정"],
-        ["calendar", "실습일·일지 마감"], ["reports", "제출할 보고서 설정"]);
-      if (state.board.can_manage && attendance) tabs.push(["attendance", "출석·퇴근 기록"]);
-      if (state.board.can_manage) tabs.push(["closeout", "실습 마감 확인"], ["archive", "중단·보관 자료"]);
+      const daily = [["progress", "일지·보고서 검토"]];
+      if (state.board.can_manage) {
+        daily.unshift(["overview", "차수 운영현황"]);
+        if (attendance) daily.splice(1,0,["attendance","출석·퇴근 기록"]);
+        daily.push(["access","실습생 등록·계정"]);
+      }
+      const settings = state.board.can_manage ? [["prepare","실습 준비"],["calendar","실습일·일지 마감"],["reports","제출할 보고서 설정"]] : [];
+      const closing = state.board.can_manage ? [["closeout","실습 마감 확인"],["archive","중단·보관 자료"]] : [];
+      const groups = [["일상 운영",daily],["준비·설정",settings],["종료·보관",closing]];
+      const tabs = groups.flatMap(([,items])=>items);
       if (!tabs.some(([key]) => key === state.tab)) state.tab = "progress";
       heading.textContent = cohort.name + " · " + tabs.find(([key]) => key === state.tab)[1];
-      const nav = el("nav", null, "pr-row pr-nav");
+      const nav = el("nav", null, "pr-row pr-nav bridge-grouped-nav");
       nav.setAttribute("aria-label", "실습 운영 메뉴");
-      tabs.forEach(([key, title]) => {
-        const item = button(title, () => {
-          state.tab = key;
-          state.link = null;
-          state.rosterProfile = null;
-          state.profileRequest = null;
-          say("");
-          render();
-          heading.focus();
-        }, state.tab === key);
-        item.dataset.bridgeTask = key;
-        if (state.tab === key) item.setAttribute("aria-current", "page");
-        nav.append(item);
-      });
+      for(const [group,items] of groups){
+        if(!items.length)continue;
+        const controls=items.map(([key,title])=>{
+          const item = button(title, () => {
+            state.tab = key;
+            state.link = null;
+            state.rosterProfile = null;
+            state.profileRequest = null;
+            say("");
+            render();
+            heading.focus();
+          }, state.tab === key);
+          item.dataset.bridgeTask = key;
+          if (state.tab === key) item.setAttribute("aria-current", "page");
+          ui.decorateMenu?.(item,key);
+          return item;
+        });
+        if(ui.menuGroup)nav.append(ui.menuGroup(group,controls));else nav.append(...controls);
+      }
       const view = { overview, progress, prepare, access, calendar, reports, closeout, archive,
         attendance: () => attendance.managerPanel({ db, cohort, table, roster: state.board.roster,
           institution: centers.find(([id]) => id === cohort.institution_id)?.[1], selection: attendanceSelection })
