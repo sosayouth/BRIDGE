@@ -740,7 +740,44 @@
         roles[p.role],statuses[p.status],
         p.user_id===state.user.id?"본인 계정":canModifyStaff(p)?actions(()=>openEditor("staff",p)):"수정 권한 없음"]);
     if(allowAdd)box.append(button("점검용 실습생 계정 연결",openTrainingActivation,"btn primary"));
+    if(allowAdd&&state.profile?.role==="super_admin")box.append(button("점검용 계정 정리 범위 확인",openTrainingCleanupPreview));
     if(isGlobal())await manualAssignmentsView(box);
+  }
+  function openTrainingCleanupPreview(){
+    if(accessLocked||state.profile?.role!=="super_admin"||state.profile.status!=="active"||!state.user)return;
+    const actor=state.profile,dialog=$("editor"),form=$("editor-form");
+    form.replaceChildren();$("editor-title").textContent="점검용 실습생 정리 범위 확인";
+    const choices=[
+      ["0900b817-f316-487d-aec0-f2503c70eac3","bwyf11"],
+      ["5f218be5-a436-4965-a9fd-ae648a2c375c","bwyf22"],
+      ["06a429c1-77d9-497c-8b72-8d7be3f81ab7","bwyf33"],
+      ["d79c9301-a29f-4960-a5f7-4c56428c4ce0","bwyf44"],
+      ["13c039ce-ef24-458a-8ee2-a730c0682cc8","bwyf55"]
+    ];
+    const picker=selectField("점검용 실습생","person_id",choices,choices[0][0]);
+    const result=el("div");result.setAttribute("role","status");
+    const submit=el("button","정리 대상 기록 조회","btn primary");submit.type="submit";
+    const select=picker.querySelector("select");
+    select.addEventListener("change",()=>result.replaceChildren());
+    form.append(el("p","기존 실습 차수는 유지합니다. 지정된 점검 계정 5개에 대해서만 정리 대상 기록 수를 확인합니다. 이 화면에서는 삭제·접근 중지·비밀번호 변경을 실행하지 않습니다.","muted"),picker,submit,result);
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(accessLocked||state.profile!==actor||!dialog.open||submit.disabled)return;
+      const person=formValue(form,"person_id");
+      submit.disabled=true;select.disabled=true;result.textContent="정리 대상 기록을 조회하고 있습니다.";
+      try{
+        const res=await state.db.rpc("practicum_training_cleanup_preview",{p_person:person});
+        if(accessLocked||state.profile!==actor||!dialog.open||!submit.isConnected)return;
+        if(res.error||res.data?.preview_only!==true||res.data.person_id!==person){result.textContent="정리 범위를 확인할 수 없습니다. 운영 서버 상태와 대상 계정을 확인해 주세요.";return;}
+        const d=res.data;
+        result.replaceChildren(el("h3",d.login_id+" · 정리 범위"),el("p","인증 연결: "+(d.auth_linked?"있음":"없음")+" / 접근 중지: "+(d.access_stopped?"예":"아니오")));
+        for(const [label,key] of [["작성 문서","documents"],["제출본","submissions"],["검토 의견","reviews"],["개인별 배정 보고서","individual_assignments"],["출결","attendance"],["출결 정정","corrections"],["저장 첨부파일","files"],["동일 인증 계정의 실습 연결","auth_memberships"]])result.append(line(label,String(d[key])+"건"));
+        if(d.staff_account||d.auth_memberships>1)result.append(el("p","공유 인증 또는 직원 계정 연결이 확인되었습니다. 인증 계정 삭제는 제한해야 합니다.","error-text"));
+        result.append(el("p","조회만 완료되었습니다. 삭제는 수행하지 않았습니다.","muted"));
+      }catch{if(dialog.open&&submit.isConnected&&state.profile===actor)result.textContent="조회 오류가 발생했습니다. 삭제는 수행되지 않았습니다.";}
+      finally{submit.disabled=false;select.disabled=false;}
+    };
+    dialog.showModal();
   }
   function openTrainingActivation(){
     if(accessLocked||state.profile?.role!=="super_admin"||state.profile.status!=="active"||!state.user)return;

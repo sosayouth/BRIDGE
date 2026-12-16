@@ -68,6 +68,6 @@ test("staff account UI exposes invite only to active superadmin, keeps approval 
   assert.match(s,/functions\.invoke\("practicum-staff-invite"/);
   assert.match(s,/if\(type==="staff"&&!canModifyStaff\(record\)\)return/);
   assert.match(s,/checked\.data\?\.user\?\.id!==owner\.id/);
-  assert.match(read("admin.html"),/admin\.js\?v=1\.23"/);
+  assert.ok(Number((read("admin.html").match(/admin\.js\?v=1\.(\d+)"/)||[])[1])>=23,"administrator asset version must be 1.23 or later");
   assert.match(read("admin.html"),/id="pending-password"/);
 });
