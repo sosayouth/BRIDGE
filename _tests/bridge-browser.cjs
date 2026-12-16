@@ -264,6 +264,50 @@ test("mobile browser loads guide routes and completes the demo and observer filt
     await js("window.dispatchEvent(new Event('afterprint'))");
     assert.equal(await js("window.phase4ReadCalls.filter(n=>!['practicum_board','practicum_attendance_report','practicum_closeout_list'].includes(n)).length"),0);
     assert.equal(await js("document.documentElement.scrollWidth > innerWidth"),false);
+    // Account state workflow: only a disposable, in-memory RPC fixture; no hosted data.
+    await js(`(() => {
+      const roster=[
+        {id:"account-a",name:"계정검증 A",email:"a@example.invalid",account:"active",practice_status:"planned"},
+        {id:"account-b",name:"계정검증 B",email:"b@example.invalid",account:"registered",practice_status:"planned"}
+      ];
+      const board={can_manage:true,today:"2026-12-04",roster,days:[],items:[],reviewers:[]};
+      window.accountChanges=[];
+      let loseRestoreResponse=true;
+      const db={rpc:async(name,args)=>{
+        if(name==="practicum_board")return {data:JSON.parse(JSON.stringify(board))};
+        const entry=roster.find(r=>r.id===args.p_person);
+        if(!entry)throw Error("Unknown synthetic account");
+        window.accountChanges.push({name,person:args.p_person});
+        if(name==="practicum_revoke"){entry.account="revoked";return {data:null};}
+        if(name==="practicum_restore_access"){
+          entry.account=entry.id==="account-a"?"active":"registered";
+          if(loseRestoreResponse){loseRestoreResponse=false;return {error:{code:"PGRST000",status:503}};}
+          return {data:null};
+        }
+        throw Error("Unexpected synthetic account request");
+      }};
+      const host=document.createElement("div");host.id="account-fixture";document.body.append(host);
+      window.EorapPracticumReview.mount({db,box:host,cohort:{id:"synthetic-cohort",institution_id:"synthetic-center",name:"계정 검증",target_hours:130},onBack:()=>{},initialTab:"access"});
+    })()`);
+    const accountText=()=>js("document.querySelector('#account-fixture').innerText");
+    const accountVisible=label=>waitFor(async()=> (await accountText()).includes(label),label);
+    const accountClick=label=>js("Array.from(document.querySelectorAll('#account-fixture button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+"&&!b.disabled).click()");
+    const accountRowAction=(person,label)=>js("Array.from(document.querySelectorAll('#account-fixture tbody tr')).find(r=>r.textContent.includes("+JSON.stringify(person)+")).querySelectorAll('button') && Array.from(Array.from(document.querySelectorAll('#account-fixture tbody tr')).find(r=>r.textContent.includes("+JSON.stringify(person)+")).querySelectorAll('button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+").click()");
+    await accountVisible("전체 실습생 2명");
+    await accountClick("초대 대기 1명");
+    assert.doesNotMatch(await accountText(),/계정검증 A.*연결 완료/);
+    await accountRowAction("계정검증 B","접근 중지");
+    await accountVisible("계정검증 B 실습생의 접근을 중지했습니다.");
+    await accountVisible("접근 중지 1명");
+    assert.equal(await js("document.querySelector('#account-fixture [data-account-filter=\\\"\\\"]').getAttribute('aria-pressed')"),"true");
+    await accountRowAction("계정검증 B","접근 재개");
+    await accountVisible("처리 결과를 확인하지 못했습니다.");
+    assert.equal(await js("Array.from(document.querySelectorAll('#account-fixture tbody tr')).find(r=>r.textContent.includes('계정검증 B')).querySelector('.pr-row').inert"),true);
+    await accountClick("가입 상태 새로고침");
+    await accountVisible("최신 가입 상태를 확인했습니다.");
+    await accountVisible("초대 대기 1명");
+    assert.deepEqual(await js("window.accountChanges"),[{name:"practicum_revoke",person:"account-b"},{name:"practicum_restore_access",person:"account-b"}]);
+
 
   } finally {
     cdp?.close();
