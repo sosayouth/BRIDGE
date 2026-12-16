@@ -137,8 +137,8 @@ test("client uses read-only attendance_report RPC, and does not introduce a comp
   assert.match(admin,/practicum-attendance-audit\.js\?v=2/);
   assert.match(admin,/practicum-attendance\.js\?v=7/);
   assert.match(trainee,/practicum-attendance\.js\?v=7/);
-  assert.match(admin,/practicum-ui\.js\?v=10/);
-  assert.match(trainee,/practicum-ui\.js\?v=10/);
+  assert.match(admin,/practicum-ui\.js\?v=(?:1[1-9]|[2-9]\d+)"/);
+  assert.match(trainee,/practicum-ui\.js\?v=(?:1[1-9]|[2-9]\d+)"/);
   assert.match(attendance,/출결·일지 불일치 점검/);
   assert.match(attendance,/rpc\(db, "attendance_report"/);
   assert.match(attendance,/공식 이수 확정이 아닙니다/);
@@ -296,7 +296,7 @@ test("manager cohort overview keeps personal shortfalls separate, groups assigne
   assert.equal(cohortOverview({...board,can_manage:false},7800,now),null);
   assert.equal(cohortOverview({can_manage:true,roster:[],items:[]},7800,now).targetMinutes,0);
   const review=fs.readFileSync(path.join(root,"practicum-review.js"),"utf8");
-  assert.match(review,/if \(state\.board\.can_manage\) tabs\.unshift\(\["overview", "차수 운영현황"\]\)/);
+  assert.match(review,/if \(state\.board\.can_manage\) \{\s*daily\.unshift\(\["overview", "차수 운영현황"\]\)/);
   assert.match(review,/cohortOverview\(\{\.\.\.state\.board, end_date:cohort\.end_date\}/);
   assert.match(review,/초과 실습시간은 다른 실습생의 부족시간을 상쇄하지 않습니다/);
 });
@@ -366,7 +366,7 @@ test("foundation overview sums successful cohort registrations and marks failed 
   assert.equal(all.institutions.find(x=>x.institutionId==="i2").unavailable,1);
   assert.equal(foundationOverview([]).totals.checked,0);
   const admin=fs.readFileSync(path.join(root,"admin.js"),"utf8");
-  assert.match(admin,/if\(isGlobal\(\)&&state\.profile\.status==="active"\)tabs\.push\(\["foundation-overview"/);
+  assert.match(admin,/if\(isGlobal\(\)&&state\.profile\.status==="active"\)operations\.push\(\["foundation-overview"/);
   assert.match(admin,/\.eq\("year",selectedYear\)\.order\("id"\)\.limit\(51\)/);
   assert.match(admin,/if\(cohorts\.length>50\)/);
   assert.match(admin,/state\.profile===profile&&state\.user\?\.id===userId&&state\.filter===scope/);
