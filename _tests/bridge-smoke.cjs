@@ -850,7 +850,7 @@ test("ordinary institution cohort deletion requires original confirmation only",
 });
 
 test("published administrator script reference is advanced for typed purge confirmation", () => {
-  assert.match(read("admin.html"), /admin\.js\?v=1\.23"/);
+  assert.ok(Number((read("admin.html").match(/admin\.js\?v=1\.(\d+)"/)||[])[1])>=23,"administrator asset version must be 1.23 or later");
   assert.match(read("admin.js"), /window\.prompt\("영구 삭제는 되돌릴 수 없습니다/);
 });
 
@@ -880,7 +880,7 @@ test("staff password policy applies 10 characters to new or reset credentials bu
   assert.match(source,/newPassword\.querySelector\("input"\)\.minLength=10/);
   const html=read("admin.html");
   assert.match(html,/id="password"[^>]*minlength="6"/);
-  assert.match(html,/admin\.js\?v=1\.23"/);
+  assert.ok(Number((html.match(/admin\.js\?v=1\.(\d+)"/)||[])[1])>=23,"administrator asset version must be 1.23 or later");
 });
 
 test("MOU university list contains seven institutions sorted by oldest agreement date, with stable same-day order", () => {
