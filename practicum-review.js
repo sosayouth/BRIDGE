@@ -598,7 +598,14 @@
             });
             state.rosterProfile = null;
             state.profileRequest = null;
-            await fetchBoard();
+            try {
+              await fetchBoard();
+            } catch {
+              state.accessRefreshRequired = true;
+              render();
+              say("기본정보 저장은 완료되었으나 최신 명단을 불러오지 못했습니다. 가입 상태 새로고침으로 확인해 주세요.", true);
+              return;
+            }
             say("기본정보를 저장했습니다.");
           }
         });
