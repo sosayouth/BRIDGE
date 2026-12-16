@@ -955,3 +955,16 @@ test("linked roster contact editing preserves email lock and recovers from faile
   assert.match(review,/기본정보 저장은 완료되었으나 최신 명단을 불러오지 못했습니다/);
   assert.match(review,/state\.accessRefreshRequired = true/);
 });
+
+test("training cleanup preview is read-only and restricted to the fixed synthetic account roster",()=>{
+  const sql=read("backend/eorapshow_training_cleanup_preview.sql"),ui=read("admin.js");
+  assert.doesNotThrow(()=>new Script(ui));
+  assert.match(sql,/s\.role='super_admin' and s\.status='active'/);
+  assert.match(sql,/split_part\(x\.email,'@',2\)='training\.eorapshow\.invalid'/);
+  for(const id of ["bwyf11","bwyf22","bwyf33","bwyf44","bwyf55"])assert.match(sql,new RegExp(id));
+  assert.match(sql,/'preview_only',true/);
+  assert.doesNotMatch(sql,/\b(?:delete\s+from|update\s+(?:public|private|auth|storage)\.|insert\s+into|truncate)\b/i);
+  assert.match(ui,/rpc\("practicum_training_cleanup_preview"/);
+  assert.match(ui,/res\.data\.person_id!==person/);
+  assert.match(ui,/삭제는 수행하지 않았습니다/);
+});
