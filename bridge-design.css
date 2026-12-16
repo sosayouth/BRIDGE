@@ -1,18 +1,23 @@
 /* BRIDGE R1 — shared screen-only interface. Existing print, route, and authorization logic are unchanged. */
 @media screen {
   :root {
-    --bridge-brand: #315d91;
+    --bridge-brand: #3659a6;
     --bridge-brand-deep: #23354d;
-    --bridge-brand-hover: #254a77;
+    --bridge-brand-hover: #294888;
     --bridge-ink: #253448;
     --bridge-muted: #536174;
-    --bridge-canvas: #f5f7fa;
+    --bridge-canvas: #f6f8fc;
     --bridge-surface: #fff;
     --bridge-line: #dbe2eb;
-    --bridge-soft: #edf2f9;
+    --bridge-soft: #edf2fb;
     --bridge-focus: #925400;
     --bridge-radius: 12px;
     --bridge-shadow: 0 2px 8px rgb(35 53 77 / 6%);
+    --bridge-blue: #3659a6; --bridge-blue-soft: #eaf0fc;
+    --bridge-purple: #7252af; --bridge-purple-soft: #f1ecfa;
+    --bridge-coral: #a84f3e; --bridge-coral-soft: #fceee9;
+    --bridge-gold: #886016; --bridge-gold-soft: #fff4dc;
+    --bridge-cyan: #237686; --bridge-cyan-soft: #e5f5f8;
     --bridge-font: system-ui, "Malgun Gothic", "맑은 고딕", sans-serif;
     --ink: var(--bridge-ink); --green: var(--bridge-brand); --muted: var(--bridge-muted);
     --line: var(--bridge-line); --paper: var(--bridge-canvas); --bg: var(--bridge-canvas); --mint: var(--bridge-soft);
@@ -172,4 +177,127 @@
 }
 @media (prefers-reduced-motion: reduce) {
   body[data-bridge-surface] :is(.btn,.pr-btn) { transition: none; }
+}
+
+/* R2–R5: Modern Colorful + Playful Edu. Accent colors identify tasks, never authorization or completion. */
+@media screen {
+  body[data-bridge-surface] { --section-accent:var(--bridge-blue); --section-soft:var(--bridge-blue-soft); }
+  [data-bridge-tone="blue"], [data-bridge-task="today"], [data-bridge-task="summary"], [data-bridge-task="overview"] { --section-accent:var(--bridge-blue); --section-soft:var(--bridge-blue-soft); }
+  [data-bridge-tone="purple"], [data-bridge-task="diaries"], [data-bridge-task="manual"], [data-bridge-task="progress"], [data-bridge-task="people"] { --section-accent:var(--bridge-purple); --section-soft:var(--bridge-purple-soft); }
+  [data-bridge-tone="coral"], [data-bridge-task="reports"], [data-bridge-task="corrections"], [data-bridge-task="staff"] { --section-accent:var(--bridge-coral); --section-soft:var(--bridge-coral-soft); }
+  [data-bridge-tone="gold"], [data-bridge-task="feedback"], [data-bridge-task="calendar"], [data-bridge-task="security"], [data-bridge-task="closeout"] { --section-accent:var(--bridge-gold); --section-soft:var(--bridge-gold-soft); }
+  [data-bridge-tone="cyan"], [data-bridge-task="attendance"], [data-bridge-task="cohorts"], [data-bridge-task="monthly"], [data-bridge-task="foundation-overview"] { --section-accent:var(--bridge-cyan); --section-soft:var(--bridge-cyan-soft); }
+  body[data-bridge-surface="guide"] .entrance-intro {
+    background: linear-gradient(110deg,#fff 35%,#edf2fc 76%,#f4effa);
+    border-inline-start-color:var(--bridge-blue);
+  }
+  body[data-bridge-surface="guide"] .entrance-option { border-top-color:var(--bridge-blue); }
+  body[data-bridge-surface="guide"] .entrance-option.trainee-entry { border-top-color:var(--bridge-purple); }
+  body[data-bridge-surface="guide"] .trainee-entry .bridge-kicker { color:var(--bridge-purple); }
+  body[data-bridge-surface="guide"] .trainee-entry .btn.primary { background:var(--bridge-purple);border-color:var(--bridge-purple); }
+  body[data-bridge-surface="guide"] .hero { background:linear-gradient(120deg,#fff 25%,#edf2fc 72%,#f3edf9); }
+  body[data-bridge-surface="guide"] .hero .eyebrow { color:var(--bridge-purple); }
+  body[data-bridge-surface="guide"] .mode { background:white;border-color:var(--bridge-line); }
+  body[data-bridge-surface="guide"] .wrap { max-width:1440px; }
+  body[data-bridge-surface="guide"] aside nav button[data-nav] > span {
+    display:inline-grid;place-items:center;flex:0 0 28px;width:28px;height:28px;
+    border-radius:7px;background:var(--section-soft);color:var(--section-accent);
+  }
+  body[data-bridge-surface="guide"] aside nav button:is([data-nav="manual"],[data-nav="forms"],[data-nav="saved"]) { --section-accent:var(--bridge-purple);--section-soft:var(--bridge-purple-soft); }
+  body[data-bridge-surface="guide"] aside nav button:is([data-nav="practice"],[data-nav="workflow"]) { --section-accent:var(--bridge-cyan);--section-soft:var(--bridge-cyan-soft); }
+  body[data-bridge-surface="guide"] aside nav button:is([data-nav="board"],[data-nav="agreements"]) { --section-accent:var(--bridge-coral);--section-soft:var(--bridge-coral-soft); }
+  body[data-bridge-surface="guide"] aside nav button:is([data-nav="official"],[data-nav="settings"]) { --section-accent:var(--bridge-gold);--section-soft:var(--bridge-gold-soft); }
+  body[data-bridge-surface="guide"] aside nav button.active { background:var(--section-soft);color:var(--section-accent);border-color:var(--section-accent); }
+  body[data-bridge-surface="guide"] aside nav button.active > span { background:var(--section-accent);color:white; }
+  body[data-bridge-surface="guide"] .admin-nav.active { color:var(--bridge-blue)!important; }
+  body[data-bridge-surface="guide"] .bridge-stage-card {
+    border-block-start:4px solid var(--section-accent);padding:clamp(16px,2vw,22px);
+  }
+  body[data-bridge-surface="guide"] .bridge-stage-card .badge,
+  body[data-bridge-surface="guide"] .bridge-form-card .badge {
+    background:var(--section-soft);color:var(--section-accent);
+  }
+  body[data-bridge-surface="guide"] .bridge-stage-card .actions .btn { color:var(--section-accent);border-color:var(--bridge-line); }
+  body[data-bridge-surface="guide"] .bridge-form-card { border-inline-start:3px solid var(--section-accent); }
+  body[data-bridge-surface="guide"] .bridge-quick-links {
+    display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:10px;
+  }
+  body[data-bridge-surface="guide"] .bridge-quick-links .btn {
+    background:var(--section-soft);color:var(--section-accent);white-space:normal;
+    border-color:var(--bridge-line);min-height:58px;text-align:left;justify-content:flex-start;
+  }
+  body[data-bridge-surface="guide"] .search { border-color:var(--bridge-line); }
+  body[data-bridge-surface="guide"] .result:hover { border-color:var(--bridge-purple); }
+  body[data-bridge-surface="guide"] .result .badge { background:var(--bridge-purple-soft);color:var(--bridge-purple); }
+  body[data-bridge-surface="guide"] .article-tools { display:flex;flex-wrap:wrap;gap:8px; }
+  body[data-bridge-surface="guide"] .manual-toc { background:white;border:1px solid var(--bridge-line);border-radius:12px; }
+  body[data-bridge-surface="guide"] .manual-toc button.active { background:var(--bridge-purple-soft);color:var(--bridge-purple); }
+  body[data-bridge-surface="guide"] .practice-card .practice-area.이해 { background:var(--bridge-purple-soft);color:var(--bridge-purple); }
+  body[data-bridge-surface="guide"] .practice-card .practice-area.실제 { background:var(--bridge-blue-soft);color:var(--bridge-blue); }
+  body[data-bridge-surface="guide"] .practice-card .practice-area.경험 { background:var(--bridge-cyan-soft);color:var(--bridge-cyan); }
+  body[data-bridge-surface="guide"] .practice-card .practice-area.가치 { background:var(--bridge-gold-soft);color:var(--bridge-gold); }
+  /* Admin navigation and dashboards remain restrained; only task accents are colored. */
+  body[data-bridge-surface="admin"] #app #tabs > .btn[data-bridge-task] {
+    border-inline-start:3px solid var(--section-accent);
+    text-align:start;
+  }
+  body[data-bridge-surface="admin"] #app #tabs > .btn[aria-selected="true"],
+  body[data-bridge-surface] .pr-nav > .pr-btn[aria-current="page"] {
+    background:var(--section-accent);color:white;border-color:var(--section-accent);
+  }
+  body[data-bridge-surface="admin"] .bridge-admin-title,
+  body[data-bridge-surface="trainee"] .bridge-learner-title {
+    padding:clamp(15px,2.5vw,24px);background:white;border:1px solid var(--bridge-line);
+    border-inline-start:4px solid var(--section-accent);border-radius:12px;
+  }
+  body[data-bridge-surface="admin"] .bridge-admin-title { margin-bottom:14px; }
+  body[data-bridge-surface="admin"] .bridge-admin-title #role-info,
+  body[data-bridge-surface="trainee"] .bridge-learner-title p { margin:5px 0 0; }
+  body[data-bridge-surface="admin"] #app .bridge-task-stat,
+  body[data-bridge-surface] .pr-stat[data-bridge-tone] {
+    border-block-start:3px solid var(--section-accent);background:var(--section-soft);
+  }
+  body[data-bridge-surface="admin"] .bridge-task-stat strong,
+  body[data-bridge-surface] .pr-stat[data-bridge-tone] strong { color:var(--section-accent); }
+  body[data-bridge-surface="admin"] .today-task-counts button[aria-pressed="true"] {
+    outline:2px solid var(--section-accent);outline-offset:1px;
+  }
+  body[data-bridge-surface="admin"] .pr-nav > .pr-btn:not([aria-current="page"]) {
+    border-inline-start:3px solid var(--section-accent);
+  }
+  /* Trainee: larger colorful navigation and clear daily priorities. */
+  body[data-bridge-surface="trainee"] .pr-nav {
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:8px;
+    background:transparent;border:0;
+  }
+  body[data-bridge-surface="trainee"] .pr-nav > .pr-btn {
+    min-width:0;min-height:52px;white-space:normal;overflow-wrap:anywhere;
+    background:var(--section-soft);color:var(--section-accent);border-color:var(--section-accent);
+  }
+  body[data-bridge-surface="trainee"] .pr-nav > .pr-btn[aria-current="page"] {
+    background:var(--section-accent);color:white;
+  }
+  body[data-bridge-surface="trainee"] .bridge-task-panel {
+    border-inline-start:4px solid var(--section-accent);
+  }
+  body[data-bridge-surface="trainee"] .bridge-task-panel > h2 { color:var(--section-accent); }
+  body[data-bridge-surface="trainee"] .bridge-work-card { border-inline-start:3px solid var(--section-accent); }
+  body[data-bridge-surface="trainee"] .bridge-work-card > :first-child { flex:1 1 200px;min-width:0; }
+  body[data-bridge-surface="trainee"] .pr-start { border-block-start:4px solid var(--bridge-purple); }
+  body[data-bridge-surface="trainee"] .pr-start .pr-primary { background:var(--bridge-purple);border-color:var(--bridge-purple); }
+  body[data-bridge-surface="trainee"] .pr-encouragement { background:#f5f2fb;color:#53456f;border-inline-start-color:#ac9bcc; }
+  body[data-bridge-surface] .pr-time-meter { accent-color:var(--bridge-cyan); }
+}
+@media screen and (max-width: 850px) {
+  body[data-bridge-surface="guide"] .bridge-quick-links { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media screen and (max-width: 640px) {
+  body[data-bridge-surface="trainee"] .pr-nav { grid-template-columns:repeat(2,minmax(0,1fr));gap:8px; }
+  body[data-bridge-surface="guide"] aside nav button[data-nav] > span { width:24px;height:24px;flex-basis:24px; }
+  body[data-bridge-surface="guide"] .bridge-quick-links .btn { min-width:0;font-size:.82rem;overflow-wrap:anywhere; }
+  body[data-bridge-surface="admin"] #app #tabs .btn { text-align:center; }
+  body[data-bridge-surface="trainee"] .bridge-work-card > .pr-row { flex:1 1 100%; }
+}
+@media screen and (max-width: 360px) {
+  body[data-bridge-surface="guide"] .bridge-quick-links { grid-template-columns:minmax(0,1fr); }
 }
