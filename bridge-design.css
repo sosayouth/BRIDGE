@@ -394,3 +394,11 @@
   body[data-bridge-surface] :is(h2,.pr-panel h2) { font-size:20px; }
   body[data-bridge-surface="guide"] aside nav button[data-nav] { font-size:13px; }
 }
+
+@media screen {
+  body[data-bridge-surface="admin"] #app #tabs.bridge-grouped-nav { display:grid;grid-template-columns:minmax(0,1fr); }
+  body[data-bridge-surface="admin"] #app .bridge-task-stat strong,
+  body[data-bridge-surface] .pr-stat[data-bridge-tone] strong { color:#111827; }
+  body[data-bridge-surface="trainee"] .bridge-task-panel > h2 { color:#111827; }
+  body[data-bridge-surface="guide"] .admin-nav.active { color:#111827!important; }
+}
