@@ -294,6 +294,12 @@ test("mobile browser loads guide routes and completes the demo and observer filt
     const accountClick=label=>js("Array.from(document.querySelectorAll('#account-fixture button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+"&&!b.disabled).click()");
     const accountRowAction=(person,label)=>js("Array.from(Array.from(document.querySelectorAll('#account-fixture tbody tr')).find(r=>r.textContent.includes("+JSON.stringify(person)+")).querySelectorAll('button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+").click()");
     await accountVisible("전체 실습생 2명");
+    await accountVisible("실습생 가입 및 계정 관리 안내");
+    assert.equal(await js("document.querySelectorAll('#account-fixture section[aria-labelledby=pr-account-guide-title] dt').length"),5);
+    assert.equal(await js("document.querySelectorAll('#account-fixture section[aria-labelledby=pr-account-guide-title] ol li').length"),5);
+    assert.match(await accountText(),/자동 발송되는 것은 아닙니다/);
+    assert.match(await accountText(),/출석 또는 실습 완료 여부를 뜻하지 않습니다/);
+    assert.equal(await js("document.documentElement.scrollWidth > innerWidth"),false);
     await accountClick("초대 대기 1명");
     assert.equal(await js("Array.from(document.querySelectorAll('#account-fixture tbody tr')).some(r=>r.textContent.includes('계정검증 A'))"),false);
     await accountRowAction("계정검증 B","접근 중지");
