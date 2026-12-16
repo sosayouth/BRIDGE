@@ -190,10 +190,10 @@ test("R1 shared visual identity keeps all entry routes, readable hierarchy, and 
     await page.goto(path,{waitUntil:"domcontentloaded"});
     await expect(page.getByText(ready,{exact:false}).first()).toBeVisible();
     await expect(page.locator("body")).toHaveAttribute("data-bridge-surface",surface);
-    const shared=await page.evaluate(()=>({brand:getComputedStyle(document.documentElement).getPropertyValue("--bridge-brand").trim(),css:[...document.styleSheets].some(s=>s.href?.includes("bridge-design.css?v=1")),background:getComputedStyle(document.body).backgroundColor}));
-    expect(shared.brand).toBe("#175b50");
+    const shared=await page.evaluate(()=>({brand:getComputedStyle(document.documentElement).getPropertyValue("--bridge-brand").trim(),css:[...document.styleSheets].some(s=>s.href?.includes("bridge-design.css?v=2")),background:getComputedStyle(document.body).backgroundColor}));
+    expect(shared.brand).toBe("#315d91");
     expect(shared.css).toBe(true);
-    expect(shared.background).toBe("rgb(244, 247, 246)");
+    expect(shared.background).toBe("rgb(245, 247, 250)");
     for(const width of [320,390,768,1280]){
       await page.setViewportSize({width,height:900});
       expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),surface+" "+width).toBe(false);
