@@ -850,7 +850,7 @@ test("ordinary institution cohort deletion requires original confirmation only",
 });
 
 test("published administrator script reference is advanced for typed purge confirmation", () => {
-  assert.match(read("admin.html"), /admin\.js\?v=1\.23"/);
+  assert.ok(Number((read("admin.html").match(/admin\.js\?v=1\.(\d+)"/)||[])[1])>=23,"administrator asset version must be 1.23 or later");
   assert.match(read("admin.js"), /window\.prompt\("영구 삭제는 되돌릴 수 없습니다/);
 });
 
@@ -880,7 +880,7 @@ test("staff password policy applies 10 characters to new or reset credentials bu
   assert.match(source,/newPassword\.querySelector\("input"\)\.minLength=10/);
   const html=read("admin.html");
   assert.match(html,/id="password"[^>]*minlength="6"/);
-  assert.match(html,/admin\.js\?v=1\.23"/);
+  assert.ok(Number((html.match(/admin\.js\?v=1\.(\d+)"/)||[])[1])>=23,"administrator asset version must be 1.23 or later");
 });
 
 test("MOU university list contains seven institutions sorted by oldest agreement date, with stable same-day order", () => {
@@ -969,4 +969,17 @@ test("archive reader is manager-scoped and never exposes draft or storage keys",
   assert.doesNotMatch(sql,/'draft'|'attachment_key'|w\.draft/);
   assert.match(sql,/from public,anon,authenticated/);
   assert.match(sql,/security invoker/);
+});
+
+test("training cleanup preview is read-only and restricted to the fixed synthetic account roster",()=>{
+  const sql=read("backend/eorapshow_training_cleanup_preview.sql"),ui=read("admin.js");
+  assert.doesNotThrow(()=>new Script(ui));
+  assert.match(sql,/s\.role='super_admin' and s\.status='active'/);
+  assert.match(sql,/split_part\(x\.email,'@',2\)='training\.eorapshow\.invalid'/);
+  for(const id of ["bwyf11","bwyf22","bwyf33","bwyf44","bwyf55"])assert.match(sql,new RegExp(id));
+  assert.match(sql,/'preview_only',true/);
+  assert.doesNotMatch(sql,/\b(?:delete\s+from|update\s+(?:public|private|auth|storage)\.|insert\s+into|truncate)\b/i);
+  assert.match(ui,/rpc\("practicum_training_cleanup_preview"/);
+  assert.match(ui,/res\.data\.person_id!==person/);
+  assert.match(ui,/삭제는 수행하지 않았습니다/);
 });
