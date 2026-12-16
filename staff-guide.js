@@ -278,7 +278,7 @@ const partnerUniversities = [
   ['평택대학교', '아동청소년교육상담학과', '2026. 7. 30.(목)'],
   ['나사렛대학교', '사회복지학부 청소년복지학 전공', '2026. 7. 30.(목)'],
   ['서울신학대학교', '사회복지학과, 기독교교육과', '2026. 4. 22.(수)']
-].sort((a, b) => agreementDateKey(b[2]) - agreementDateKey(a[2]));
+].sort((a, b) => agreementDateKey(a[2]) - agreementDateKey(b[2]));
 
 function agreementDateKey(value) {
   const [year, month, day] = value.match(/\d+/g).map(Number);

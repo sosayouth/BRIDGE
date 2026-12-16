@@ -36,7 +36,7 @@ test("the entrance and staff home do not request manual bodies or HWPX files", a
   location.hash = "#home";
   listeners.get("hashchange")();
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(requested, ["./staff-guide-data.js?v=1", "./staff-guide.js?v=2"]);
+  assert.deepEqual(requested, ["./staff-guide-data.js?v=1", "./staff-guide.js?v=3"]);
   assert.match(read("staff-guide.js"), /fetch\("\.\/manual-baseline\.json\?v=1"/);
 });
 
@@ -883,17 +883,17 @@ test("staff password policy applies 10 characters to new or reset credentials bu
   assert.match(html,/admin\.js\?v=1\.22"/);
 });
 
-test("MOU university list contains seven institutions sorted by latest agreement date, with stable same-day order", () => {
+test("MOU university list contains seven institutions sorted by oldest agreement date, with stable same-day order", () => {
   const source = read("staff-guide.js");
   const start = source.indexOf("const partnerUniversities = [");
   const end = source.indexOf("}", source.indexOf("function agreementDateKey(value)", start)) + 1;
   assert.ok(start >= 0 && end > start);
   const rows = JSON.parse(JSON.stringify(runInNewContext(source.slice(start, end) + "\npartnerUniversities")));
   assert.equal(rows.length, 7);
-  assert.deepEqual(rows[0], ["유한대학교", "건강웰니스학과", "2026. 12. 15.(화)"]);
-  assert.deepEqual(rows.map(r => r[0]), ["유한대학교", "명지대학교", "호서대학교", "백석대학교", "평택대학교", "나사렛대학교", "서울신학대학교"]);
+  assert.deepEqual(rows[rows.length - 1], ["유한대학교", "건강웰니스학과", "2026. 12. 15.(화)"]);
+  assert.deepEqual(rows.map(r => r[0]), ["서울신학대학교", "백석대학교", "평택대학교", "나사렛대학교", "호서대학교", "명지대학교", "유한대학교"]);
   const keys = rows.map(r => r[2].match(/\d+/g).map(Number).reduce((n,x,i)=>n+x*[10000,100,1][i],0));
-  assert.deepEqual(keys, [...keys].sort((a,b)=>b-a));
+  assert.deepEqual(keys, [...keys].sort((a,b)=>a-b));
   assert.match(source, /업무협약\(MOU\) 체결 대학 \$\{partnerUniversities.length\}곳/);
-  assert.match(read("index.html"), /portal-entry\.js\?v=2"/);
+  assert.match(read("index.html"), /portal-entry\.js\?v=3"/);
 });
