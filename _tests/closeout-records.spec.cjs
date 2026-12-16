@@ -64,7 +64,8 @@ test("UI does not silently save without deployed server RPC, or issue a trainee 
  const html=fs.readFileSync(path.join(root,"admin.html"),"utf8");
  const review=fs.readFileSync(path.join(root,"practicum-review.js"),"utf8");
  assert.match(html,/practicum-closeout\.js\?v=2/);
- assert.match(html,/practicum-review\.js\?v=17/);
+ const reviewVersion=html.match(/practicum-review\.js\?v=(\d+)"/);
+ assert.ok(reviewVersion && Number(reviewVersion[1]) >= 17, "Closeout-capable review asset must remain versioned at 17 or later");
  assert.ok(html.indexOf("practicum-closeout.js")<html.indexOf("practicum-review.js"));
  assert.match(review,/EorapCloseout\.mount\(\{ db, cohort, rows \}\)/);
  assert.match(source,/PGRST202/);
