@@ -282,7 +282,21 @@
         row.name,row.learners+"명",row.pending+"건",row.longWait+"건",row.unknownWait+"건"
       ]));
       else workload.append(el("p","배정된 실습생이 없습니다.","pr-muted"));
-      return layout("",summary,priority,workload);
+      const integrityResult=el("div");
+      integrityResult.setAttribute("role","status");
+      const integrity=panel(el("h3","운영 통계 정합성 확인"),
+        el("p","점검용 실습생도 현재 운영현황에 포함됩니다. 아래 조회에서 일반 실습생과 점검용 실습생을 구분하여 확인할 수 있습니다. 보관 인원은 운영현황의 분모에서 제외합니다.","pr-muted"),
+        button("서버 집계 확인",event=>run(async()=>{
+          const d=await rpc(db,"integrity_summary",{p_cohort:cohort.id});
+          if(!integrityResult.isConnected)return;
+          const keys=["active_people","archived_people","training_people","reviewer_missing","reviewer_invalid","link_errors","version_errors"];
+          if(!d||!keys.every(k=>Number.isSafeInteger(d[k])&&d[k]>=0)||d.training_people>d.active_people)throw new Error("서버 집계 결과를 확인하지 못했습니다.");
+          const counts=[["운영 대상",d.active_people+"명"],["일반 실습생",(d.active_people-d.training_people)+"명"],["점검용 실습생",d.training_people+"명"],["중단·보관",d.archived_people+"명"],["지도자 미지정",d.reviewer_missing+"명"],["유효하지 않은 지도자",d.reviewer_invalid+"명"],["명단 연결 오류",d.link_errors+"건"],["최신 제출본 누락",d.version_errors+"건"]];
+          integrityResult.replaceChildren(layout("pr-grid",...counts.map(([label,value])=>layout("pr-stat",el("span",label),el("strong",value)))),
+            el("p",d.active_people!==data.learners||d.reviewer_missing!==data.reviewerMissing?"화면과 서버의 조회 시점이 다르거나 집계가 일치하지 않습니다. 현황 새로고침 후 다시 확인하세요.":"화면의 운영 인원·지도자 미지정 수와 서버 집계가 일치합니다.","pr-note"),
+            el("p","지도자 미지정은 배정 업무가 남아 있다는 뜻이며, 연결·제출본 오류와 구분합니다. 이 검사는 전체 법정 수료 요건 충족을 판정하지 않습니다.","pr-muted"));
+        },event.currentTarget)),integrityResult);
+      return layout("",summary,priority,workload,integrity);
     }
 
     function prepare() {
@@ -554,6 +568,7 @@
       body.replaceChildren(overview, panel(versionList(db, item, notice, cohort)));
       overview.querySelector("button").focus();
       if (!item.can_review) return;
+      body.append(panel(el("h3","검토 업무 안내"),el("p","검토 완료는 현재 제출본에 대한 확인이며 실습 수료 확정을 의미하지 않습니다. 보완 요청에는 구체적인 수정사항을 입력해야 합니다. 검토 중 재제출이나 담당자 변경이 발생하면 최신 제출본을 확인하세요.","pr-muted")));
       const outcome = select([["reviewed", "검토 완료"], ["changes", "보완 요청"]]);
       const note = el("textarea");
       note.maxLength = 4000;
@@ -801,12 +816,31 @@
       const emailField = field("실습생 이메일", email);
       const mobileField = field("등록 휴대전화", mobile);
       const reviewer = window.EorapPracticumRoster.reviewerInput(reviewers);
+      const reviewerNote = el("p",null,"pr-muted");
       const saveReviewer = button("지도자 지정 저장", event => run(async () => {
-        const personId = person.value;
-        await rpc(db, "assign_reviewer", { p_cohort: cohort.id, p_person: personId, p_reviewer: reviewer.value || null });
-        state.invitee = personId;
-        await fetchBoard();
-        say("실습지도자 지정을 저장했습니다.");
+        const selected=current();
+        const previous=selected.reviewer_id||null;
+        const next=reviewer.value||null;
+        if(previous===next){say("변경된 지도자 배정이 없습니다.");return;}
+        const oldLabel=selected.reviewer_name||reviewers.find(r=>r.id===previous)?.label||(previous?"기존 지정 지도자":"미지정");
+        const newLabel=reviewers.find(r=>r.id===next)?.label||"미지정";
+        if(!window.confirm(selected.name+" 실습생의 지도자를 "+oldLabel+" → "+newLabel+"으로 변경할까요? 기존 검토 이력은 유지됩니다."))return;
+        state.changingAccess=true;
+        state.accessRefreshRequired=true;
+        accountFields.disabled=true;
+        rosterBox.inert=true;
+        try{
+          await rpc(db,"assign_reviewer_checked",{p_cohort:cohort.id,p_person:selected.id,p_reviewer:next,p_expected_reviewer:previous});
+          state.invitee=selected.id;
+          await fetchBoard();
+          state.accessRefreshRequired=false;
+          say(selected.name+" 실습생의 지도자 지정을 저장했습니다.");
+        }catch{
+          say("지도자 변경 결과를 확인하지 못했습니다. 가입 상태 새로고침으로 최신 배정을 확인하세요.",true);
+        }finally{
+          state.changingAccess=false;
+          if(root.isConnected&&(state.tab==="access"||state.tab==="prepare"))render();
+        }
       }, event.currentTarget));
       async function changeAccess(entry, restore) {
         if (!state.board.can_manage || state.changingAccess || state.accessRefreshRequired || state.issuingLink || !["planned", "in_progress"].includes(entry.practice_status)) return;
@@ -854,7 +888,13 @@
         mobileField.style.display = mobileField.hidden ? "none" : "";
         email.required = !selected.mobile;
         email.readOnly = ["active", "revoked"].includes(selected.account) && !!selected.email;
-        reviewer.value = reviewers.some(item => item.id === selected.reviewer_id) ? selected.reviewer_id : "";
+        for(const option of [...reviewer.options])if(option.dataset.currentOnly==="true")option.remove();
+        if(selected.reviewer_id&&!reviewers.some(item=>item.id===selected.reviewer_id)){
+          const option=el("option",(selected.reviewer_name||"기존 지도자")+" (현재 선택 목록 외)");
+          option.value=selected.reviewer_id;option.dataset.currentOnly="true";reviewer.append(option);
+        }
+        reviewer.value=selected.reviewer_id||"";
+        reviewerNote.textContent=reviewers.length?"실습지도자를 변경하면 새 지도자가 기존 제출물을 검토할 수 있습니다. 배정을 해제하면 기존 지도자의 접근이 제한됩니다.":"선택 가능한 활성 지도자가 없습니다. 직원 계정의 승인·기관·역할을 확인하세요.";
         saveReviewer.hidden = selected.account === "unlinked";
         submit.hidden = !canInvite(selected);
         submit.style.display = submit.hidden ? "none" : "";
@@ -984,7 +1024,7 @@
       }
       accountFields.disabled = state.changingAccess || state.accessRefreshRequired;
       accountFields.append(layout("pr-grid", field("실습생 선택", person), emailField, mobileField, field("실습지도자", reviewer)),
-        layout("pr-row", submit, reset, saveReviewer, disable, enable));
+        reviewerNote,layout("pr-row", submit, reset, saveReviewer, disable, enable));
       form.append(accountFields, linkResult);
       content.append(form, accountGuide());
       return content;
