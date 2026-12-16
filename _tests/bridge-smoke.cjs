@@ -959,7 +959,7 @@ test("linked roster contact editing preserves email lock and recovers from faile
 test("archive reader is manager-scoped and never exposes draft or storage keys",()=>{
   const ui=read("practicum-review.js"), sql=read("backend/eorapshow_practicum_archive_readonly.sql");
   assert.doesNotThrow(()=>new Script(ui));
-  assert.match(ui,/state\.board\.can_manage\) tabs\.push\(\["closeout", "실습 마감 확인"\], \["archive", "중단·보관 자료"\]\)/);
+  assert.match(ui,/const closing = state\.board\.can_manage \? \[\["closeout","실습 마감 확인"\],\["archive","중단·보관 자료"\]\] : \[\]/);
   assert.match(ui,/rpc\(db, "archive_list"/);
   assert.match(ui,/rpc\(db, "archive_records"/);
   assert.match(ui,/최종 제출본과 검토 의견만 읽기 전용/);
