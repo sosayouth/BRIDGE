@@ -94,7 +94,7 @@ revoke all on function private.practicum_training_person_purge(uuid,jsonb,text),
 grant execute on function private.practicum_training_person_purge(uuid,jsonb,text),public.practicum_training_person_purge(uuid,jsonb,text) to authenticated;
 -- Read-only reconciliation. Do not expose Auth UUIDs or account credentials.
 create or replace function private.practicum_training_auth_cleanup_status()
-returns jsonb language plpgsql stable security definer set search_path='' as $
+returns jsonb language plpgsql stable security definer set search_path='' as $$
 declare result jsonb;
 begin
  if (select auth.uid()) is null or not exists(
@@ -115,11 +115,11 @@ begin
  ) order by q.requested_at desc),'[]'::jsonb) into result
  from private.practicum_training_auth_cleanup q;
  return result;
-end $;
+end $$;
 create or replace function public.practicum_training_auth_cleanup_status()
-returns jsonb language sql stable security invoker set search_path='' as $
+returns jsonb language sql stable security invoker set search_path='' as $$
  select private.practicum_training_auth_cleanup_status()
-$;
+$$;
 revoke all on function private.practicum_training_auth_cleanup_status(),public.practicum_training_auth_cleanup_status() from public,anon,authenticated;
 grant execute on function private.practicum_training_auth_cleanup_status(),public.practicum_training_auth_cleanup_status() to authenticated;
 notify pgrst,'reload schema';
