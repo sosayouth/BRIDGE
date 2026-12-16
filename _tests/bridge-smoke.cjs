@@ -983,3 +983,18 @@ test("training cleanup preview is read-only and restricted to the fixed syntheti
   assert.match(ui,/res\.data\.person_id!==person/);
   assert.match(ui,/삭제는 수행하지 않았습니다/);
 });
+
+test("reviewer assignment compares prior assignment and exposes scoped integrity counts",()=>{
+  const ui=read("practicum-review.js"),sql=read("backend/eorapshow_practicum_reviewer_integrity.sql");
+  assert.doesNotThrow(()=>new Script(ui));
+  assert.match(ui,/rpc\(db,"assign_reviewer_checked"/);
+  assert.match(ui,/p_expected_reviewer:previous/);
+  assert.match(ui,/rpc\(db,"integrity_summary"/);
+  assert.match(ui,/d\.active_people!==data\.learners/);
+  assert.match(ui,/검토 완료는 현재 제출본에 대한 확인이며 실습 수료 확정을 의미하지 않습니다/);
+  assert.match(sql,/previous is distinct from p_expected_reviewer/);
+  assert.match(sql,/perform private\.practicum_assign_reviewer/);
+  assert.match(sql,/private\.practicum_manager\(c\.institution_id\)|private\.practicum_manager\(institution_id\)/);
+  assert.match(sql,/p\.status='withdrawn'/);
+  assert.match(sql,/'version_errors'/);
+});
