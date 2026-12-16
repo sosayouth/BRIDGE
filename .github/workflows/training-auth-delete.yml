@@ -1,0 +1,55 @@
+name: BRIDGE Training Auth Delete
+on:
+  pull_request:
+    paths:
+      - 'backend/eorapshow_training_cleanup_preview.sql'
+      - '_tests/training-cleanup-preview-test.sql'
+      - '.github/workflows/training-auth-delete.yml'
+      - 'backend/eorapshow_training_auth_delete_authorize.sql'
+      - '_tests/training-auth-delete-test.sql'
+      - 'backend/practicum-training-auth-delete/**'
+      - '_tests/training-auth-delete.spec.cjs'
+      - 'backend/eorapshow_training_person_purge.sql'
+      - '_tests/training-person-purge-test.sql'
+  push:
+    branches: [main]
+    paths:
+      - 'backend/eorapshow_training_cleanup_preview.sql'
+      - '_tests/training-cleanup-preview-test.sql'
+      - '.github/workflows/training-auth-delete.yml'
+      - 'backend/eorapshow_training_auth_delete_authorize.sql'
+      - '_tests/training-auth-delete-test.sql'
+      - 'backend/practicum-training-auth-delete/**'
+      - '_tests/training-auth-delete.spec.cjs'
+      - 'backend/eorapshow_training_person_purge.sql'
+      - '_tests/training-person-purge-test.sql'
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Run final cleanup authorization in disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          container_id="$(docker run -d --rm -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=bridge_training_fixture postgres:17)"
+          trap 'docker stop "$container_id" >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if docker exec "$container_id" pg_isready -h 127.0.0.1 -U postgres -d bridge_training_fixture; then break; fi
+            sleep 1
+          done
+          docker exec "$container_id" mkdir -p /tmp/fixture/_tests /tmp/fixture/backend
+          docker cp _tests/training-cleanup-preview-test.sql "$container_id:/tmp/fixture/_tests/"
+          docker cp backend/eorapshow_training_cleanup_preview.sql "$container_id:/tmp/fixture/backend/"
+          docker cp _tests/training-person-purge-test.sql "$container_id:/tmp/fixture/_tests/"
+          docker cp backend/eorapshow_training_person_purge.sql "$container_id:/tmp/fixture/backend/"
+          docker cp _tests/training-auth-delete-test.sql "$container_id:/tmp/fixture/_tests/"
+          docker cp backend/eorapshow_training_auth_delete_authorize.sql "$container_id:/tmp/fixture/backend/"
+          docker exec "$container_id" psql -X -U postgres -d bridge_training_fixture -v ON_ERROR_STOP=1 -f /tmp/fixture/_tests/training-auth-delete-test.sql
+      - name: Mock Auth API test (no network)
+        run: node --test _tests/training-auth-delete.spec.cjs
