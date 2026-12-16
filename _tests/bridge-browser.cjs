@@ -292,14 +292,14 @@ test("mobile browser loads guide routes and completes the demo and observer filt
     const accountText=()=>js("document.querySelector('#account-fixture').innerText");
     const accountVisible=label=>waitFor(async()=> (await accountText()).includes(label),label);
     const accountClick=label=>js("Array.from(document.querySelectorAll('#account-fixture button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+"&&!b.disabled).click()");
-    const accountRowAction=(person,label)=>js("Array.from(document.querySelectorAll('#account-fixture tbody tr')).find(r=>r.textContent.includes("+JSON.stringify(person)+")).querySelectorAll('button') && Array.from(Array.from(document.querySelectorAll('#account-fixture tbody tr')).find(r=>r.textContent.includes("+JSON.stringify(person)+")).querySelectorAll('button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+").click()");
+    const accountRowAction=(person,label)=>js("Array.from(Array.from(document.querySelectorAll('#account-fixture tbody tr')).find(r=>r.textContent.includes("+JSON.stringify(person)+")).querySelectorAll('button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+").click()");
     await accountVisible("전체 실습생 2명");
     await accountClick("초대 대기 1명");
-    assert.doesNotMatch(await accountText(),/계정검증 A.*연결 완료/);
+    assert.equal(await js("Array.from(document.querySelectorAll('#account-fixture tbody tr')).some(r=>r.textContent.includes('계정검증 A'))"),false);
     await accountRowAction("계정검증 B","접근 중지");
     await accountVisible("계정검증 B 실습생의 접근을 중지했습니다.");
     await accountVisible("접근 중지 1명");
-    assert.equal(await js("document.querySelector('#account-fixture [data-account-filter=\\\"\\\"]').getAttribute('aria-pressed')"),"true");
+    assert.equal(await js("Array.from(document.querySelectorAll('#account-fixture [data-account-filter]')).find(b=>b.dataset.accountFilter==='').getAttribute('aria-pressed')"),"true");
     await accountRowAction("계정검증 B","접근 재개");
     await accountVisible("처리 결과를 확인하지 못했습니다.");
     assert.equal(await js("Array.from(document.querySelectorAll('#account-fixture tbody tr')).find(r=>r.textContent.includes('계정검증 B')).querySelector('.pr-row').inert"),true);
