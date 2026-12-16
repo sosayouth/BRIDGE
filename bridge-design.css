@@ -301,3 +301,96 @@
 @media screen and (max-width: 360px) {
   body[data-bridge-surface="guide"] .bridge-quick-links { grid-template-columns:minmax(0,1fr); }
 }
+
+/* R7: color identifies the work; dark typography carries the information. Screen only. */
+@media screen {
+  :root {
+    --bridge-ink:#1f2937; --bridge-muted:#4b5563; --bridge-brand-deep:#111827;
+    --bridge-line:#d4dce8; --bridge-font:"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",system-ui,sans-serif;
+  }
+  body[data-bridge-surface] { font-size:16px; font-weight:400; line-height:1.65; color:#1f2937; }
+  body[data-bridge-surface] :is(h1,h2,h3,h4) { color:#111827; line-height:1.4; }
+  body[data-bridge-surface] h1 { font-weight:800; }
+  body[data-bridge-surface] :is(h2,.pr-panel h2) { font-weight:750; font-size:22px; }
+  body[data-bridge-surface] :is(h3,.pr-panel h3) { font-weight:700; font-size:18px; }
+  body[data-bridge-surface] :is(.muted,.pr-muted,.hint,.sub,.results-meta,.number,.bridge-entry-features) { color:#4b5563; }
+  body[data-bridge-surface] :is(.field,.pr-field) > span { color:#1f2937; font-size:15px; font-weight:700; }
+  body[data-bridge-surface] :is(.field,.pr-field) :is(input,textarea,select) { font-size:16px; color:#111827; border-color:#94a3b8; }
+  body[data-bridge-surface] :is(input,textarea)::placeholder { color:#64748b; opacity:1; }
+  body[data-bridge-surface] :is(.btn,.pr-btn) { font-weight:700; }
+  body[data-bridge-surface] :is(.btn,.pr-btn):not(.primary,.pr-primary,.danger):not(:disabled) { color:#1f2937; }
+  body[data-bridge-surface] :is(.pr-table,.scroll table) :is(th,td) { color:#1f2937; font-size:15px; line-height:1.55; }
+  body[data-bridge-surface] :is(.pr-table,.scroll table) th { background:#e9eef6; color:#111827; font-weight:750; }
+  body[data-bridge-surface] :is(.pr-stat strong,.stat strong) { color:#111827; font-weight:800; }
+  body[data-bridge-surface] :is(.pr-stat span,.stat span) { color:#374151; font-weight:600; }
+  body[data-bridge-surface] :is(.note,.pr-note,.practice-note) { color:#253448; }
+  body[data-bridge-surface="guide"] :is(.manual-rich,.manual-article,.prose) { color:#1f2937; }
+  body[data-bridge-surface="guide"] .manual-rich :is(h2,h3,h4,h5,h6) { color:#111827; }
+  body[data-bridge-surface="guide"] .manual-rich :is(th,td) { color:#1f2937; }
+  body[data-bridge-surface="guide"] .manual-rich thead th { background:#e9eef6; color:#111827; }
+  body[data-bridge-surface="guide"] aside nav button[data-nav] { font-size:14px; font-weight:700; color:#1f2937; }
+  body[data-bridge-surface="guide"] aside nav button.active { color:#111827; font-weight:800; }
+  body[data-bridge-surface="guide"] :is(.bridge-quick-links .btn,.bridge-stage-card .actions .btn) { color:#1f2937; }
+  body[data-bridge-surface="guide"] .manual-toc button { font-size:14px; color:#1f2937; }
+  body[data-bridge-surface="guide"] .manual-toc button.active { color:#111827; font-weight:750; }
+  body[data-bridge-surface="admin"] :is(.rich-surface,.rich-preview) { color:#1f2937; }
+
+  /* Each menu has its own pastel surface and darker icon/selected state. */
+  body[data-bridge-surface] [data-bridge-task] { --menu-accent:#3659a6; --menu-bg:#dfe9fc; }
+  body[data-bridge-surface] [data-bridge-task="cohorts"] { --menu-accent:#21668a; --menu-bg:#ddeff7; }
+  body[data-bridge-surface] [data-bridge-task="people"] { --menu-accent:#65469f; --menu-bg:#ede4fa; }
+  body[data-bridge-surface] [data-bridge-task="foundation-overview"] { --menu-accent:#20645c; --menu-bg:#ddf2ef; }
+  body[data-bridge-surface] [data-bridge-task="monthly"] { --menu-accent:#795414; --menu-bg:#fff0d2; }
+  body[data-bridge-surface] [data-bridge-task="instructors"] { --menu-accent:#a84f3e; --menu-bg:#fce4de; }
+  body[data-bridge-surface] [data-bridge-task="manual"] { --menu-accent:#655094; --menu-bg:#eae4f6; }
+  body[data-bridge-surface] [data-bridge-task="staff"] { --menu-accent:#90385f; --menu-bg:#f8e0ec; }
+  body[data-bridge-surface] :is([data-bridge-task="audit"],[data-bridge-task="archive"]) { --menu-accent:#4b5563; --menu-bg:#e6eaf0; }
+  body[data-bridge-surface] [data-bridge-task="security"] { --menu-accent:#a43d3d; --menu-bg:#fce4e4; }
+  body[data-bridge-surface] :is([data-bridge-task="attendance"],[data-bridge-task="today"]) { --menu-accent:#206b7a; --menu-bg:#ddf2f6; }
+  body[data-bridge-surface] [data-bridge-task="progress"] { --menu-accent:#65469f; --menu-bg:#ede4fa; }
+  body[data-bridge-surface] [data-bridge-task="access"] { --menu-accent:#a84f3e; --menu-bg:#fce4de; }
+  body[data-bridge-surface] [data-bridge-task="prepare"] { --menu-accent:#315f93; --menu-bg:#e2ebfa; }
+  body[data-bridge-surface] [data-bridge-task="calendar"] { --menu-accent:#795414; --menu-bg:#fff0d2; }
+  body[data-bridge-surface] [data-bridge-task="reports"] { --menu-accent:#90385f; --menu-bg:#f8e0ec; }
+  body[data-bridge-surface] [data-bridge-task="closeout"] { --menu-accent:#326747; --menu-bg:#e2f0e6; }
+  body[data-bridge-surface="trainee"] [data-bridge-task="reports"] { --menu-accent:#65469f; --menu-bg:#ede4fa; }
+  body[data-bridge-surface] [data-bridge-task="feedback"] { --menu-accent:#a84f3e; --menu-bg:#fce4de; }
+  body[data-bridge-surface] :is(#tabs,.pr-nav).bridge-grouped-nav {
+    display:grid; grid-template-columns:minmax(0,1fr); gap:10px; padding:12px; margin-block:12px;
+  }
+  .bridge-menu-group { display:grid; grid-template-columns:92px minmax(0,1fr); align-items:start; gap:10px; min-width:0; }
+  .bridge-menu-group + .bridge-menu-group { border-top:1px solid #e2e8f0; padding-top:10px; }
+  .bridge-menu-label { color:#374151; font-size:13px; font-weight:750; padding-block:12px; }
+  .bridge-menu-items { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr)); gap:7px; min-width:0; }
+  body[data-bridge-surface] :is(#tabs,.pr-nav) :is(.btn,.pr-btn)[data-bridge-task] {
+    display:flex; align-items:center; justify-content:flex-start; gap:8px; min-width:0; min-height:46px;
+    width:100%; padding:9px 10px; white-space:normal; overflow-wrap:anywhere; text-align:start;
+    background:var(--menu-bg); color:#182230; border:1px solid var(--menu-accent);
+    border-inline-start-width:3px; border-radius:9px; font-size:15px; font-weight:750; line-height:1.35;
+  }
+  body[data-bridge-surface] :is(#tabs,.pr-nav) :is(.btn,.pr-btn)[data-bridge-task] .bridge-menu-icon {
+    width:19px; height:19px; flex:0 0 19px; color:var(--menu-accent);
+  }
+  body[data-bridge-surface] :is(#tabs,.pr-nav) :is(.btn,.pr-btn)[data-bridge-task]:is([aria-selected="true"],[aria-current="page"]) {
+    background:var(--menu-accent); color:#fff; border-color:var(--menu-accent);
+  }
+  body[data-bridge-surface] :is(#tabs,.pr-nav) :is(.btn,.pr-btn)[data-bridge-task]:is([aria-selected="true"],[aria-current="page"]) .bridge-menu-icon { color:#fff; }
+  body[data-bridge-surface] :is(#tabs,.pr-nav) :is(.btn,.pr-btn)[data-bridge-task]:not(:disabled):hover { box-shadow:inset 0 0 0 1px var(--menu-accent); }
+  body[data-bridge-surface] :is(#tabs,.pr-nav) :is(.btn,.pr-btn)[data-bridge-task]:focus-visible { outline:3px solid #111827; outline-offset:2px; }
+  body[data-bridge-surface="admin"] #app > .toolbar { padding:8px 12px; margin-block:8px; }
+  body[data-bridge-surface="admin"] .bridge-admin-title { margin-bottom:10px; }
+}
+@media screen and (max-width:900px) {
+  .bridge-menu-group { grid-template-columns:minmax(0,1fr); gap:5px; }
+  .bridge-menu-label { padding-block:0; }
+  .bridge-menu-items { grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr)); }
+}
+@media screen and (max-width:640px) {
+  body[data-bridge-surface] :is(#tabs,.pr-nav).bridge-grouped-nav { gap:9px; padding:8px; }
+  .bridge-menu-items { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+  .bridge-menu-items > :last-child:nth-child(odd) { grid-column:1/-1; }
+  body[data-bridge-surface] :is(#tabs,.pr-nav) :is(.btn,.pr-btn)[data-bridge-task] { min-height:48px; padding:8px; font-size:14px; gap:6px; }
+  body[data-bridge-surface] :is(#tabs,.pr-nav) :is(.btn,.pr-btn)[data-bridge-task] .bridge-menu-icon { width:17px;height:17px;flex-basis:17px; }
+  body[data-bridge-surface] :is(h2,.pr-panel h2) { font-size:20px; }
+  body[data-bridge-surface="guide"] aside nav button[data-nav] { font-size:13px; }
+}
