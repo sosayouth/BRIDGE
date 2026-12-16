@@ -1028,3 +1028,12 @@ test("R7 administrator and cohort menus preserve authorization gates and priorit
   assert.match(review,/const closing = state\.board\.can_manage \?/);
   assert.match(ui,/svg\.setAttribute\("aria-hidden","true"\)/);
 });
+
+test("entry pages declare an existing local favicon and learner search indexing stays disabled",()=>{
+  for(const file of ["index.html","admin.html","trainee.html"]){
+    assert.match(read(file),/<link rel="icon" type="image\/svg\+xml" href="\.\/favicon\.svg\?v=1">/);
+  }
+  assert.match(read("favicon.svg"),/<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(read("trainee.html"),/<meta name="robots" content="noindex">/);
+  assert.match(read("index.html"),/<meta name="description" content="청소년기관 현장실습/);
+});
