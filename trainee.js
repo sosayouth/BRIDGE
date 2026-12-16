@@ -357,6 +357,7 @@
         syncDiaryDeadlines();
       }, page === key);
       tab.dataset.bridgeTask = key;
+      ui.decorateMenu?.(tab,key);
       if (page === key) tab.setAttribute("aria-current", "page");
       nav.append(tab);
     });
