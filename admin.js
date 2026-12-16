@@ -759,7 +759,22 @@
     const submit=el("button","정리 대상 기록 조회","btn primary");submit.type="submit";
     const select=picker.querySelector("select");
     select.addEventListener("change",()=>result.replaceChildren());
-    form.append(el("p","기존 실습 차수는 유지합니다. 지정된 점검 계정 5개에 대해서만 정리 대상 기록 수를 확인합니다. 이 화면에서는 삭제·접근 중지·비밀번호 변경을 실행하지 않습니다.","muted"),picker,submit,result);
+    const pending=el("div");
+    const pendingButton=button("인증 계정 후속 정리 현황 조회",async()=>{
+      if(accessLocked||state.profile!==actor||!dialog.open||pendingButton.disabled)return;
+      pendingButton.disabled=true;pending.textContent="후속 정리 현황을 조회하고 있습니다.";
+      try{
+        const r=await state.db.rpc("practicum_training_auth_cleanup_status");
+        if(accessLocked||state.profile!==actor||!dialog.open||!pendingButton.isConnected)return;
+        if(r.error||!Array.isArray(r.data)){pending.textContent="후속 정리 현황을 확인할 수 없습니다.";return;}
+        const labels={pending:"인증 계정 남아 있음",auth_absent:"인증 계정 없음 확인",check:"연결 관계 확인 필요"};
+        pending.replaceChildren(el("h3","인증 계정 후속 정리 현황"));
+        if(!r.data.length)pending.append(el("p","등록된 후속 정리 대상이 없습니다.","muted"));
+        for(const row of r.data)pending.append(line(row.login_id,labels[row.status]||"확인 필요"));
+      }catch{if(dialog.open&&pendingButton.isConnected&&state.profile===actor)pending.textContent="후속 정리 조회에 실패했습니다.";}
+      finally{pendingButton.disabled=false;}
+    });
+    form.append(el("p","기존 실습 차수는 유지합니다. 지정된 점검 계정 5개만 조회하며, 접근 중지 및 추가 인증 이후 미제출 자료와 명단만 별도 정리할 수 있습니다. 인증 계정 자체는 이 화면에서 삭제하지 않습니다.","muted"),picker,submit,result,pendingButton,pending);
     form.onsubmit=async event=>{
       event.preventDefault();
       if(accessLocked||state.profile!==actor||!dialog.open||submit.disabled)return;
@@ -774,6 +789,36 @@
         for(const [label,key] of [["작성 문서","documents"],["제출본","submissions"],["검토 의견","reviews"],["개인별 배정 보고서","individual_assignments"],["출결","attendance"],["출결 정정","corrections"],["저장 첨부파일","files"],["동일 인증 계정의 실습 연결","auth_memberships"]])result.append(line(label,String(d[key])+"건"));
         if(d.staff_account||d.auth_memberships>1)result.append(el("p","공유 인증 또는 직원 계정 연결이 확인되었습니다. 인증 계정 삭제는 제한해야 합니다.","error-text"));
         result.append(el("p","조회만 완료되었습니다. 삭제는 수행하지 않았습니다.","muted"));
+        const allowed=d.access_stopped===true&&d.staff_account===false&&d.auth_memberships<=1&&["submissions","reviews","individual_assignments","attendance","corrections","files"].every(key=>d[key]===0);
+        if(!allowed){
+          result.append(el("p","정리하려면 접근을 먼저 중지하고 공식 제출·출결·첨부·공유 인증 연결 등의 제한 조건이 없는지 확인하세요.","muted"));
+          return;
+        }
+        const remove=button("명단·미제출 문서 정리",async()=>{
+          if(accessLocked||state.profile!==actor||!dialog.open||!remove.isConnected||remove.disabled||submit.disabled||select.value!==person)return;
+          remove.disabled=true;submit.disabled=true;select.disabled=true;
+          try{
+            const level=await state.db.auth.mfa.getAuthenticatorAssuranceLevel();
+            if(accessLocked||state.profile!==actor||!dialog.open||!remove.isConnected)return;
+            if(level.error||level.data?.currentLevel!=="aal2"){
+              result.append(el("p","최고관리자 MFA 사전점검에서 추가 인증을 먼저 완료해 주세요.","error-text"));return;
+            }
+            const expected="삭제 "+d.login_id;
+            const entered=window.prompt("선택한 점검 실습생 명단과 미제출 문서 "+d.documents+"건을 영구 정리합니다. 실습 차수와 인증 계정은 보존됩니다. 계속하려면 "+expected+" 을 정확히 입력하세요.");
+            if(entered!==expected)return;
+            if(accessLocked||state.profile!==actor||!dialog.open||!remove.isConnected)return;
+            const r=await state.db.rpc("practicum_training_person_purge",{p_person:person,p_expected:d,p_confirmation:entered});
+            if(accessLocked||state.profile!==actor||!dialog.open||!remove.isConnected)return;
+            if(r.error||r.data?.removed!==true||r.data?.login_id!==d.login_id||r.data?.cohort_preserved!==true){
+              result.replaceChildren(el("p","처리 결과를 확정하지 못했습니다. 정리 범위와 인증 후속 정리 현황을 다시 조회한 뒤 확인하세요.","error-text"));return;
+            }
+            result.replaceChildren(el("p",d.login_id+" 명단 및 미제출 문서 "+r.data.documents_removed+"건 정리 완료."),
+              el("p",r.data.auth_cleanup_pending?"인증 계정은 남아 있으며 별도 후속 정리 대상입니다.":"별도 인증 정리 대상이 없습니다.","muted"));
+            pending.replaceChildren();
+          }catch{if(dialog.open&&remove.isConnected&&state.profile===actor)result.replaceChildren(el("p","처리 결과가 불확실합니다. 범위와 후속 정리 현황을 다시 조회해 주세요.","error-text"));}
+          finally{remove.disabled=false;submit.disabled=false;select.disabled=false;}
+        },"btn danger");
+        result.append(remove);
       }catch{if(dialog.open&&submit.isConnected&&state.profile===actor)result.textContent="조회 오류가 발생했습니다. 삭제는 수행되지 않았습니다.";}
       finally{submit.disabled=false;select.disabled=false;}
     };
