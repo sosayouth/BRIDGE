@@ -641,7 +641,7 @@
     function access() {
       const { roster, reviewers } = state.board;
       const content = panel(el("h3", "실습생 등록·계정"),
-        el("p", "가입된 실습생의 계정을 선택하면 비밀번호 초기화 링크를 발급할 수 있습니다.", "pr-muted"));
+        el("p", "명단에서 접근 중지·재개와 가입 링크 발급, 비밀번호 초기화를 직접 관리할 수 있습니다. 가입 상태는 실제 인증 연결에 따라 표시됩니다.", "pr-muted"));
       content.append(registrationPanel(roster, reviewers));
       if (!roster.length) return content;
       const search = input("search", state.rosterSearch);
@@ -668,6 +668,10 @@
             const label = entry.account === "active" ? "비밀번호 초기화" : "가입 링크 발급";
             actions.append(button(label, event => run(() => quickIssue(entry), event.currentTarget)));
           }
+          if (["planned", "in_progress"].includes(entry.practice_status)) {
+            if (["active", "invited"].includes(entry.account)) actions.append(button("접근 중지", event => run(() => changeAccess(entry, false), event.currentTarget)));
+            if (entry.account === "revoked") actions.append(button("접근 재개", event => run(() => changeAccess(entry, true), event.currentTarget), true));
+          }
           const guide = entry.reviewer_name || reviewers.find(r => r.id === entry.reviewer_id)?.label || "지정됨";
           return [entry.name, [entry.email, entry.mobile].filter(Boolean).join(" · ") || "—",
             entry.reviewer_id ? guide : "추후 지정", badge(entry.account), actions];
@@ -688,13 +692,27 @@
         await fetchBoard();
         say("실습지도자 지정을 저장했습니다.");
       }, event.currentTarget));
-      const disable = button("접근 중지", event => run(async () => {
-        if (!window.confirm("이 실습생의 접속을 중지하시겠습니까? 작성 기록은 보관됩니다.")) return;
-        await rpc(db, "revoke", { p_person: person.value });
-        state.link = null;
-        await fetchBoard();
-        say("실습생의 접속을 중지했습니다.");
-      }, event.currentTarget));
+      let changingAccess = false;
+      async function changeAccess(entry, restore) {
+        if (!state.board.can_manage || changingAccess || state.issuingLink || !["planned", "in_progress"].includes(entry.practice_status)) return;
+        if (!window.confirm(entry.name + " 실습생의 접근을 " + (restore ? "재개" : "중지") + "하시겠습니까? 기존 작성 기록과 비밀번호는 유지됩니다.")) return;
+        changingAccess = true;
+        rosterBox.inert = true;
+        accountFields.disabled = true;
+        try {
+          await rpc(db, restore ? "restore_access" : "revoke", restore ? { p_cohort: cohort.id, p_person: entry.id } : { p_person: entry.id });
+          state.invitee = entry.id;
+          state.link = null;
+          await fetchBoard();
+          say(restore ? "접근 중지를 해제했습니다. 미가입 실습생은 가입 링크를 발급해 주세요." : "실습생의 접근을 중지했습니다.");
+        } finally {
+          changingAccess = false;
+          rosterBox.inert = false;
+          accountFields.disabled = false;
+        }
+      }
+      const disable = button("접근 중지", event => run(() => changeAccess(current(), false), event.currentTarget));
+      const enable = button("접근 재개", event => run(() => changeAccess(current(), true), event.currentTarget), true);
       const linkResult = layout("pr-note");
       linkResult.id = "pr-account-link";
       linkResult.tabIndex = -1;
@@ -721,7 +739,8 @@
         reset.style.display = reset.hidden ? "none" : "";
         reset.disabled = reset.hidden;
         email.disabled = submit.hidden || emailField.hidden;
-        disable.hidden = completed || !["active", "invited"].includes(selected.account);
+        disable.hidden = !["planned", "in_progress"].includes(selected.practice_status) || !["active", "invited"].includes(selected.account);
+        enable.hidden = !["planned", "in_progress"].includes(selected.practice_status) || selected.account !== "revoked";
         linkResult.hidden = state.link?.person !== selected.id;
         if (linkResult.hidden) linkResult.replaceChildren();
       }
@@ -756,7 +775,7 @@
       }
 
       async function issueLink(payload) {
-        if (state.issuingLink) return;
+        if (state.issuingLink || changingAccess) return;
         const selected = current();
         state.issuingLink = true;
         state.invitee = selected.id;
@@ -843,7 +862,7 @@
           layout("pr-row", copy("링크 복사", link), copy("안내문 복사", instructions)), instructionsField);
       }
       accountFields.append(layout("pr-grid", field("실습생 선택", person), emailField, mobileField, field("실습지도자", reviewer)),
-        layout("pr-row", submit, reset, saveReviewer, disable));
+        layout("pr-row", submit, reset, saveReviewer, disable, enable));
       form.append(accountFields, linkResult);
       content.append(form);
       return content;
