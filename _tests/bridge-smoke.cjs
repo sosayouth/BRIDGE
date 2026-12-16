@@ -943,3 +943,15 @@ test("roster access controls enforce explicit transitions and token-only invitat
   assert.match(sql,/private\.practicum_log\('restore_access'/);
   assert.match(sql,/revoke all on function public\.practicum_restore_access\(uuid,uuid\) from public,anon,authenticated/);
 });
+
+test("linked roster contact editing preserves email lock and recovers from failed list refresh",()=>{
+  const roster=read("practicum-roster.js"), review=read("practicum-review.js");
+  assert.doesNotThrow(()=>new Script(roster));
+  assert.doesNotThrow(()=>new Script(review));
+  assert.match(roster,/email\.readOnly = !!profile\?\.email_locked/);
+  assert.match(roster,/aria-describedby", "pr-locked-email-note"/);
+  assert.match(roster,/phoneKey\(result\.entry\.mobile\) !== phoneKey\(profile\.mobile\)/);
+  assert.match(roster,/window\.confirm\("휴대전화 번호를 변경하면/);
+  assert.match(review,/기본정보 저장은 완료되었으나 최신 명단을 불러오지 못했습니다/);
+  assert.match(review,/state\.accessRefreshRequired = true/);
+});
