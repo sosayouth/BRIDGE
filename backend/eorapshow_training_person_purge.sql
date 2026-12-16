@@ -1,6 +1,18 @@
 -- Candidate for reviewed deployment only. No Auth user or Storage object deletion.
 -- First release is restricted to stopped synthetic learners with draft-only documents.
 begin;
+-- Durable internal handoff: the Auth identity is retained until a separately authorized cleanup.
+create table if not exists private.practicum_training_auth_cleanup (
+  person_id uuid primary key,
+  auth_user_id uuid not null unique,
+  login_email text not null,
+  cohort_id uuid not null,
+  requested_by uuid not null,
+  requested_at timestamptz not null default now(),
+  check (login_email in ('bwyf11@training.eorapshow.invalid','bwyf22@training.eorapshow.invalid','bwyf33@training.eorapshow.invalid','bwyf44@training.eorapshow.invalid','bwyf55@training.eorapshow.invalid'))
+);
+alter table private.practicum_training_auth_cleanup enable row level security;
+revoke all on table private.practicum_training_auth_cleanup from public,anon,authenticated;
 create or replace function private.practicum_training_person_purge(p_person uuid,p_expected jsonb,p_confirmation text)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare
@@ -11,6 +23,8 @@ declare
  cohort_id_value uuid;
  org text;
  auth_linked boolean;
+ linked_user uuid;
+ linked_email text;
  removed_documents integer;
 begin
  if actor is null or (select auth.jwt()->>'aal') is distinct from 'aal2'
@@ -53,6 +67,14 @@ begin
  then raise exception '접근 중지된 점검용 계정 중 미제출·첨부 없는 기록만 자동 정리할 수 있습니다.' using errcode='PT409';
  end if;
  auth_linked:=(impact->>'auth_linked')::boolean;
+ if auth_linked then
+   select m.user_id,m.email into linked_user,linked_email from private.practicum_members m where m.person_id=p_person;
+   if not exists(select 1 from auth.users u where u.id=linked_user and lower(u.email)=linked_email)
+   then raise exception '인증 계정의 이메일이 일치하지 않습니다. 정리를 중지합니다.' using errcode='PT409'; end if;
+   -- No direct Auth mutation: queue the exact identity atomically with roster removal.
+   insert into private.practicum_training_auth_cleanup(person_id,auth_user_id,login_email,cohort_id,requested_by)
+   values(p_person,linked_user,linked_email,cohort_id_value,actor);
+ end if;
  delete from private.practicum_work where person_id=p_person;
  get diagnostics removed_documents=row_count;
  delete from private.practicum_members where person_id=p_person and cohort_id=cohort_id_value;
