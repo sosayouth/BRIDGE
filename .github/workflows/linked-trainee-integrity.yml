@@ -1,0 +1,37 @@
+name: BRIDGE Linked Trainee Integrity
+on:
+  pull_request:
+    paths:
+      - 'backend/eorapshow_practicum_preserve_person_link.sql'
+      - '_tests/linked-trainee-identity-test.sql'
+      - '.github/workflows/linked-trainee-integrity.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'backend/eorapshow_practicum_preserve_person_link.sql'
+      - '_tests/linked-trainee-identity-test.sql'
+      - '.github/workflows/linked-trainee-integrity.yml'
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Run guard in a disposable PostgreSQL container
+        shell: bash
+        run: |
+          set -euo pipefail
+          container_id="$(docker run -d --rm -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=bridge_link_fixture postgres:17)"
+          trap 'docker stop "$container_id" >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if docker exec "$container_id" pg_isready -h 127.0.0.1 -U postgres -d bridge_link_fixture; then break; fi
+            sleep 1
+          done
+          docker exec "$container_id" mkdir -p /tmp/fixture/_tests /tmp/fixture/backend
+          docker cp _tests/linked-trainee-identity-test.sql "$container_id:/tmp/fixture/_tests/"
+          docker cp backend/eorapshow_practicum_preserve_person_link.sql "$container_id:/tmp/fixture/backend/"
+          docker exec "$container_id" psql -X -U postgres -d bridge_link_fixture -v ON_ERROR_STOP=1 -f /tmp/fixture/_tests/linked-trainee-identity-test.sql
