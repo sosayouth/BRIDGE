@@ -1029,11 +1029,17 @@ test("R7 administrator and cohort menus preserve authorization gates and priorit
   assert.match(ui,/svg\.setAttribute\("aria-hidden","true"\)/);
 });
 
-test("entry pages declare an existing local favicon and learner search indexing stays disabled",()=>{
+test("entry pages declare the approved local favicon and learner search indexing stays disabled",()=>{
   for(const file of ["index.html","admin.html","trainee.html"]){
-    assert.match(read(file),/<link rel="icon" type="image\/svg\+xml" href="\.\/favicon\.svg\?v=1">/);
+    assert.match(read(file),/<link rel="icon" type="image\/png" sizes="64x64" href="\.\/favicon\.png\?v=2">/);
+    assert.doesNotMatch(read(file),/favicon\.svg\?v=1/);
   }
+  const png = read("favicon.png", null);
+  assert.equal(png.subarray(0,8).toString("hex"), "89504e470d0a1a0a");
+  assert.equal(png.readUInt32BE(16),64);
+  assert.equal(png.readUInt32BE(20),64);
   assert.match(read("favicon.svg"),/<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(read("favicon.svg"),/<image x="40\.5" y="40\.5" width="19" height="19" href="data:image\/png;base64,/);
   assert.match(read("trainee.html"),/<meta name="robots" content="noindex">/);
   assert.match(read("index.html"),/<meta name="description" content="청소년기관 현장실습/);
 });
