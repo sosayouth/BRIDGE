@@ -30,6 +30,54 @@
     node.addEventListener("click", onClick);
     return node;
   }
+  // Presentation only: no route, authorization or business decisions are made here.
+  const menuPaths = {
+    summary:"M3 10 12 3l9 7v11H3z M9 21v-7h6v7",
+    cohorts:"M4 6h16v14H4z M4 10h16 M8 3v6 M16 3v6 M8 14h3 M13 14h3",
+    people:"M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M2 21v-3a7 7 0 0 1 14 0v3 M17 5a3 3 0 0 1 0 6 M18 14a5 5 0 0 1 4 5v2",
+    "foundation-overview":"M3 20h18 M5 17V9h3v8 M11 17V4h3v13 M17 17v-6h3v6",
+    monthly:"M4 3h16v18H4z M8 7h8 M8 11h8 M8 15h3 M14 15h2",
+    instructors:"M3 4h18v12H3z M8 20h8 M12 16v4 M7 8h10 M7 11h6",
+    manual:"M3 4h7l2 2 2-2h7v15h-7l-2 2-2-2H3z M12 6v15",
+    staff:"M8 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M2 21v-3a6 6 0 0 1 10-4 M17 12v9 M13 16h8",
+    audit:"M4 3h16v18H4z M8 7h8 M8 11h8 M8 15h5 M8 18h3",
+    security:"M12 3 4 6v6c0 5 3 8 8 10 5-2 8-5 8-10V6z M8 12l3 3 5-6",
+    overview:"M3 3h8v8H3z M13 3h8v8h-8z M3 13h8v8H3z M13 13h8v8h-8z",
+    attendance:"M4 5h16v16H4z M4 9h16 M8 2v6 M16 2v6 M8 15l3 3 5-5",
+    progress:"M4 3h12l4 4v14H4z M16 3v5h4 M7 13l3 3 6-6",
+    access:"M3 8h18v12H3z M7 8V6a5 5 0 0 1 10 0v2 M12 12v4",
+    prepare:"M7 4h10v4H7z M7 6H4v15h16V6h-3 M8 12h8 M8 16h8",
+    calendar:"M4 5h16v16H4z M4 9h16 M8 2v6 M16 2v6 M12 12v4l3 2",
+    reports:"M4 3h12l4 4v14H4z M16 3v5h4 M8 12h8 M8 16h6",
+    closeout:"M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M7 12l3 3 7-7",
+    archive:"M3 4h18v5H3z M5 9v12h14V9 M9 13h6",
+    today:"M4 5h16v16H4z M4 9h16 M8 2v6 M16 2v6 M9 13h6v5H9z",
+    diaries:"M5 3h15v18H5z M3 7h4 M3 12h4 M3 17h4 M10 8h6 M10 12h6",
+    feedback:"M3 4h18v13H10l-5 4v-4H3z M7 9h10 M7 13h7"
+  };
+  function decorateMenu(control, key) {
+    control.dataset.bridgeTask = key;
+    const path = menuPaths[key];
+    if (!path || typeof document.createElementNS !== "function") return control;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox","0 0 24 24");
+    svg.setAttribute("aria-hidden","true"); svg.setAttribute("focusable","false");
+    svg.setAttribute("class","bridge-menu-icon");
+    const shape = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    shape.setAttribute("d",path); shape.setAttribute("fill","none");
+    shape.setAttribute("stroke","currentColor"); shape.setAttribute("stroke-width","1.7");
+    shape.setAttribute("stroke-linecap","round"); shape.setAttribute("stroke-linejoin","round");
+    svg.append(shape); control.prepend(svg);
+    return control;
+  }
+  function menuGroup(label, controls) {
+    const group = layout("bridge-menu-group");
+    group.setAttribute("role","group"); group.setAttribute("aria-label",label);
+    const title = el("span",label,"bridge-menu-label");
+    title.setAttribute("aria-hidden","true");
+    group.append(title,layout("bridge-menu-items",...controls));
+    return group;
+  }
   function field(label, control) {
     const node = el("label", null, "pr-field");
     node.append(el("span", label), control);
@@ -612,5 +660,5 @@
     });
     return section;
   }
-  window.EorapPracticum = { labels, el, layout, button, field, input, select, badge, panel, message, rpc, failureInfo, draftRecovery, reviewRecovery, loadQrCode, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks, reviewQueue, cohortOverview, foundationOverview, aggregateCohort };
+  window.EorapPracticum = { labels, el, layout, button, decorateMenu, menuGroup, field, input, select, badge, panel, message, rpc, failureInfo, draftRecovery, reviewRecovery, loadQrCode, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks, reviewQueue, cohortOverview, foundationOverview, aggregateCohort };
 })();

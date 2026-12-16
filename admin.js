@@ -161,16 +161,26 @@
   }
   function buildNavigation(){
     $("role-info").textContent=(roles[state.profile.role]||"")+" · "+(isGlobal()?"전체기관":centerName(state.profile.institution_id))+" · 서버 저장";
-    const tabs=[["summary","운영 홈"],["people","기관별 명단"],["instructors","강의 담당자"],["monthly","월별 실습 실적"],["cohorts","실습 운영"]];
-    if(isGlobal()&&state.profile.status==="active")tabs.push(["foundation-overview","재단 종합 운영현황"]);
-    if(state.manualEditor)tabs.push(["manual","매뉴얼 편집"]);
-    if(canManage())tabs.push(["staff","직원 계정 관리"]);
-    if(state.profile?.role==="super_admin")tabs.push(["security","계정 보안 점검"]);
-    if(canSeeAudit())tabs.push(["audit","변경 기록"]);
-    $("tabs").replaceChildren();
-    for(const [key,label] of tabs){
-      const b=button(label,async()=>{state.tab=key;await load();});
-      b.dataset.bridgeTask=key;b.setAttribute("aria-selected",String(state.tab===key));$("tabs").append(b);
+    const operations=[["summary","운영 홈"],["cohorts","실습 운영"],["people","기관별 명단"]];
+    if(isGlobal()&&state.profile.status==="active")operations.push(["foundation-overview","재단 종합 운영현황"]);
+    operations.push(["monthly","월별 실습 실적"],["instructors","강의 담당자"]);
+    const system=[];
+    if(state.manualEditor)system.push(["manual","매뉴얼 편집"]);
+    if(canManage())system.push(["staff","직원 계정 관리"]);
+    if(canSeeAudit())system.push(["audit","변경 기록"]);
+    if(state.profile?.role==="super_admin")system.push(["security","계정 보안 점검"]);
+    const menu=$("tabs"),ui=window.EorapPracticum;
+    menu.classList.add("bridge-grouped-nav");
+    menu.replaceChildren();
+    for(const [group,tabs] of [["실습 운영",operations],["시스템 관리",system]]){
+      if(!tabs.length)continue;
+      const controls=tabs.map(([key,label])=>{
+        const b=button(label,async()=>{state.tab=key;await load();});
+        b.dataset.bridgeTask=key;b.setAttribute("aria-selected",String(state.tab===key));
+        if(state.tab===key)b.setAttribute("aria-current","page");
+        ui?.decorateMenu?.(b,key);return b;
+      });
+      if(ui?.menuGroup)menu.append(ui.menuGroup(group,controls));else menu.append(...controls);
     }
     const filter=$("center-filter"); filter.replaceChildren();
     for(const [id,label] of centerChoices(isGlobal())){
