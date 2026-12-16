@@ -931,7 +931,10 @@ test("roster access controls enforce explicit transitions and token-only invitat
   assert.match(source,/actions\.append\(button\("접근 재개"/);
   assert.match(source,/restore \? "restore_access" : "revoke"/);
   assert.match(source,/!\["active", "revoked"\]\.includes\(entry\.account\)/);
-  assert.match(source,/state\.issuingLink \|\| changingAccess/);
+  assert.match(source,/state\.issuingLink \|\| state\.changingAccess \|\| state\.accessRefreshRequired/);
+  assert.match(source,/state\.accessRefreshRequired = true/);
+  assert.match(source,/가입 상태 새로고침/);
+  assert.match(source,/state\.rosterStatus = ""/);
   assert.match(source,/공통 초기 비밀번호는 필요하지 않습니다/);
   assert.doesNotMatch(source,/111111/);
   assert.match(sql,/private\.practicum_manager\(c\.institution_id\)/);
