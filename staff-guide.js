@@ -271,13 +271,19 @@ try{await navigator.clipboard.writeText(prompt);toast('강의설계 프롬프트
 }
 
 const partnerUniversities = [
+  ['유한대학교', '건강웰니스학과', '2026. 12. 15.(화)'],
   ['명지대학교', '청소년지도학과', '2026. 8. 11.(화)'],
   ['호서대학교', '청소년문화·상담학과', '2026. 8. 5.(수)'],
   ['백석대학교', '사회복지학부 청소년학 전공', '2026. 7. 30.(목)'],
   ['평택대학교', '아동청소년교육상담학과', '2026. 7. 30.(목)'],
   ['나사렛대학교', '사회복지학부 청소년복지학 전공', '2026. 7. 30.(목)'],
   ['서울신학대학교', '사회복지학과, 기독교교육과', '2026. 4. 22.(수)']
-];
+].sort((a, b) => agreementDateKey(b[2]) - agreementDateKey(a[2]));
+
+function agreementDateKey(value) {
+  const [year, month, day] = value.match(/\d+/g).map(Number);
+  return year * 10000 + month * 100 + day;
+}
 
 function official() {
   return `<div class="pagehead">
