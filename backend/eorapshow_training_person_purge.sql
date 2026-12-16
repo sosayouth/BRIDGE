@@ -92,5 +92,35 @@ returns jsonb language sql volatile security invoker set search_path='' as $$
 $$;
 revoke all on function private.practicum_training_person_purge(uuid,jsonb,text),public.practicum_training_person_purge(uuid,jsonb,text) from public,anon,authenticated;
 grant execute on function private.practicum_training_person_purge(uuid,jsonb,text),public.practicum_training_person_purge(uuid,jsonb,text) to authenticated;
+-- Read-only reconciliation. Do not expose Auth UUIDs or account credentials.
+create or replace function private.practicum_training_auth_cleanup_status()
+returns jsonb language plpgsql stable security definer set search_path='' as $
+declare result jsonb;
+begin
+ if (select auth.uid()) is null or not exists(
+   select 1 from public.staff_profiles s where s.user_id=(select auth.uid()) and s.role='super_admin' and s.status='active')
+ then raise exception '최고관리자만 인증 정리 현황을 조회할 수 있습니다.' using errcode='42501'; end if;
+ select coalesce(jsonb_agg(jsonb_build_object(
+   'login_id',split_part(q.login_email,'@',1),
+   'requested_at',q.requested_at,
+   'status',case
+    when exists(select 1 from public.people p where p.id=q.person_id)
+      or exists(select 1 from private.practicum_members m where m.user_id=q.auth_user_id or m.person_id=q.person_id)
+      or exists(select 1 from public.staff_profiles s where s.user_id=q.auth_user_id)
+      or exists(select 1 from auth.users u where u.id=q.auth_user_id and lower(u.email) is distinct from q.login_email)
+      or exists(select 1 from auth.users u where lower(u.email)=q.login_email and u.id<>q.auth_user_id)
+    then 'check'
+    when exists(select 1 from auth.users u where u.id=q.auth_user_id) then 'pending'
+    else 'auth_absent' end
+ ) order by q.requested_at desc),'[]'::jsonb) into result
+ from private.practicum_training_auth_cleanup q;
+ return result;
+end $;
+create or replace function public.practicum_training_auth_cleanup_status()
+returns jsonb language sql stable security invoker set search_path='' as $
+ select private.practicum_training_auth_cleanup_status()
+$;
+revoke all on function private.practicum_training_auth_cleanup_status(),public.practicum_training_auth_cleanup_status() from public,anon,authenticated;
+grant execute on function private.practicum_training_auth_cleanup_status(),public.practicum_training_auth_cleanup_status() to authenticated;
 notify pgrst,'reload schema';
 commit;
