@@ -923,3 +923,20 @@ test("training provisioning is restricted to five fixed synthetic learners and e
   assert.doesNotMatch(source,/123456|auth\/v1\/admin\/users\/|updateUserById/);
   assert.match(read("admin.js"),/functions\.invoke\("practicum-training-activate"/);
 });
+
+test("roster access controls enforce explicit transitions and token-only invitations",()=>{
+  const source=read("practicum-review.js"), sql=read("backend/eorapshow_practicum_restore_access.sql");
+  assert.doesNotThrow(()=>new Script(source));
+  assert.match(source,/actions\.append\(button\("접근 중지"/);
+  assert.match(source,/actions\.append\(button\("접근 재개"/);
+  assert.match(source,/restore \? "restore_access" : "revoke"/);
+  assert.match(source,/!\["active", "revoked"\]\.includes\(entry\.account\)/);
+  assert.match(source,/state\.issuingLink \|\| changingAccess/);
+  assert.match(source,/공통 초기 비밀번호는 필요하지 않습니다/);
+  assert.doesNotMatch(source,/111111/);
+  assert.match(sql,/private\.practicum_manager\(c\.institution_id\)/);
+  assert.match(sql,/m\.cohort_id=p_cohort/);
+  assert.match(sql,/revoked_at is not null/);
+  assert.match(sql,/private\.practicum_log\('restore_access'/);
+  assert.match(sql,/revoke all on function public\.practicum_restore_access\(uuid,uuid\) from public,anon,authenticated/);
+});
