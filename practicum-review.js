@@ -181,6 +181,7 @@
           render();
           heading.focus();
         }, state.tab === key);
+        item.dataset.bridgeTask = key;
         if (state.tab === key) item.setAttribute("aria-current", "page");
         nav.append(item);
       });
