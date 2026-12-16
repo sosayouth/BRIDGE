@@ -58,11 +58,13 @@
     const signIn = el("button", "로그인", "pr-btn pr-primary");
     signIn.type = "submit";
     const form = el("form");
-    form.append(field("이메일 또는 휴대전화 번호", loginId), field("비밀번호", password), signIn);
+    form.append(field("이메일 또는 휴대전화 번호 / 점검용 ID", loginId), field("비밀번호", password), signIn);
     form.addEventListener("submit", event => {
       event.preventDefault();
       run(async () => {
-        const identifier = loginId.value.trim();
+        const rawIdentifier = loginId.value.trim();
+        const identifier = /^bwyf(?:11|22|33|44|55)$/i.test(rawIdentifier)
+          ? rawIdentifier.toLowerCase() + "@training.eorapshow.invalid" : rawIdentifier;
         const suppliedPassword = password.value;
         password.value = "";
         if (identifier.includes("@")) {
@@ -234,10 +236,11 @@
     const detail = layout("", el("p", title || label, "pr-card-title"),
       dueLabel(item, item.status === "changes" ? "기존 제출기한 " : "기한 "));
     const actions = layout("pr-row", badge(item.day && item.day > state.progress.today && !item.work_id ? "scheduled" : item.status));
-    const writable = state.progress.can_write && (!item.day || item.day <= state.progress.today);
+    const writable = state.progress.can_write;
     if (item.work_id || writable) {
       const label = item.status === "changes" && writable ? "고쳐 쓰기" :
-        item.status === "draft" && writable ? "이어서 작성" : item.work_id ? "보기" : "작성";
+        item.status === "draft" && writable ? "이어서 작성" : item.work_id ? "보기" :
+        item.day && item.day > state.progress.today ? "미리 작성" : "작성";
       actions.append(button(label, event => run(() => open(item), event.currentTarget), !item.work_id));
     }
     card.append(detail, actions);
@@ -252,6 +255,7 @@
   function showToday(items) {
     const { today, can_write: canWrite, target_minutes: target } = state.progress;
     const eligible = items.filter(item => !item.day || item.day <= today);
+    const futureDiaries = items.filter(item => item.day && item.day > today);
     const current = eligible.find(item => item.day === today);
     const tasks = traineeTasks(eligible, today, canWrite);
     const groupLabels = [
@@ -315,6 +319,9 @@
         ...taskGroups),
       ...(current && !actions.some(card => card.dataset.diaryDay === today)
         ? [panel(el("h2", "오늘의 실습일지"), workCard(current))] : []),
+      ...(canWrite && futureDiaries.length ? [panel(el("h2", "실습일지 미리 작성"),
+        el("p", "예정 실습일 "+futureDiaries.length+"일의 일지를 미리 작성·임시저장할 수 있습니다. 해당 실습일이 되면 제출하세요.", "pr-note"),
+        button("내 실습일지 전체 보기", () => { state.page="diaries"; render(); main.focus(); }, true))] : []),
       time,
       panel(el("h2", "내 제출 현황"), layout("pr-grid", ...stats.map(([title, value]) =>
         layout("pr-stat", el("span", title), el("strong", value)))))
@@ -700,13 +707,17 @@
     checkServer.hidden=true;
     reloadServer.hidden=true;
     const manualSave = button("임시저장", event => run(() => save(), event.currentTarget));
-    const submit = el("button", work.status === "changes" ? "다시 제출" : "제출하기", "pr-btn pr-primary");
+    const advanceDiary = Boolean(work.day && work.day > state.progress.today);
+    if (advanceDiary) inputs.append(el("p", "사전 작성 가능 · 임시저장 후 해당 실습일에 제출할 수 있습니다.", "pr-note"));
+    const submit = el("button", advanceDiary ? "실습일에 제출 가능" : work.status === "changes" ? "다시 제출" : "제출하기", "pr-btn pr-primary");
+    submit.disabled = advanceDiary;
     submit.type = "submit";
     inputs.append(layout("pr-row", manualSave, submit));
     form.append(inputs, status, layout("pr-row",checkServer,reloadServer));
     form.addEventListener("submit", event => {
       event.preventDefault();
       if (submitting || uploading || leaving || checking) return;
+      if (advanceDiary) { message(notice,"해당 실습일 전에는 임시저장만 가능합니다.",true); return; }
       if (savePaused) { message(notice,"서버 저장 상태를 먼저 확인해 주세요.",true); checkServer.focus(); return; }
       if (!attachment) {
         const empty = work.fields.find(def => def.required && !controls.get(def.key).value.trim());

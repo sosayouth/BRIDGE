@@ -421,8 +421,8 @@ begin
   if num_nonnulls(p_day,p_assignment)<>1 then raise exception '작성할 실습일 또는 보고서를 선택해 주세요.'; end if;
   if p_day is not null then
     perform 1 from private.practicum_days d where d.cohort_id=cohort and d.practice_date=p_day
-      and not d.cancelled and d.practice_date<=timezone('Asia/Seoul',now())::date for share of d;
-    if not found then raise exception '아직 작성할 수 있는 실습일이 아닙니다.'; end if;
+      and not d.cancelled for share of d;
+    if not found then raise exception '등록되어 있고 취소되지 않은 실습일을 선택해 주세요.'; end if;
   else
     perform 1 from private.practicum_assignments a where a.id=p_assignment and a.cohort_id=cohort
       and (a.person_id is null or a.person_id=p_person);

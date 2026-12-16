@@ -43,6 +43,8 @@ begin
     raise exception '다른 화면에서 이 기록이 변경됐습니다. 입력 내용을 복사한 뒤 새로고침해 주세요.' using errcode='PT422';
   end if;
   select * into details from private.practicum_context(p_work);
+  if p_submit and details.day is not null and details.day>timezone('Asia/Seoul',now())::date then
+    raise exception '해당 실습일 전에는 임시저장만 가능합니다.' using errcode='PT422'; end if;
   if p_body is null or jsonb_typeof(p_body)<>'object' or octet_length(p_body::text)>240000 then
     raise exception '본문 입력량을 줄여 주세요.'; end if;
   if exists (select 1 from jsonb_each(p_body) f

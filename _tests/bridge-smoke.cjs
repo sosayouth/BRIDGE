@@ -897,3 +897,16 @@ test("MOU university list contains seven institutions sorted by oldest agreement
   assert.match(source, /업무협약\(MOU\) 체결 대학 \$\{partnerUniversities.length\}곳/);
   assert.match(read("index.html"), /portal-entry\.js\?v=3"/);
 });
+
+test("advance diaries keep ownership, allow draft creation, and prevent premature official submission",()=>{
+  const ui=read("trainee.js"), portal=read("backend/eorapshow_practicum_portal_v1.sql"), workflow=read("backend/eorapshow_practicum_workflow.sql");
+  const open=portal.slice(portal.indexOf("create function private.practicum_open("),portal.indexOf("create function private.practicum_file_path("));
+  assert.match(open,/private\.practicum_owner\(p_person,true\)/);
+  assert.match(open,/and not d\.cancelled for share of d/);
+  assert.doesNotMatch(open,/practice_date<=timezone/);
+  assert.match(workflow,/if p_submit and details\.day is not null and details\.day>timezone/);
+  assert.match(ui,/const writable = state\.progress\.can_write;/);
+  assert.match(ui,/submit\.disabled = advanceDiary/);
+  assert.match(ui,/if \(advanceDiary\) \{ message/);
+  assert.match(ui,/bwyf\(\?:11\|22\|33\|44\|55\)/);
+});
