@@ -57,3 +57,32 @@ do $$ begin
  if (select count(*) from public.people)<>2 or (select count(*) from private.practicum_members)<>2 or (select count(*) from private.practicum_work)<>0 or (select count(*) from public.cohorts)<>1 or (select count(*) from auth.sessions)<>1 or (select count(*) from private.fixture_audit)<>1 or (select count(*) from auth.users)<>1 or (select count(*) from private.practicum_training_auth_cleanup where auth_user_id='00000000-0000-0000-0000-000000000020' and login_email='bwyf11@training.eorapshow.invalid')<>1 then raise exception 'Purge affected unexpected records'; end if;
  raise notice 'PASS: AAL2, live session, stale preview and confirmation guards; only target draft and membership removed; cohort retained';
 end $$;
+set role authenticated;
+select set_config('fixture.uid','00000000-0000-0000-0000-000000000001',false);
+do $$
+declare rows jsonb; denied boolean:=false;
+begin
+ rows:=public.practicum_training_auth_cleanup_status();
+ if jsonb_array_length(rows)<>1 or rows->0->>'login_id'<>'bwyf11' or rows->0->>'status'<>'pending' or rows->0 ? 'auth_user_id' then raise exception 'Incorrect reconciliation status'; end if;
+ perform set_config('fixture.uid','00000000-0000-0000-0000-000000000002',false);
+ begin perform public.practicum_training_auth_cleanup_status(); exception when insufficient_privilege then denied:=true; end;
+ if not denied then raise exception 'Non-admin reconciliation exposed'; end if;
+end $$;
+reset role;
+update auth.users set email='changed@example.invalid' where id='00000000-0000-0000-0000-000000000020';
+set role authenticated;
+select set_config('fixture.uid','00000000-0000-0000-0000-000000000001',false);
+do $$ begin
+ if public.practicum_training_auth_cleanup_status()->0->>'status'<>'check' then raise exception 'Changed Auth identity not detected'; end if;
+end $$;
+reset role;
+delete from auth.users where id='00000000-0000-0000-0000-000000000020';
+set role authenticated;
+do $$ begin
+ if public.practicum_training_auth_cleanup_status()->0->>'status'<>'auth_absent' then raise exception 'Absent Auth identity not detected'; end if;
+end $$;
+reset role;
+do $$ begin
+ if has_function_privilege('anon','public.practicum_training_auth_cleanup_status()','EXECUTE') then raise exception 'Anonymous reconciliation allowed'; end if;
+ raise notice 'PASS: reconciliation distinguishes pending, identity mismatch and absent Auth without exposing identifiers';
+end $$;
