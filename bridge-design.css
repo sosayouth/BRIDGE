@@ -182,11 +182,11 @@
 /* R2–R5: Modern Colorful + Playful Edu. Accent colors identify tasks, never authorization or completion. */
 @media screen {
   body[data-bridge-surface] { --section-accent:var(--bridge-blue); --section-soft:var(--bridge-blue-soft); }
-  [data-bridge-tone="blue"], [data-bridge-task="today"], [data-bridge-task="summary"], [data-bridge-task="overview"] { --section-accent:var(--bridge-blue); --section-soft:var(--bridge-blue-soft); }
-  [data-bridge-tone="purple"], [data-bridge-task="diaries"], [data-bridge-task="manual"], [data-bridge-task="progress"], [data-bridge-task="people"] { --section-accent:var(--bridge-purple); --section-soft:var(--bridge-purple-soft); }
-  [data-bridge-tone="coral"], [data-bridge-task="reports"], [data-bridge-task="corrections"], [data-bridge-task="staff"] { --section-accent:var(--bridge-coral); --section-soft:var(--bridge-coral-soft); }
-  [data-bridge-tone="gold"], [data-bridge-task="feedback"], [data-bridge-task="calendar"], [data-bridge-task="security"], [data-bridge-task="closeout"] { --section-accent:var(--bridge-gold); --section-soft:var(--bridge-gold-soft); }
-  [data-bridge-tone="cyan"], [data-bridge-task="attendance"], [data-bridge-task="cohorts"], [data-bridge-task="monthly"], [data-bridge-task="foundation-overview"] { --section-accent:var(--bridge-cyan); --section-soft:var(--bridge-cyan-soft); }
+  [data-bridge-tone="blue"], [data-bridge-task="diaries"], [data-bridge-task="manual"], [data-bridge-task="summary"], [data-bridge-task="overview"] { --section-accent:var(--bridge-blue); --section-soft:var(--bridge-blue-soft); }
+  [data-bridge-tone="purple"], [data-bridge-task="reports"], [data-bridge-task="progress"], [data-bridge-task="people"] { --section-accent:var(--bridge-purple); --section-soft:var(--bridge-purple-soft); }
+  [data-bridge-tone="coral"], [data-bridge-task="feedback"], [data-bridge-task="corrections"], [data-bridge-task="staff"] { --section-accent:var(--bridge-coral); --section-soft:var(--bridge-coral-soft); }
+  [data-bridge-tone="gold"],  [data-bridge-task="security"], [data-bridge-task="closeout"] { --section-accent:var(--bridge-gold); --section-soft:var(--bridge-gold-soft); }
+  [data-bridge-tone="cyan"], [data-bridge-task="today"], [data-bridge-task="calendar"], [data-bridge-task="attendance"], [data-bridge-task="cohorts"], [data-bridge-task="monthly"], [data-bridge-task="foundation-overview"] { --section-accent:var(--bridge-cyan); --section-soft:var(--bridge-cyan-soft); }
   body[data-bridge-surface="guide"] .entrance-intro {
     background: linear-gradient(110deg,#fff 35%,#edf2fc 76%,#f4effa);
     border-inline-start-color:var(--bridge-blue);
@@ -203,7 +203,7 @@
     display:inline-grid;place-items:center;flex:0 0 28px;width:28px;height:28px;
     border-radius:7px;background:var(--section-soft);color:var(--section-accent);
   }
-  body[data-bridge-surface="guide"] aside nav button:is([data-nav="manual"],[data-nav="forms"],[data-nav="saved"]) { --section-accent:var(--bridge-purple);--section-soft:var(--bridge-purple-soft); }
+  body[data-bridge-surface="guide"] aside nav button:is([data-nav="forms"],[data-nav="saved"]) { --section-accent:var(--bridge-purple);--section-soft:var(--bridge-purple-soft); }
   body[data-bridge-surface="guide"] aside nav button:is([data-nav="practice"],[data-nav="workflow"]) { --section-accent:var(--bridge-cyan);--section-soft:var(--bridge-cyan-soft); }
   body[data-bridge-surface="guide"] aside nav button:is([data-nav="board"],[data-nav="agreements"]) { --section-accent:var(--bridge-coral);--section-soft:var(--bridge-coral-soft); }
   body[data-bridge-surface="guide"] aside nav button:is([data-nav="official"],[data-nav="settings"]) { --section-accent:var(--bridge-gold);--section-soft:var(--bridge-gold-soft); }
@@ -227,11 +227,11 @@
     border-color:var(--bridge-line);min-height:58px;text-align:left;justify-content:flex-start;
   }
   body[data-bridge-surface="guide"] .search { border-color:var(--bridge-line); }
-  body[data-bridge-surface="guide"] .result:hover { border-color:var(--bridge-purple); }
-  body[data-bridge-surface="guide"] .result .badge { background:var(--bridge-purple-soft);color:var(--bridge-purple); }
+  body[data-bridge-surface="guide"] .result:hover { border-color:var(--bridge-blue); }
+  body[data-bridge-surface="guide"] .result .badge { background:var(--bridge-blue-soft);color:var(--bridge-blue); }
   body[data-bridge-surface="guide"] .article-tools { display:flex;flex-wrap:wrap;gap:8px; }
   body[data-bridge-surface="guide"] .manual-toc { background:white;border:1px solid var(--bridge-line);border-radius:12px; }
-  body[data-bridge-surface="guide"] .manual-toc button.active { background:var(--bridge-purple-soft);color:var(--bridge-purple); }
+  body[data-bridge-surface="guide"] .manual-toc button.active { background:var(--bridge-blue-soft);color:var(--bridge-blue); }
   body[data-bridge-surface="guide"] .practice-card .practice-area.이해 { background:var(--bridge-purple-soft);color:var(--bridge-purple); }
   body[data-bridge-surface="guide"] .practice-card .practice-area.실제 { background:var(--bridge-blue-soft);color:var(--bridge-blue); }
   body[data-bridge-surface="guide"] .practice-card .practice-area.경험 { background:var(--bridge-cyan-soft);color:var(--bridge-cyan); }
