@@ -143,7 +143,7 @@
     const state = {
       board: null, tab: initialTab, learner: "", kind: assignedDiaries ? "diary" : "",
       filter: assignedDiaries ? "submitted" : "", reviewOnly: assignedDiaries, page: 0,
-      link: null, issuingLink: false, calendarDates: "", rosterText: "", invitee: "",
+      link: null, issuingLink: false, changingAccess: false, accessRefreshRequired: false, calendarDates: "", rosterText: "", invitee: "",
       rosterMode: "direct", rosterProfile: null, profileRequest: null, rosterSearch: "", rosterStatus: "", closeoutFilter: "all", closeoutLearner: ""
     };
     const attendanceSelection = initialTab === "attendance" ? { day: attendanceDay, task: initialTask } : {};
@@ -648,18 +648,25 @@
       const accounts = select([["", "전체 가입 상태"], ["unlinked", "미연결"], ["registered", "초대 대기"],
         ["invited", "초대 발급"], ["active", "연결 완료"], ["revoked", "접근 중지"]], state.rosterStatus);
       const summary = layout("pr-row");
-      const statusLabels = [["unlinked","미연결"],["registered","초대 대기"],["invited","초대 발급"],["active","연결 완료"],["revoked","접근 중지"]];
+      const statusLabels = [["","전체 실습생"],["unlinked","미연결"],["registered","초대 대기"],["invited","초대 발급"],["active","연결 완료"],["revoked","접근 중지"]];
       for (const [value,label] of statusLabels) {
-        const count = roster.filter(entry => entry.account === value).length;
+        const count = value ? roster.filter(entry => entry.account === value).length : roster.length;
         const filter = button(label + " " + count + "명", () => { accounts.value = value; drawRoster(); });
         filter.dataset.accountFilter = value;
         summary.append(filter);
       }
       const rosterBox = el("div");
+      const refreshAccounts = button("가입 상태 새로고침", event => run(async () => {
+        if (state.changingAccess || state.issuingLink) return;
+        await fetchBoard();
+        state.accessRefreshRequired = false;
+        render();
+        say("최신 가입 상태를 확인했습니다.");
+      }, event.currentTarget));
       const rosterCount = el("p", null, "pr-muted");
       rosterCount.setAttribute("role", "status");
       content.append(layout("pr-grid", field("이름으로 검색", search), field("가입 상태", accounts)),
-        summary, rosterCount, rosterBox);
+        summary, layout("pr-row pr-between", rosterCount, refreshAccounts), rosterBox);
       search.addEventListener("input", drawRoster);
       accounts.addEventListener("change", drawRoster);
 
@@ -675,6 +682,7 @@
         rosterCount.textContent = shown.length + "명 표시 · 전체 " + roster.length + "명";
         rosterBox.replaceChildren(shown.length ? table(["실습생", "가입 연락처", "지도자", "가입 상태", "관리"], shown, entry => {
           const actions = layout("pr-row", button("기본정보 수정", event => run(() => editProfile(entry), event.currentTarget)));
+          if (state.changingAccess || state.accessRefreshRequired) actions.inert = true;
           if (entry.account === "active" || canInvite(entry)) {
             const label = entry.account === "active" ? "비밀번호 초기화" : "가입 링크 발급";
             actions.append(button(label, event => run(() => quickIssue(entry), event.currentTarget)));
@@ -703,23 +711,32 @@
         await fetchBoard();
         say("실습지도자 지정을 저장했습니다.");
       }, event.currentTarget));
-      let changingAccess = false;
       async function changeAccess(entry, restore) {
-        if (!state.board.can_manage || changingAccess || state.issuingLink || !["planned", "in_progress"].includes(entry.practice_status)) return;
+        if (!state.board.can_manage || state.changingAccess || state.accessRefreshRequired || state.issuingLink || !["planned", "in_progress"].includes(entry.practice_status)) return;
         if (!window.confirm(entry.name + " 실습생의 접근을 " + (restore ? "재개" : "중지") + "하시겠습니까? 기존 작성 기록과 비밀번호는 유지됩니다.")) return;
-        changingAccess = true;
+        state.changingAccess = true;
         rosterBox.inert = true;
         accountFields.disabled = true;
         try {
-          await rpc(db, restore ? "restore_access" : "revoke", restore ? { p_cohort: cohort.id, p_person: entry.id } : { p_person: entry.id });
+          state.accessRefreshRequired = true;
+          try {
+            await rpc(db, restore ? "restore_access" : "revoke", restore ? { p_cohort: cohort.id, p_person: entry.id } : { p_person: entry.id });
+          } catch {
+            say("처리 결과를 확인하지 못했습니다. 중복 변경하지 말고 가입 상태 새로고침으로 확인해 주세요.", true);
+            return;
+          }
           state.invitee = entry.id;
           state.link = null;
-          await fetchBoard();
-          say(restore ? "접근 중지를 해제했습니다. 미가입 실습생은 가입 링크를 발급해 주세요." : "실습생의 접근을 중지했습니다.");
+          state.rosterStatus = "";
+          try { await fetchBoard(); }
+          catch { say("변경 응답은 확인했으나 최신 목록을 불러오지 못했습니다. 가입 상태 새로고침으로 확인해 주세요.", true); return; }
+          state.accessRefreshRequired = false;
+          say(entry.name + (restore ? " 실습생의 접근 중지를 해제했습니다. 미가입 실습생은 가입 링크를 발급해 주세요." : " 실습생의 접근을 중지했습니다."));
         } finally {
-          changingAccess = false;
+          state.changingAccess = false;
           rosterBox.inert = false;
           accountFields.disabled = false;
+          if (root.isConnected && state.tab === "access") render();
         }
       }
       const disable = button("접근 중지", event => run(() => changeAccess(current(), false), event.currentTarget));
@@ -768,7 +785,7 @@
       const invite = () => issueLink({ email: email.value.trim(), reviewerId: reviewer.value || null });
       const resetPassword = () => issueLink({ action: "reset", cohortId: cohort.id });
       async function quickIssue(selected) {
-        if (state.issuingLink || changingAccess) return;
+        if (state.issuingLink || state.changingAccess || state.accessRefreshRequired) return;
         choose(selected);
         if (selected.account === "active") return resetPassword();
         if (!selected.email && !selected.mobile) {
@@ -781,7 +798,7 @@
       }
 
       async function issueLink(payload) {
-        if (state.issuingLink || changingAccess) return;
+        if (state.issuingLink || state.changingAccess || state.accessRefreshRequired) return;
         const selected = current();
         if (payload.action === "reset" ? selected.account !== "active" : !canInvite(selected)) return;
         state.issuingLink = true;
@@ -868,6 +885,7 @@
         linkResult.append(field(issued.reset ? "비밀번호 재설정 링크" : "개별 가입 링크", link),
           layout("pr-row", copy("링크 복사", link), copy("안내문 복사", instructions)), instructionsField);
       }
+      accountFields.disabled = state.changingAccess || state.accessRefreshRequired;
       accountFields.append(layout("pr-grid", field("실습생 선택", person), emailField, mobileField, field("실습지도자", reviewer)),
         layout("pr-row", submit, reset, saveReviewer, disable, enable));
       form.append(accountFields, linkResult);
