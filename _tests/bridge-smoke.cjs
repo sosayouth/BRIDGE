@@ -1013,3 +1013,18 @@ test("reviewer assignment compares prior assignment and exposes scoped integrity
   assert.match(sql,/p\.status='withdrawn'/);
   assert.match(sql,/'version_errors'/);
 });
+
+test("R7 administrator and cohort menus preserve authorization gates and prioritize frequent tasks",()=>{
+  const admin=read("admin.js"),review=read("practicum-review.js"),ui=read("practicum-ui.js");
+  assert.match(admin,/const operations=\[\["summary","운영 홈"\],\["cohorts","실습 운영"\],\["people","기관별 명단"\]\]/);
+  assert.match(admin,/if\(isGlobal\(\)&&state\.profile\.status==="active"\)operations\.push/);
+  assert.match(admin,/if\(canManage\(\)\)system\.push\(\["staff"/);
+  assert.match(admin,/if\(canSeeAudit\(\)\)system\.push\(\["audit"/);
+  assert.match(admin,/if\(state\.profile\?\.role==="super_admin"\)system\.push\(\["security"/);
+  assert.match(review,/daily\.unshift\(\["overview"/);
+  assert.match(review,/if \(attendance\) daily\.splice\(1,0,\["attendance"/);
+  assert.match(review,/daily\.push\(\["access"/);
+  assert.match(review,/const settings = state\.board\.can_manage \?/);
+  assert.match(review,/const closing = state\.board\.can_manage \?/);
+  assert.match(ui,/svg\.setAttribute\("aria-hidden","true"\)/);
+});
