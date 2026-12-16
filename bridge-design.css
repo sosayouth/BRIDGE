@@ -1,0 +1,165 @@
+/* BRIDGE R1 — shared screen-only interface. Existing print, route, and authorization logic are unchanged. */
+@media screen {
+  :root {
+    --bridge-brand: #175b50;
+    --bridge-brand-deep: #16443e;
+    --bridge-brand-hover: #12483f;
+    --bridge-ink: #233b40;
+    --bridge-muted: #53666b;
+    --bridge-canvas: #f4f7f6;
+    --bridge-surface: #fff;
+    --bridge-line: #d6e1de;
+    --bridge-soft: #eaf3ef;
+    --bridge-focus: #925400;
+    --bridge-radius: 12px;
+    --bridge-shadow: 0 2px 8px rgb(24 61 56 / 5%);
+    --bridge-font: system-ui, "Malgun Gothic", "맑은 고딕", sans-serif;
+    --ink: var(--bridge-ink); --green: var(--bridge-brand); --muted: var(--bridge-muted);
+    --line: var(--bridge-line); --paper: var(--bridge-canvas); --bg: var(--bridge-canvas); --mint: var(--bridge-soft);
+    --pr-ink: var(--bridge-ink); --pr-muted: var(--bridge-muted); --pr-accent: var(--bridge-brand);
+    --pr-edge: var(--bridge-line); --pr-fill: var(--bridge-soft);
+  }
+  body[data-bridge-surface] {
+    background: var(--bridge-canvas);
+    color: var(--bridge-ink);
+    font-family: var(--bridge-font);
+    line-height: 1.65;
+  }
+  body[data-bridge-surface] :is(button,input,select,textarea) { font-family: inherit; }
+  body[data-bridge-surface] :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible {
+    outline: 3px solid var(--bridge-focus); outline-offset: 3px;
+  }
+  body[data-bridge-surface] :is(.btn,.pr-btn) {
+    border-radius: 8px; min-height: 42px; font-weight: 650;
+    transition: background-color .14s ease, border-color .14s ease;
+  }
+  body[data-bridge-surface] :is(.btn.primary,.pr-primary) {
+    background: var(--bridge-brand); border-color: var(--bridge-brand); color: white;
+  }
+  body[data-bridge-surface] :is(.btn.primary,.pr-primary):not(:disabled):hover {
+    background: var(--bridge-brand-hover); border-color: var(--bridge-brand-hover); color: white;
+  }
+  body[data-bridge-surface] :is(.card,.panel,.pr-panel,.practice-card) {
+    border-radius: var(--bridge-radius); border-color: var(--bridge-line); box-shadow: var(--bridge-shadow);
+  }
+  body[data-bridge-surface] :is(.stat,.pr-stat) {
+    background: var(--bridge-surface); border: 1px solid var(--bridge-line);
+    border-radius: 10px; box-shadow: none;
+  }
+  body[data-bridge-surface] :is(.stat strong,.pr-stat strong) {
+    color: var(--bridge-brand-deep); font-variant-numeric: tabular-nums; font-weight: 750;
+  }
+  body[data-bridge-surface] :is(.field,.pr-field) :is(input,select,textarea) {
+    border-color: #a1b7b1; border-radius: 8px;
+  }
+  body[data-bridge-surface] :is(.field,.pr-field) :is(input,select,textarea):focus {
+    border-color: var(--bridge-brand);
+  }
+  body[data-bridge-surface] :is(.note,.pr-note,.practice-note) {
+    background: var(--bridge-soft); border-inline-start: 3px solid var(--bridge-brand);
+  }
+  body[data-bridge-surface] :is(.pr-table,.scroll table) thead th {
+    background: var(--bridge-soft); color: var(--bridge-ink);
+  }
+  body[data-bridge-surface] :is(.pr-table,.scroll table) :is(th,td) { border-color: var(--bridge-line); }
+  body[data-bridge-surface] :is(.pr-table,.scroll table) tbody tr:nth-child(even) { background: #f8faf9; }
+  body[data-bridge-surface] :is(.pr-table,.scroll table) tbody tr:focus-within { background: var(--bridge-soft); }
+  body[data-bridge-surface] :is(header,.pr-header) { border-bottom: 1px solid var(--bridge-line); background: white; }
+  body[data-bridge-surface] :is(.brand,.pr-brand) { color: var(--bridge-brand-deep); }
+  body[data-bridge-surface] :is(.brand small,.pr-brand small) { color: var(--bridge-muted); }
+  .bridge-kicker {
+    display: block; font-size: .76rem; font-weight: 750; letter-spacing: .045em;
+    color: var(--bridge-brand); margin-block-end: .65rem;
+  }
+  /* Public guide: an unmistakable role selection, a quieter reading space. */
+  body[data-bridge-surface="guide"] .top { max-width: 1400px; }
+  body[data-bridge-surface="guide"] #entrance { max-width: 1120px; margin: clamp(24px,5vw,72px) auto; }
+  body[data-bridge-surface="guide"] .entrance-intro {
+    border-radius: 18px; background: var(--bridge-brand-deep); padding: clamp(24px,5vw,48px);
+    color: white; margin-bottom: 18px;
+  }
+  body[data-bridge-surface="guide"] .entrance-intro :is(h1,p) { color: white; }
+  body[data-bridge-surface="guide"] .entrance-intro .bridge-kicker { color: #c9e6d9; }
+  body[data-bridge-surface="guide"] .entrance-intro h1 { letter-spacing: -.035em; max-width: 24ch; }
+  body[data-bridge-surface="guide"] .entrance-options { gap: 18px; }
+  body[data-bridge-surface="guide"] .entrance-option {
+    min-width: 0; min-height: 250px; padding: clamp(20px,3.5vw,32px); background: white;
+    border: 1px solid var(--bridge-line); border-top: 4px solid #6b9087;
+    border-radius: var(--bridge-radius); box-shadow: var(--bridge-shadow);
+  }
+  body[data-bridge-surface="guide"] .entrance-option.trainee-entry { border-top-color: var(--bridge-brand); }
+  body[data-bridge-surface="guide"] .entrance-option h2 { color: var(--bridge-brand-deep); font-size: 1.4rem; }
+  body[data-bridge-surface="guide"] .entrance-option p { color: var(--bridge-muted); }
+  body[data-bridge-surface="guide"] .entrance-option .btn { width: 100%; white-space: normal; }
+  body[data-bridge-surface="guide"] .bridge-entry-features {
+    margin: 0 0 22px; padding-inline-start: 1.25rem; color: var(--bridge-muted);
+    font-size: .9rem; line-height: 1.7;
+  }
+  body[data-bridge-surface="guide"] .hero {
+    background: linear-gradient(120deg, #e9f3ef, #f8faf8); border-color: var(--bridge-line);
+    border-radius: 16px; box-shadow: none;
+  }
+  body[data-bridge-surface="guide"] .hero::after { color: #d4e7dd; }
+  body[data-bridge-surface="guide"] .hero h1 { color: var(--bridge-brand-deep); }
+  body[data-bridge-surface="guide"] aside nav button { border: 1px solid transparent; }
+  body[data-bridge-surface="guide"] aside nav button.active {
+    background: var(--bridge-brand); color: white; border-color: var(--bridge-brand); box-shadow: none;
+  }
+  body[data-bridge-surface="guide"] aside nav button:not(.active):hover {
+    background: var(--bridge-soft); color: var(--bridge-brand-deep); border-color: var(--bridge-line);
+  }
+  body[data-bridge-surface="guide"] :is(.result,.notice-row,.card,.practice-card,.manual-article) {
+    border-color: var(--bridge-line);
+  }
+  body[data-bridge-surface="guide"] :is(.badge,.chip.active) {
+    background: var(--bridge-soft); color: var(--bridge-brand-deep);
+  }
+  body[data-bridge-surface="guide"] .chip.active { border-color: var(--bridge-brand); }
+  body[data-bridge-surface="guide"] .manual-article { border-radius: var(--bridge-radius); }
+  body[data-bridge-surface="guide"] .manual-toc .manual-toc-label { color: var(--bridge-brand-deep); }
+  body[data-bridge-surface="guide"] .bottom-note { background: var(--bridge-soft); color: var(--bridge-muted); }
+  body[data-bridge-surface="guide"] .sectionhead h2 { color: var(--bridge-brand-deep); }
+  /* Workspaces: consistent forms, dashboard cards, and task navigation. */
+  body[data-bridge-surface="admin"] .shell { max-width: 1320px; }
+  body[data-bridge-surface="admin"] .head { max-width: 1320px; margin-inline: auto; }
+  body[data-bridge-surface="admin"] header { padding-inline: max(20px,calc((100vw - 1320px) / 2)); }
+  body[data-bridge-surface="admin"] #app-title { color: var(--bridge-brand-deep); letter-spacing: -.025em; }
+  body[data-bridge-surface="admin"] .auth {
+    border-top: 4px solid var(--bridge-brand); padding: clamp(20px,4vw,32px);
+  }
+  body[data-bridge-surface="admin"] #app #tabs {
+    border: 1px solid var(--bridge-line); background: white; border-radius: var(--bridge-radius);
+    padding: 10px; gap: 8px;
+  }
+  body[data-bridge-surface="admin"] #app #tabs .btn:not([aria-selected="true"]) { border-color: var(--bridge-line); }
+  body[data-bridge-surface="admin"] #app > .toolbar {
+    background: white; border: 1px solid var(--bridge-line); border-radius: var(--bridge-radius); padding: 10px 16px;
+  }
+  body[data-bridge-surface="admin"] #app > .toolbar .field { margin: 0; }
+  body[data-bridge-surface="admin"] #app #content .card { padding: clamp(16px,2.5vw,24px); }
+  body[data-bridge-surface="trainee"] .pr-shell, body[data-bridge-surface="trainee"] .pr-header-inner { max-width: 1200px; }
+  body[data-bridge-surface="trainee"] .pr-brand { font-size: 1.45rem; }
+  body[data-bridge-surface="trainee"] .pr-shell h1 { color: var(--bridge-brand-deep); letter-spacing: -.025em; }
+  body[data-bridge-surface] .pr-nav {
+    border: 1px solid var(--bridge-line); padding: 8px; background: white; border-radius: var(--bridge-radius);
+  }
+  body[data-bridge-surface] .pr-nav > .pr-btn:not([aria-current="page"]) { border-color: var(--bridge-line); }
+  body[data-bridge-surface] .pr-panel h3 { font-weight: 750; }
+  body[data-bridge-surface] .pr-badge { font-weight: 700; }
+  body[data-bridge-surface] .pr-time-meter { accent-color: var(--bridge-brand); }
+}
+@media screen and (max-width: 720px) {
+  body[data-bridge-surface="guide"] #entrance { padding-inline: 16px; }
+  body[data-bridge-surface="guide"] .entrance-option { min-height: 0; }
+  body[data-bridge-surface="guide"] .entrance-intro { border-radius: 12px; }
+}
+@media screen and (max-width: 640px) {
+  body[data-bridge-surface] :is(.btn,.pr-btn) { min-height: 44px; }
+  body[data-bridge-surface="admin"] #app > .toolbar { padding: 10px; }
+  body[data-bridge-surface="admin"] #app #tabs, body[data-bridge-surface] .pr-nav { padding: 7px; }
+  body[data-bridge-surface="admin"] .auth { margin-block: 24px; }
+  body[data-bridge-surface="guide"] .entrance-option .btn { min-height: 48px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body[data-bridge-surface] :is(.btn,.pr-btn) { transition: none; }
+}
