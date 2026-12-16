@@ -1,18 +1,18 @@
 /* BRIDGE R1 — shared screen-only interface. Existing print, route, and authorization logic are unchanged. */
 @media screen {
   :root {
-    --bridge-brand: #175b50;
-    --bridge-brand-deep: #16443e;
-    --bridge-brand-hover: #12483f;
-    --bridge-ink: #233b40;
-    --bridge-muted: #53666b;
-    --bridge-canvas: #f4f7f6;
+    --bridge-brand: #315d91;
+    --bridge-brand-deep: #23354d;
+    --bridge-brand-hover: #254a77;
+    --bridge-ink: #253448;
+    --bridge-muted: #536174;
+    --bridge-canvas: #f5f7fa;
     --bridge-surface: #fff;
-    --bridge-line: #d6e1de;
-    --bridge-soft: #eaf3ef;
+    --bridge-line: #dbe2eb;
+    --bridge-soft: #edf2f9;
     --bridge-focus: #925400;
     --bridge-radius: 12px;
-    --bridge-shadow: 0 2px 8px rgb(24 61 56 / 5%);
+    --bridge-shadow: 0 2px 8px rgb(35 53 77 / 6%);
     --bridge-font: system-ui, "Malgun Gothic", "맑은 고딕", sans-serif;
     --ink: var(--bridge-ink); --green: var(--bridge-brand); --muted: var(--bridge-muted);
     --line: var(--bridge-line); --paper: var(--bridge-canvas); --bg: var(--bridge-canvas); --mint: var(--bridge-soft);
@@ -50,7 +50,7 @@
     color: var(--bridge-brand-deep); font-variant-numeric: tabular-nums; font-weight: 750;
   }
   body[data-bridge-surface] :is(.field,.pr-field) :is(input,select,textarea) {
-    border-color: #a1b7b1; border-radius: 8px;
+    border-color: #a8b5c7; border-radius: 8px;
   }
   body[data-bridge-surface] :is(.field,.pr-field) :is(input,select,textarea):focus {
     border-color: var(--bridge-brand);
@@ -62,7 +62,7 @@
     background: var(--bridge-soft); color: var(--bridge-ink);
   }
   body[data-bridge-surface] :is(.pr-table,.scroll table) :is(th,td) { border-color: var(--bridge-line); }
-  body[data-bridge-surface] :is(.pr-table,.scroll table) tbody tr:nth-child(even) { background: #f8faf9; }
+  body[data-bridge-surface] :is(.pr-table,.scroll table) tbody tr:nth-child(even) { background: #f8fafd; }
   body[data-bridge-surface] :is(.pr-table,.scroll table) tbody tr:focus-within { background: var(--bridge-soft); }
   body[data-bridge-surface] :is(header,.pr-header) { border-bottom: 1px solid var(--bridge-line); background: white; }
   body[data-bridge-surface] :is(.brand,.pr-brand) { color: var(--bridge-brand-deep); }
@@ -75,16 +75,17 @@
   body[data-bridge-surface="guide"] .top { max-width: 1400px; }
   body[data-bridge-surface="guide"] #entrance { max-width: 1120px; margin: clamp(24px,5vw,72px) auto; }
   body[data-bridge-surface="guide"] .entrance-intro {
-    border-radius: 18px; background: var(--bridge-brand-deep); padding: clamp(24px,5vw,48px);
-    color: white; margin-bottom: 18px;
+    border-radius: 16px; background: white; padding: clamp(24px,5vw,48px);
+    color: var(--bridge-ink); margin-bottom: 18px; border: 1px solid var(--bridge-line); border-inline-start: 5px solid var(--bridge-brand);
   }
-  body[data-bridge-surface="guide"] .entrance-intro :is(h1,p) { color: white; }
-  body[data-bridge-surface="guide"] .entrance-intro .bridge-kicker { color: #c9e6d9; }
+  body[data-bridge-surface="guide"] .entrance-intro h1 { color: var(--bridge-brand-deep); }
+  body[data-bridge-surface="guide"] .entrance-intro p { color: var(--bridge-muted); }
+  body[data-bridge-surface="guide"] .entrance-intro .bridge-kicker { color: var(--bridge-brand); }
   body[data-bridge-surface="guide"] .entrance-intro h1 { letter-spacing: -.035em; max-width: 24ch; }
   body[data-bridge-surface="guide"] .entrance-options { gap: 18px; }
   body[data-bridge-surface="guide"] .entrance-option {
     min-width: 0; min-height: 250px; padding: clamp(20px,3.5vw,32px); background: white;
-    border: 1px solid var(--bridge-line); border-top: 4px solid #6b9087;
+    border: 1px solid var(--bridge-line); border-top: 4px solid #8192a9;
     border-radius: var(--bridge-radius); box-shadow: var(--bridge-shadow);
   }
   body[data-bridge-surface="guide"] .entrance-option.trainee-entry { border-top-color: var(--bridge-brand); }
@@ -96,10 +97,10 @@
     font-size: .9rem; line-height: 1.7;
   }
   body[data-bridge-surface="guide"] .hero {
-    background: linear-gradient(120deg, #e9f3ef, #f8faf8); border-color: var(--bridge-line);
+    background: linear-gradient(120deg, #edf2f9, #ffffff); border-color: var(--bridge-line);
     border-radius: 16px; box-shadow: none;
   }
-  body[data-bridge-surface="guide"] .hero::after { color: #d4e7dd; }
+  body[data-bridge-surface="guide"] .hero::after { color: #d9e4f2; }
   body[data-bridge-surface="guide"] .hero h1 { color: var(--bridge-brand-deep); }
   body[data-bridge-surface="guide"] aside nav button { border: 1px solid transparent; }
   body[data-bridge-surface="guide"] aside nav button.active {
@@ -119,6 +120,15 @@
   body[data-bridge-surface="guide"] .manual-toc .manual-toc-label { color: var(--bridge-brand-deep); }
   body[data-bridge-surface="guide"] .bottom-note { background: var(--bridge-soft); color: var(--bridge-muted); }
   body[data-bridge-surface="guide"] .sectionhead h2 { color: var(--bridge-brand-deep); }
+  body[data-bridge-surface="guide"] :is(.mode,.hint,.aside-note,.textbtn) { color: var(--bridge-muted); }
+  body[data-bridge-surface="guide"] :is(.manual-rich,.manual-article) :is(h2,h3,h4,h5,h6) { color: var(--bridge-brand-deep); }
+  body[data-bridge-surface="guide"] .manual-rich :is(blockquote,.manual-note), body[data-bridge-surface="guide"] .manual-rich thead th { background: var(--bridge-soft); border-color: var(--bridge-line); color: var(--bridge-ink); }
+  body[data-bridge-surface="guide"] .manual-rich tbody tr:nth-child(even) { background: #f8fafd; }
+  body[data-bridge-surface="guide"] .manual-rich li::marker { color: var(--bridge-brand); }
+  body[data-bridge-surface="guide"] .center-subnav { border-color: var(--bridge-line); }
+  body[data-bridge-surface="guide"] .center-subnav button.active { background: var(--bridge-soft); color: var(--bridge-brand-deep); }
+  body[data-bridge-surface="admin"] :is(.rich-toolbar,.rich-preview,.history-rich) { background: #f8fafd; border-color: var(--bridge-line); }
+  body[data-bridge-surface="admin"] :is(.rich-surface,.rich-preview) { color: var(--bridge-ink); }
   /* Workspaces: consistent forms, dashboard cards, and task navigation. */
   body[data-bridge-surface="admin"] .shell { max-width: 1320px; }
   body[data-bridge-surface="admin"] .head { max-width: 1320px; margin-inline: auto; }
