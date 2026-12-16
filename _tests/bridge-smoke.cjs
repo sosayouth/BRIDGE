@@ -850,7 +850,7 @@ test("ordinary institution cohort deletion requires original confirmation only",
 });
 
 test("published administrator script reference is advanced for typed purge confirmation", () => {
-  assert.match(read("admin.html"), /admin\.js\?v=1\.22"/);
+  assert.match(read("admin.html"), /admin\.js\?v=1\.23"/);
   assert.match(read("admin.js"), /window\.prompt\("영구 삭제는 되돌릴 수 없습니다/);
 });
 
@@ -880,7 +880,7 @@ test("staff password policy applies 10 characters to new or reset credentials bu
   assert.match(source,/newPassword\.querySelector\("input"\)\.minLength=10/);
   const html=read("admin.html");
   assert.match(html,/id="password"[^>]*minlength="6"/);
-  assert.match(html,/admin\.js\?v=1\.22"/);
+  assert.match(html,/admin\.js\?v=1\.23"/);
 });
 
 test("MOU university list contains seven institutions sorted by oldest agreement date, with stable same-day order", () => {
@@ -909,4 +909,17 @@ test("advance diaries keep ownership, allow draft creation, and prevent prematur
   assert.match(ui,/submit\.disabled = advanceDiary/);
   assert.match(ui,/if \(advanceDiary\) \{ message/);
   assert.match(ui,/bwyf\(\?:11\|22\|33\|44\|55\)/);
+});
+
+test("training provisioning is restricted to five fixed synthetic learners and existing invitation trigger",()=>{
+  const source=read("backend/practicum-training-activate/index.js");
+  assert.doesNotThrow(()=>new Script(source));
+  assert.match(source,/profiles\[0\]\.role!=="super_admin"/);
+  assert.match(source,/profiles\[0\]\.status!=="active"/);
+  assert.match(source,/r\.email===email&&r\.name==="점검용 실습생/);
+  assert.match(source,/rpc\("practicum_issue_invite"/);
+  assert.match(source,/email_confirm:true,user_metadata:\{eorapshow_invitation:ticket\.ticket\}/);
+  assert.match(source,/if\(row\.account==="active"\)/);
+  assert.doesNotMatch(source,/123456|auth\/v1\/admin\/users\/|updateUserById/);
+  assert.match(read("admin.js"),/functions\.invoke\("practicum-training-activate"/);
 });
