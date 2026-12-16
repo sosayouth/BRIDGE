@@ -739,7 +739,36 @@
       [p.display_name? p.display_name+" / "+p.email:p.email,centerName(p.institution_id),
         roles[p.role],statuses[p.status],
         p.user_id===state.user.id?"본인 계정":canModifyStaff(p)?actions(()=>openEditor("staff",p)):"수정 권한 없음"]);
+    if(allowAdd)box.append(button("점검용 실습생 계정 연결",openTrainingActivation,"btn primary"));
     if(isGlobal())await manualAssignmentsView(box);
+  }
+  function openTrainingActivation(){
+    if(accessLocked||state.profile?.role!=="super_admin"||state.profile.status!=="active"||!state.user)return;
+    const actor=state.profile,dialog=$("editor"),form=$("editor-form");
+    form.replaceChildren();$("editor-title").textContent="점검용 실습생 계정 연결";
+    const pass=field("점검용 임시 비밀번호(6자 이상)","password","","password");
+    const control=pass.querySelector("input");control.minLength=6;control.maxLength=72;control.autocomplete="new-password";
+    const note=el("p","기존 유한대학교 실습 차수의 점검용 ID bwyf11·22·33·44·55만 연결합니다. 일반 실습생·직원 계정과 기존 비밀번호는 변경하지 않습니다. 점검 후 계정을 중지하거나 삭제하세요.","muted");
+    const result=el("p",undefined,"muted");result.setAttribute("role","status");
+    const save=el("button","점검용 계정 5개 연결","btn primary");save.type="submit";
+    form.append(note,pass,result,save);
+    dialog.addEventListener("close",()=>{control.value="";},{once:true});
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(accessLocked||state.profile!==actor||!dialog.open||save.disabled)return;
+      if(!window.confirm("등록된 점검용 실습생 5개의 계정 연결을 진행할까요?"))return;
+      save.disabled=true;result.textContent="계정을 연결하고 있습니다.";
+      const password=control.value;control.value="";
+      try{
+        const r=await state.db.functions.invoke("practicum-training-activate",{body:{password}});
+        if(accessLocked||state.profile!==actor||!dialog.open||!save.isConnected)return;
+        if(r.error||!Array.isArray(r.data?.results)){result.textContent="결과를 확인하지 못했습니다. 기존 실습생 명단을 먼저 확인하세요.";return;}
+        const labels={created:"연결 완료",existing:"이미 연결됨(비밀번호 유지)",check:"확인 필요"};
+        result.textContent=r.data.results.map(x=>x.id+" · "+(labels[x.status]||"확인 필요")).join(" / ");
+      }catch{if(dialog.open&&save.isConnected)result.textContent="결과를 확인하지 못했습니다. 명단을 먼저 확인하세요.";}
+      finally{save.disabled=false;}
+    };
+    dialog.showModal();
   }
   function canModifyStaff(record){
     if(!record||accessLocked||!state.user||state.profile?.status!=="active"||record.user_id===state.user.id)return false;

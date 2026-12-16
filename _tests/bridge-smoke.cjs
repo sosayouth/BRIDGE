@@ -850,7 +850,7 @@ test("ordinary institution cohort deletion requires original confirmation only",
 });
 
 test("published administrator script reference is advanced for typed purge confirmation", () => {
-  assert.match(read("admin.html"), /admin\.js\?v=1\.22"/);
+  assert.match(read("admin.html"), /admin\.js\?v=1\.23"/);
   assert.match(read("admin.js"), /window\.prompt\("영구 삭제는 되돌릴 수 없습니다/);
 });
 
@@ -880,7 +880,7 @@ test("staff password policy applies 10 characters to new or reset credentials bu
   assert.match(source,/newPassword\.querySelector\("input"\)\.minLength=10/);
   const html=read("admin.html");
   assert.match(html,/id="password"[^>]*minlength="6"/);
-  assert.match(html,/admin\.js\?v=1\.22"/);
+  assert.match(html,/admin\.js\?v=1\.23"/);
 });
 
 test("MOU university list contains seven institutions sorted by oldest agreement date, with stable same-day order", () => {
@@ -896,4 +896,30 @@ test("MOU university list contains seven institutions sorted by oldest agreement
   assert.deepEqual(keys, [...keys].sort((a,b)=>a-b));
   assert.match(source, /업무협약\(MOU\) 체결 대학 \$\{partnerUniversities.length\}곳/);
   assert.match(read("index.html"), /portal-entry\.js\?v=3"/);
+});
+
+test("advance diaries keep ownership, allow draft creation, and prevent premature official submission",()=>{
+  const ui=read("trainee.js"), portal=read("backend/eorapshow_practicum_portal_v1.sql"), workflow=read("backend/eorapshow_practicum_workflow.sql");
+  const open=portal.slice(portal.indexOf("create function private.practicum_open("),portal.indexOf("create function private.practicum_file_path("));
+  assert.match(open,/private\.practicum_owner\(p_person,true\)/);
+  assert.match(open,/and not d\.cancelled for share of d/);
+  assert.doesNotMatch(open,/practice_date<=timezone/);
+  assert.match(workflow,/if p_submit and details\.day is not null and details\.day>timezone/);
+  assert.match(ui,/const writable = state\.progress\.can_write;/);
+  assert.match(ui,/submit\.disabled = advanceDiary/);
+  assert.match(ui,/if \(advanceDiary\) \{ message/);
+  assert.match(ui,/bwyf\(\?:11\|22\|33\|44\|55\)/);
+});
+
+test("training provisioning is restricted to five fixed synthetic learners and existing invitation trigger",()=>{
+  const source=read("backend/practicum-training-activate/index.js");
+  assert.doesNotThrow(()=>new Script(source));
+  assert.match(source,/profiles\[0\]\.role!=="super_admin"/);
+  assert.match(source,/profiles\[0\]\.status!=="active"/);
+  assert.match(source,/r\.email===email&&r\.name==="점검용 실습생/);
+  assert.match(source,/rpc\("practicum_issue_invite"/);
+  assert.match(source,/email_confirm:true,user_metadata:\{eorapshow_invitation:ticket\.ticket\}/);
+  assert.match(source,/if\(row\.account==="active"\)/);
+  assert.doesNotMatch(source,/123456|auth\/v1\/admin\/users\/|updateUserById/);
+  assert.match(read("admin.js"),/functions\.invoke\("practicum-training-activate"/);
 });
