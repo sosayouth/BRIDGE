@@ -166,7 +166,7 @@
       if (state.board.can_manage) tabs.push(["prepare", "실습 준비"], ["access", "실습생 등록·계정"],
         ["calendar", "실습일·일지 마감"], ["reports", "제출할 보고서 설정"]);
       if (state.board.can_manage && attendance) tabs.push(["attendance", "출석·퇴근 기록"]);
-    if (state.board.can_manage) tabs.push(["closeout", "실습 마감 확인"]);
+      if (state.board.can_manage) tabs.push(["closeout", "실습 마감 확인"], ["archive", "중단·보관 자료"]);
       if (!tabs.some(([key]) => key === state.tab)) state.tab = "progress";
       heading.textContent = cohort.name + " · " + tabs.find(([key]) => key === state.tab)[1];
       const nav = el("nav", null, "pr-row pr-nav");
@@ -184,11 +184,60 @@
         if (state.tab === key) item.setAttribute("aria-current", "page");
         nav.append(item);
       });
-      const view = { overview, progress, prepare, access, calendar, reports, closeout,
+      const view = { overview, progress, prepare, access, calendar, reports, closeout, archive,
         attendance: () => attendance.managerPanel({ db, cohort, table, roster: state.board.roster,
           institution: centers.find(([id]) => id === cohort.institution_id)?.[1], selection: attendanceSelection })
       }[state.tab];
       body.replaceChildren(nav, view());
+    }
+
+    function archive() {
+      const results = el("div");
+      const detail = el("div");
+      detail.tabIndex = -1;
+      const reload = button("보관 명단 조회", event => run(async () => {
+        const rows = await rpc(db, "archive_list", { p_cohort: cohort.id });
+        if (!results.isConnected) return;
+        detail.replaceChildren();
+        results.replaceChildren(el("p", "중단·보관 실습생 " + rows.length + "명", "pr-muted"));
+        if (!rows.length) {
+          results.append(el("p", "이 차수에 중단·보관된 실습생이 없습니다.", "pr-muted"));
+          return;
+        }
+        results.append(table(["실습생","최종 제출 일지","최종 제출 보고서","출결 기록","관리"], rows, entry =>
+          [entry.name, String(entry.diaries), String(entry.reports), String(entry.attendance),
+            button("보관 자료 열람", event => run(async () => {
+              const request = Symbol();
+              detail.archiveRequest = request;
+              detail.replaceChildren(el("p", "보관 자료를 조회하고 있습니다.", "pr-muted"));
+              const data = await rpc(db, "archive_records", { p_cohort: cohort.id, p_person: entry.id });
+              if (!detail.isConnected || detail.archiveRequest !== request) return;
+              detail.replaceChildren(el("h3", entry.name + " · 보관 자료"),
+                el("p", "최종 제출본과 검토 의견만 읽기 전용으로 표시합니다. 임시저장 문서, 이전 제출본, 첨부파일 원문은 이 화면에서 제공하지 않습니다.", "pr-muted"));
+              if (!data.documents.length) detail.append(el("p", "제출된 일지·보고서가 없습니다.", "pr-muted"));
+              for (const doc of data.documents) {
+                const section = el("details", null, "pr-note");
+                section.append(el("summary", [doc.day, doc.title || "제출 문서", doc.version + "차 제출"].filter(Boolean).join(" · ")),
+                  el("p", "제출일시: " + dateLabel(doc.submitted_at)));
+                const fields = Array.isArray(doc.fields) ? doc.fields : [];
+                for (const f of fields) {
+                  const value = doc.body?.[f.key];
+                  section.append(el("h4", f.label || f.key), el("p", value == null ? "—" : typeof value === "string" ? value : JSON.stringify(value)));
+                }
+                if (doc.feedback) section.append(el("h4", "검토 의견"), el("p", doc.feedback));
+                if (doc.has_attachment) section.append(el("p", "첨부파일 기록 있음 (원문 열람 미지원)", "pr-muted"));
+                detail.append(section);
+              }
+              detail.append(el("h3", "출결 기록"));
+              detail.append(data.attendance.length ? table(["실습일","출석","퇴근","정정 출석","정정 퇴근"], data.attendance,
+                row => [row.day,dateLabel(row.checked_in),dateLabel(row.checked_out),row.corrected_in || "—",row.corrected_out || "—"])
+                : el("p", "보관된 출결 기록이 없습니다.", "pr-muted"));
+              detail.focus();
+            }, event.currentTarget))]));
+      }, event.currentTarget), true);
+      return panel(el("h3", "중단·보관 실습생 자료"),
+        el("p", "실습 중단·보관은 삭제가 아닙니다. 진행 중인 명단에서 제외되며 실습생의 공간 접근은 제한됩니다. 기존 제출·출결 자료는 권한이 있는 관리자만 조회할 수 있습니다.", "pr-muted"),
+        reload, results, detail);
     }
 
     function overview() {
