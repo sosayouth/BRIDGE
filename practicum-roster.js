@@ -150,6 +150,7 @@
     const email = input("email", profile?.email ?? "");
     email.maxLength = 254;
     email.readOnly = !!profile?.email_locked;
+    if (profile?.email_locked) email.setAttribute("aria-describedby", "pr-locked-email-note");
     const mobile = input("tel", profile?.mobile ?? "");
     mobile.maxLength = 30;
     const reviewer = profile?.has_member ? null : reviewerInput(reviewers);
@@ -157,13 +158,20 @@
       const result = validate({ name: name.value, birth_date: birth.value, gender: gender.value,
         email: email.value, mobile: mobile.value }, today);
       if (result.issues.length) throw new Error(result.issues.join(" "));
+      if (profile?.email_locked && phoneKey(result.entry.mobile) !== phoneKey(profile.mobile) &&
+        !window.confirm("휴대전화 번호를 변경하면 실습생의 휴대전화 로그인에 영향을 줄 수 있습니다. 변경하시겠습니까?")) return;
       await save(result.entry, reviewer?.value || null, profile);
     }, control));
     form.autocomplete = "off";
     form.append(el("h4", profile ? profile.name + " · 기본정보 수정" : "실습생 기본정보"),
       el("p", "성명과 개인·학교 이메일 또는 휴대전화 번호를 입력하세요.", "pr-muted"),
       layout("pr-grid", field("성명", name), field("생년월일", birth), field("성별", gender),
-        field(profile?.email_locked ? "계정 이메일" : "이메일 연락처", email), field("휴대전화 연락처", mobile)));
+        field(profile?.email_locked ? "계정 이메일 (수정 제한)" : "이메일 연락처", email), field("휴대전화 연락처", mobile)));
+    if (profile?.email_locked) {
+      const note = el("p", "가입 링크 발급 또는 인증 연결 이후에는 로그인 이메일을 보호하기 위해 직접 변경할 수 없습니다. 휴대전화 번호 변경 시 로그인에 영향을 줄 수 있으며, 기존 일지·보고서·출석 기록은 유지됩니다.", "pr-note");
+      note.id = "pr-locked-email-note";
+      form.append(note);
+    }
     if (reviewer) form.append(field("실습지도자", reviewer));
     form.append(layout("pr-row", submit, ...(profile ? [button("수정 취소", cancel)] : [])));
     return form;
