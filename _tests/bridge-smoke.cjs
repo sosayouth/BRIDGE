@@ -983,3 +983,18 @@ test("training cleanup preview is read-only and restricted to the fixed syntheti
   assert.match(ui,/res\.data\.person_id!==person/);
   assert.match(ui,/삭제는 수행하지 않았습니다/);
 });
+
+test("training roster purge requires explicit confirmation and distinguishes pending Auth cleanup",()=>{
+  const ui=read("admin.js"),sql=read("backend/eorapshow_training_person_purge.sql");
+  assert.doesNotThrow(()=>new Script(ui));
+  assert.match(ui,/level\.data\?\.currentLevel!=="aal2"/);
+  assert.match(ui,/const expected="삭제 "\+d\.login_id/);
+  assert.match(ui,/if\(entered!==expected\)return/);
+  assert.match(ui,/rpc\("practicum_training_person_purge",\{p_person:person,p_expected:d,p_confirmation:entered\}\)/);
+  assert.match(ui,/rpc\("practicum_training_auth_cleanup_status"\)/);
+  assert.match(sql,/p_expected is distinct from impact/);
+  assert.match(sql,/s\.aal::text='aal2'/);
+  assert.match(sql,/alter table private\.practicum_training_auth_cleanup enable row level security/);
+  assert.doesNotMatch(sql,/delete\s+from\s+(?:auth|storage)\./i);
+  assert.match(sql,/'auth_user_removed',false/);
+});
