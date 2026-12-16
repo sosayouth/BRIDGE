@@ -1,0 +1,73 @@
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const {readFileSync}=require("node:fs");
+const {resolve}=require("node:path");
+const {runInNewContext}=require("node:vm");
+const read=p=>readFileSync(resolve(__dirname,"..",p),"utf8");
+const actor="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const target="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const email="staff@bwyf.or.kr";
+const ok=[
+  {id:actor,email_confirmed_at:"2026-12-17T00:00:00Z"},
+  [{user_id:actor,role:"super_admin",status:"active"}],[],
+  {id:target,email}
+];
+function harness(responses=[]){
+  let handler;const calls=[];
+  runInNewContext(read("backend/practicum-staff-invite/index.js"),{
+    Deno:{env:{get:key=>({SUPABASE_URL:"https://mock.invalid",SUPABASE_ANON_KEY:"mock-public",SUPABASE_SERVICE_ROLE_KEY:"mock-private"})[key]},serve:fn=>handler=fn},
+    URL,URLSearchParams,Response,fetch:async(url,init={})=>{
+      calls.push({url:String(url),init});
+      const next=responses.shift();assert.ok(next!==undefined,"unexpected upstream request");
+      return new Response(JSON.stringify(next.body??next),{status:next.status??200});
+    }
+  });
+  const post=(body={email,name:"합성 직원"},{origin="https://sosayouth.github.io",auth="Bearer synthetic-staff",method="POST"}={})=>
+    handler(new Request("https://edge.invalid",{method,headers:{origin,...(auth?{authorization:auth}:{}),"content-type":"application/json"},...(method==="POST"?{body:JSON.stringify(body)}:{})}));
+  return {calls,post};
+}
+test("staff invite uses verified superadmin then direct institutional mail; never activates a user",async()=>{
+  const h=harness([...ok]);
+  const r=await h.post();
+  assert.equal(r.status,200);
+  assert.deepEqual(await r.json(),{invited:true,user_id:target});
+  assert.equal(h.calls.length,4);
+  assert.match(h.calls[0].url,/\/auth\/v1\/user$/);
+  assert.match(h.calls[1].url,/staff_profiles/);
+  assert.match(h.calls[2].url,/staff_profiles/);
+  const last=h.calls[3];assert.equal(new URL(last.url).pathname,"/auth/v1/invite");
+  assert.equal(new URL(last.url).searchParams.get("redirect_to"),"https://sosayouth.github.io/BRIDGE/admin.html");
+  assert.equal(last.init.headers.authorization,"Bearer mock-private");
+  assert.deepEqual(JSON.parse(last.init.body),{email,data:{full_name:"합성 직원"}});
+  for(const call of h.calls.slice(0,3))assert.equal(call.init.headers.authorization,"Bearer synthetic-staff");
+});
+test("staff invite rejects wrong origin, missing auth, wrong domain and supplied privilege fields",async()=>{
+  const h=harness();
+  assert.equal((await h.post(undefined,{origin:"https://other.invalid"})).status,403);
+  assert.equal((await h.post(undefined,{auth:null})).status,401);
+  assert.equal((await h.post({email:"other@example.invalid"})).status,400);
+  assert.equal((await h.post({email,role:"super_admin"})).status,400);
+  assert.equal(h.calls.length,0);
+});
+test("staff invite rejects unconfirmed, pending or non-superadmin callers before service access",async()=>{
+  for(const [response,profiles] of [[{id:actor},ok[1]],[ok[0],[{user_id:actor,role:"foundation_admin",status:"active"}]],[ok[0],[{user_id:actor,role:"super_admin",status:"pending"}]]]){
+    const h=harness([response,profiles]);assert.equal((await h.post()).status,403);assert.ok(h.calls.length<=2);
+  }
+});
+test("staff invite refuses existing accounts and uncertain delivery without automatic resend",async()=>{
+  const duplicate=harness([ok[0],ok[1],[{user_id:target}]]);
+  assert.equal((await duplicate.post()).status,409);assert.equal(duplicate.calls.length,3);
+  const failed=harness([ok[0],ok[1],[],{status:429,body:{error:"private diagnostic"}}]);
+  const response=await failed.post();assert.equal(response.status,429);assert.equal(failed.calls.length,4);
+  assert.doesNotMatch(JSON.stringify(await response.json()),/private diagnostic|mock-private/);
+});
+test("staff account UI exposes invite only to active superadmin, keeps approval separate and preserves self-password setup",()=>{
+  const s=read("admin.js");
+  assert.match(s,/직원 계정 추가 및 수정/);
+  assert.match(s,/allowAdd=state\.profile\.role==="super_admin"&&state\.profile\.status==="active"/);
+  assert.match(s,/functions\.invoke\("practicum-staff-invite"/);
+  assert.match(s,/if\(type==="staff"&&!canModifyStaff\(record\)\)return/);
+  assert.match(s,/checked\.data\?\.user\?\.id!==owner\.id/);
+  assert.match(read("admin.html"),/admin\.js\?v=1\.22"/);
+  assert.match(read("admin.html"),/id="pending-password"/);
+});
