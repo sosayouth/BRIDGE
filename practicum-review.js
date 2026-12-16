@@ -645,12 +645,53 @@
       return form;
     }
 
+    function accountGuide() {
+      const guide = el("section", null, "pr-note");
+      guide.setAttribute("aria-labelledby", "pr-account-guide-title");
+      const title = el("h3", "실습생 가입 및 계정 관리 안내");
+      title.id = "pr-account-guide-title";
+      const definitions = el("dl");
+      const statuses = [
+        ["unlinked", "실습생 명단에는 있으나 가입 연락처가 연결되지 않은 상태입니다. 기본정보를 확인하고 가입 링크를 발급하세요."],
+        ["registered", "가입 연락처가 등록되었으나 개별 가입 링크 발급이 필요한 상태입니다. 가입 링크를 발급하여 해당 실습생에게 전달하세요."],
+        ["invited", "가입 절차가 시작되었으나 아직 연결 완료 조건을 충족하지 않은 상태입니다. 실습생에게 가입 완료 여부를 확인하고, 링크가 만료되었으면 재발급하세요."],
+        ["active", "이메일 인증 및 비밀번호 설정이 완료된 연결 상태입니다. 실제 실습생 공간에 접속하여 사용할 수 있는 상태이며, 출석 또는 실습 완료 여부를 뜻하지 않습니다."],
+        ["revoked", "관리자가 실습생 공간 접근을 중지한 상태입니다. 기존 작성 기록은 유지됩니다. 접근 재개 후 기존 계정으로 로그인하거나 미가입자는 가입 절차를 진행하세요."]
+      ];
+      for (const [status, description] of statuses) {
+        const term = el("dt");
+        term.append(badge(status));
+        definitions.append(term, el("dd", description));
+      }
+      const steps = el("ol");
+      [
+        "명단 등록 및 기본정보 확인: 이름과 가입에 사용할 이메일 또는 휴대전화 번호를 확인합니다.",
+        "개별 가입 링크 발급 및 전달: 관리자가 링크 또는 안내문을 복사하여 해당 실습생에게 개별 전달합니다. 링크 발급만으로 자동 발송되는 것은 아닙니다.",
+        "실습생 가입: 실습생이 개별 링크에서 본인 비밀번호를 설정합니다. 일반 실습생의 신규·재설정 비밀번호는 10자 이상이며 공통 초기 비밀번호는 필요하지 않습니다.",
+        "가입 상태 새로고침: 실습생의 가입 완료 후 최신 연결 상태를 확인합니다.",
+        "실습지도자 지정: 하단에서 실습생을 선택한 다음 실습지도자를 선택하고 지도자 지정 저장을 누릅니다."
+      ].forEach(step => steps.append(el("li", step)));
+      const actions = el("ul");
+      [
+        "기본정보 수정: 실습생의 이름, 생년월일, 성별, 연락처를 수정합니다. 인증에 연결된 이메일 등은 수정이 제한될 수 있습니다.",
+        "비밀번호 초기화: 연결 완료 계정의 개별 비밀번호 재설정 링크를 발급합니다. 기존 비밀번호는 실습생이 새 비밀번호를 저장할 때 교체됩니다.",
+        "접근 중지·재개: 접속 가능 여부를 관리합니다. 중지는 실습생 삭제가 아니며 기존 일지·보고서·출석 기록은 보존됩니다."
+      ].forEach(action => actions.append(el("li", action)));
+      guide.append(title,
+        el("p", "이 화면은 실습생의 계정 가입과 접근 권한을 관리하는 화면입니다. 상단 인원 수를 클릭하면 해당 상태의 실습생만 조회할 수 있으며, 가입 상태는 실습 진행 상태와 별개입니다."),
+        el("h4", "가입 상태별 의미와 처리 방법"), definitions,
+        el("h4", "처음 이용하는 담당자의 업무 순서"), steps,
+        el("h4", "관리 버튼 사용 방법"), actions,
+        el("p", "유의사항: 개별 가입·재설정 링크와 개인정보는 해당 실습생에게만 안전하게 전달하고, 단체 대화방에 공개하지 마세요. 상태가 변경되지 않거나 처리 결과가 불확실한 경우 가입 상태 새로고침으로 먼저 확인하세요."));
+      return guide;
+    }
+
     function access() {
       const { roster, reviewers } = state.board;
       const content = panel(el("h3", "실습생 등록·계정"),
         el("p", "명단에서 접근 중지·재개와 가입 링크 발급, 비밀번호 초기화를 직접 관리할 수 있습니다. 가입 상태는 실제 인증 연결에 따라 표시됩니다.", "pr-muted"));
       content.append(registrationPanel(roster, reviewers));
-      if (!roster.length) return content;
+      if (!roster.length) { content.append(accountGuide()); return content; }
       const search = input("search", state.rosterSearch);
       const accounts = select([["", "전체 가입 상태"], ["unlinked", "미연결"], ["registered", "초대 대기"],
         ["invited", "초대 발급"], ["active", "연결 완료"], ["revoked", "접근 중지"]], state.rosterStatus);
@@ -896,7 +937,7 @@
       accountFields.append(layout("pr-grid", field("실습생 선택", person), emailField, mobileField, field("실습지도자", reviewer)),
         layout("pr-row", submit, reset, saveReviewer, disable, enable));
       form.append(accountFields, linkResult);
-      content.append(form);
+      content.append(form, accountGuide());
       return content;
     }
 
