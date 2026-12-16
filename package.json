@@ -11,7 +11,7 @@
     "test:unit": "node --test _tests/bridge-smoke.cjs _tests/trainee-lifecycle.cjs _tests/auth-readiness.spec.cjs _tests/attendance-reader.spec.cjs _tests/attendance-diary-reconciliation.spec.cjs _tests/closeout-records.spec.cjs _tests/staging-boundary.spec.cjs _tests/pilot-field-acceptance.spec.cjs _tests/attachment-restore.spec.cjs _tests/pilot-acceptance-summary.spec.cjs _tests/staff-invite.spec.cjs",
     "test:browser": "node --test _tests/bridge-browser.cjs",
     "test:a11y": "playwright test _tests/accessibility.spec.cjs",
-    "test:lighthouse": "lhci autorun --config=lighthouserc.cjs",
+    "test:lighthouse": "lhci autorun --config=lighthouserc.cjs && node _tests/lighthouse-diagnostics.cjs",
     "test:session": "playwright test _tests/session-security.spec.cjs _tests/setup-activation.spec.cjs _tests/mfa-preview.spec.cjs"
   },
   "devDependencies": {
