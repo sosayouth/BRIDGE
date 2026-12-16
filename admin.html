@@ -54,10 +54,11 @@
   <script defer src="practicum-attendance.js?v=7"></script>
   <script defer src="practicum-roster.js?v=4"></script>
   <script defer src="practicum-closeout.js?v=2"></script>
-  <script defer src="practicum-review.js?v=23"></script>
-  <script defer src="admin.js?v=1.26"></script>
+  <script defer src="practicum-review.js?v=24"></script>
+  <script defer src="admin.js?v=1.27"></script>
+<link rel="stylesheet" href="bridge-design.css?v=3">
 </head>
-<body>
+<body data-bridge-surface="admin">
   <header><div class="head"><a class="brand" href="./index.html">어랍쇼<small>청소년기관 현장실습 · 공동운영</small></a>
     <div class="row"><a class="btn" href="./index.html#home">안내서 보기</a><span id="identity" class="muted"></span><button id="logout" class="btn hidden" type="button">로그아웃</button></div>
   </div></header>
@@ -65,7 +66,7 @@
     <div id="message" class="hidden" role="status"></div>
     <section id="setup" class="card auth hidden"><h1>운영 설정 중</h1><p>담당자 관리 서버 연결이 아직 설정되지 않았습니다. 운영자에게 문의해 주세요.</p></section>
     <section id="login" class="card auth hidden" aria-labelledby="login-title">
-      <h1 id="login-title">담당자 로그인</h1><p class="muted">@bwyf.or.kr 기관 업무용 이메일로 로그인합니다. 신규 계정은 이메일 확인 후 관리자 승인이 필요합니다.</p>
+      <span class="bridge-kicker">어랍쇼 BRIDGE · 기관 담당자</span><h1 id="login-title">담당자 로그인</h1><p class="muted">@bwyf.or.kr 기관 업무용 이메일로 로그인합니다. 신규 계정은 이메일 확인 후 관리자 승인이 필요합니다.</p>
       <form id="login-form">
         <label class="field"><span>업무용 이메일</span><input id="email" type="email" autocomplete="username" required maxlength="254"></label>
         <label class="field"><span>비밀번호</span><input id="password" type="password" autocomplete="current-password" required minlength="6"></label>
@@ -82,7 +83,7 @@
       <button id="access-retry" class="btn primary" type="button">권한 다시 확인</button>
     </section>
     <section id="app" class="hidden" aria-labelledby="app-title">
-      <h1 id="app-title">실습 관리</h1><p id="role-info" class="muted"></p>
+      <div class="bridge-admin-title" data-bridge-tone="blue"><span class="bridge-kicker">기관 운영 · BRIDGE</span><h1 id="app-title">실습 관리</h1><p id="role-info" class="muted"></p></div>
       <div class="note">실습생 주민등록번호·민감정보·평가 원문은 입력하지 마세요. 기관과 권한에 따라 서버에서 접근을 제한합니다.</div>
       <nav class="tabs" aria-label="실습 관리 메뉴" id="tabs"></nav>
       <div class="toolbar"><label class="field"><span>조회 기관</span><select id="center-filter"></select></label><button id="export" class="btn" type="button">현재 조건 전체 CSV 저장</button></div>

@@ -232,7 +232,8 @@
 
   function workCard(item, title) {
     const label = item.day || item.title + (item.individual ? " · 개별 배정" : "");
-    const card = el("article", null, "pr-card pr-row pr-between");
+    const card = el("article", null, "pr-card pr-row pr-between bridge-work-card");
+    card.dataset.bridgeTone = item.day ? "blue" : "purple";
     const detail = layout("", el("p", title || label, "pr-card-title"),
       dueLabel(item, item.status === "changes" ? "기존 제출기한 " : "기한 "));
     const actions = layout("pr-row", badge(item.day && item.day > state.progress.today && !item.work_id ? "scheduled" : item.status));
@@ -285,6 +286,7 @@
       .reduce((total, item) => total + (item.minutes ?? 0), 0);
     const time = panel(el("h2", "내 실습시간"), el("p", "확인 " + formatMinutes(confirmed) +
       " / 적용 목표 " + formatMinutes(targetMinutes), "pr-time-total"));
+    time.classList.add("bridge-task-panel");time.dataset.bridgeTone="cyan";
     const meter = el("progress", null, "pr-time-meter");
     meter.max = targetMinutes;
     meter.value = Math.min(confirmed, targetMinutes);
@@ -323,8 +325,9 @@
         el("p", "예정 실습일 "+futureDiaries.length+"일의 일지를 미리 작성·임시저장할 수 있습니다. 해당 실습일이 되면 제출하세요.", "pr-note"),
         button("내 실습일지 전체 보기", () => { state.page="diaries"; render(); main.focus(); }, true))] : []),
       time,
-      panel(el("h2", "내 제출 현황"), layout("pr-grid", ...stats.map(([title, value]) =>
-        layout("pr-stat", el("span", title), el("strong", value)))))
+      panel(el("h2", "내 제출 현황"), layout("pr-grid", ...stats.map(([title, value],i) => {
+        const metric=layout("pr-stat", el("span", title), el("strong", value));metric.dataset.bridgeTone=["blue","purple","coral"][i];return metric;
+      })))
     ];
   }
 
@@ -353,11 +356,13 @@
         main.focus();
         syncDiaryDeadlines();
       }, page === key);
+      tab.dataset.bridgeTask = key;
       if (page === key) tab.setAttribute("aria-current", "page");
       nav.append(tab);
     });
-    const title = layout("", el("h1", pages.find(([key]) => key === page)[1]),
+    const title = layout("bridge-learner-title", el("h1", pages.find(([key]) => key === page)[1]),
       el("p", [person.name, person.institution, person.cohort].join(" · "), "pr-muted"));
+    title.dataset.bridgeTask = page;
     if (state.memberships.length > 1) {
       const group = select(state.memberships.map(m => [m.id, m.institution + " · " + m.cohort]), person.id);
       group.addEventListener("change", () => run(async () => {

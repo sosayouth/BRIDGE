@@ -47,7 +47,7 @@
     status.textContent = "직원·기관 안내서를 불러오고 있습니다.";
     try {
       await loadScript("./staff-guide-data.js?v=1");
-      await loadScript("./staff-guide.js?v=3");
+      await loadScript("./staff-guide.js?v=4");
       window.removeEventListener("hashchange", openGuide);
       status.remove();
     } catch (error) {
