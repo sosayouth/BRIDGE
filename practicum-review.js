@@ -1,5 +1,6 @@
 (() => {
   "use strict";
+  const ui = window.EorapPracticum;
   const { el, layout, button, field, input, select, badge, panel, message, rpc, dateLabel, versionList,
     printBundle, showPrint, formatMinutes, practiceStandards, confirmedPractice, plannedPractice, reviewQueue, cohortOverview, reviewRecovery } = window.EorapPracticum;
   const names = {
