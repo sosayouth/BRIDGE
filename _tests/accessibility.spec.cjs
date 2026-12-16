@@ -190,7 +190,7 @@ test("R1 shared visual identity keeps all entry routes, readable hierarchy, and 
     await page.goto(path,{waitUntil:"domcontentloaded"});
     await expect(page.getByText(ready,{exact:false}).first()).toBeVisible();
     await expect(page.locator("body")).toHaveAttribute("data-bridge-surface",surface);
-    const shared=await page.evaluate(()=>({brand:getComputedStyle(document.documentElement).getPropertyValue("--bridge-brand").trim(),css:[...document.styleSheets].some(s=>s.href?.includes("bridge-design.css?v=3")),background:getComputedStyle(document.body).backgroundColor}));
+    const shared=await page.evaluate(()=>({brand:getComputedStyle(document.documentElement).getPropertyValue("--bridge-brand").trim(),css:[...document.styleSheets].some(s=>s.href?.includes("bridge-design.css?v=4")),background:getComputedStyle(document.body).backgroundColor}));
     expect(shared.brand).toBe("#3659a6");
     expect(shared.css).toBe(true);
     expect(shared.background).toBe("rgb(246, 248, 252)");
@@ -220,5 +220,49 @@ test("Colorful guide uses distinct stage and form accents with visible labels",a
   for(const width of [320,390,768,1280]){
     await page.setViewportSize({width,height:900});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1)).toBe(false);
+  }
+});
+
+test("R7 grouped task menus show unique pastel backgrounds, dark labels, icons and accessible selected state",async({page})=>{
+  await page.goto("/admin.html?mode=observer",{waitUntil:"domcontentloaded"});
+  await expect(page.getByRole("heading",{name:"검증 기관 둘",exact:true})).toBeVisible();
+  const names=[["overview","차수 운영현황"],["attendance","출석·퇴근 기록"],["progress","일지·보고서 검토"],["access","실습생 등록·계정"]];
+  await page.evaluate(names=>{
+    const ui=window.EorapPracticum,nav=ui.el("nav",null,"pr-nav bridge-grouped-nav");
+    nav.id="r7-menu-fixture";
+    nav.setAttribute("aria-label","R7 검증 메뉴");
+    const items=names.map(([key,label],i)=>{
+      const b=ui.button(label,()=>{},i===0);
+      ui.decorateMenu(b,key);
+      if(i===0)b.setAttribute("aria-current","page");
+      return b;
+    });
+    nav.append(ui.menuGroup("일상 운영",items));
+    const settings=["prepare","calendar","reports"].map(key=>ui.decorateMenu(ui.button(key,()=>{}),key));
+    nav.append(ui.menuGroup("준비·설정",settings));
+    document.querySelector("main").append(nav);
+  },names);
+  const nav=page.locator("#r7-menu-fixture");
+  await expect(nav.getByRole("group",{name:"일상 운영"})).toBeVisible();
+  const values=await nav.getByRole("button").evaluateAll(buttons=>buttons.map(b=>{
+    const css=getComputedStyle(b);
+    const lum=value=>value.match(/[\d.]+/g).slice(0,3).map(Number).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
+    const a=lum(css.color),c=lum(css.backgroundColor);
+    return {label:b.textContent,fg:css.color,bg:css.backgroundColor,contrast:(Math.max(a,c)+.05)/(Math.min(a,c)+.05),icon:b.querySelector("svg")?.getAttribute("aria-hidden")};
+  }));
+  expect(values[0].fg).toBe("rgb(255, 255, 255)");
+  for(const row of values.slice(1))expect(row.fg).toBe("rgb(24, 34, 48)");
+  expect(new Set(values.map(v=>v.bg)).size).toBeGreaterThanOrEqual(6);
+  for(const row of values){expect(row.contrast,row.label).toBeGreaterThanOrEqual(4.5);expect(row.icon).toBe("true");}
+  for(const width of [320,390,768,1280]){
+    await page.setViewportSize({width,height:900});
+    const metrics=await nav.evaluate(root=>({overflow:document.documentElement.scrollWidth>innerWidth+1,
+      local:root.scrollWidth>root.clientWidth+1,
+      height:[...root.querySelectorAll("button")].every(b=>b.getBoundingClientRect().height>=44),
+      cols:getComputedStyle(root.querySelector(".bridge-menu-items")).gridTemplateColumns.split(" ").length}));
+    expect(metrics.overflow,width+" document").toBe(false);
+    expect(metrics.local,width+" group").toBe(false);
+    expect(metrics.height).toBe(true);
+    if(width<=640)expect(metrics.cols).toBe(2);
   }
 });
