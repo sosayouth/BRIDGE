@@ -170,7 +170,7 @@
     $("tabs").replaceChildren();
     for(const [key,label] of tabs){
       const b=button(label,async()=>{state.tab=key;await load();});
-      b.setAttribute("aria-selected",String(state.tab===key));$("tabs").append(b);
+      b.dataset.bridgeTask=key;b.setAttribute("aria-selected",String(state.tab===key));$("tabs").append(b);
     }
     const filter=$("center-filter"); filter.replaceChildren();
     for(const [id,label] of centerChoices(isGlobal())){
@@ -270,7 +270,8 @@
         const action=button(label,()=>{
           state.todayTask=state.todayTask===kind?null:kind;
           drawResults();
-        },"stat");
+        },"stat bridge-task-stat");
+        action.dataset.bridgeTone=({missing:"cyan",corrections:"coral",diaries:"purple"})[kind];
         action.append(el("strong",count+"건"));
         action.setAttribute("aria-controls",results.id);
         actions.set(kind,action);
@@ -434,12 +435,12 @@
     ]);
     if(!box.isConnected)return;
     const stats=el("div",undefined,"stats");
-    for(const [label,num] of [
-      ["진행 중 실습생",people.filter(p=>p.role==="trainee"&&p.status==="in_progress").length],
-      ["등록 차수",cohorts.length],
-      ["기준월 참여인원",metrics.reduce((n,p)=>n+p.participants,0)],
-      ["기준월 누적 실습시간",metrics.reduce((n,p)=>n+Number(p.hours),0)]
-    ]){const c=el("div",undefined,"stat");c.append(el("span",label),el("strong",num));stats.append(c);}
+    for(const [label,num,tone] of [
+      ["진행 중 실습생",people.filter(p=>p.role==="trainee"&&p.status==="in_progress").length,"blue"],
+      ["등록 차수",cohorts.length,"purple"],
+      ["기준월 참여인원",metrics.reduce((n,p)=>n+p.participants,0),"coral"],
+      ["기준월 누적 실습시간",metrics.reduce((n,p)=>n+Number(p.hours),0),"cyan"]
+    ]){const c=el("div",undefined,"stat bridge-task-stat");c.dataset.bridgeTone=tone;c.append(el("span",label),el("strong",num));stats.append(c);}
     box.append(stats);
     const note=el("div",undefined,"card");note.append(el("h2","운영 원칙"),
       line("자료 범위","선택 기관의 승인된 사용자에게만 표시됩니다."),
