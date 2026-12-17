@@ -46,3 +46,54 @@ do $$ declare id uuid; row jsonb; begin
  exception when insufficient_privilege then null; end;
 end $$;
 reset role;
+
+
+-- Additive migration must preserve the existing institution post and enforce separate global publishing.
+create function private.current_role() returns text language sql stable as $$
+ select case auth.uid()
+ when '00000000-0000-0000-0000-000000000001'::uuid then 'institution_admin'
+ when '00000000-0000-0000-0000-000000000004'::uuid then 'super_admin'
+ when '00000000-0000-0000-0000-000000000005'::uuid then 'foundation_admin'
+ else null end
+$$;
+insert into public.institutions values ('foundation');
+\ir eorapshow_practicum_global_notices.sql
+do $$ begin
+ if (select count(*) from private.practicum_shared_posts where not audience_all)<>1 then raise exception 'previous post not preserved'; end if;
+end $$;
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+do $$ begin
+ begin
+ perform public.practicum_shared_save('all',null,'notice','Denied','',true,null,null,null,null);raise exception 'institution admin can publish globally';
+ exception when insufficient_privilege then null; end;
+ begin
+ perform public.practicum_shared_list('all',null);raise exception 'institution admin can list global drafts';
+ exception when insufficient_privilege then null; end;
+end $$;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',false);
+do $$ declare id uuid; draft uuid; row jsonb; begin
+ id:=public.practicum_shared_save('all',null,'notice','Global','body',true,'notice.txt','text/plain','VGVzdA==',null);
+ draft:=public.practicum_shared_save('all',null,'notice','Draft','body',false,null,null,null,null);
+ if jsonb_array_length(public.practicum_shared_list('all',null))<>2 then raise exception 'global list missing'; end if;
+ begin
+ perform public.practicum_shared_save('all',null,'resource','Invalid','',true,null,null,null,null);raise exception 'global resource admitted';
+ exception when raise_exception then if sqlerrm='global resource admitted' then raise; end if; end;
+ select x into row from jsonb_array_elements(public.practicum_shared_list('all',null)) x where x->>'id'=id::text;
+ perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+ begin
+ perform public.practicum_shared_save('a',id,'notice','Hijack','',true,null,null,null,(row->>'updated_at')::timestamptz);raise exception 'global post overwrite';
+ exception when insufficient_privilege then null; end;
+ perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
+ if jsonb_array_length(public.practicum_shared_list(null,'00000000-0000-0000-0000-000000000002'))<>2 then raise exception 'own and global not shown'; end if;
+ perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+ if jsonb_array_length(public.practicum_shared_list(null,'00000000-0000-0000-0000-000000000003'))<>1 or public.practicum_shared_file(null,'00000000-0000-0000-0000-000000000003',id)->>'data'<>'VGVzdA==' then raise exception 'global visibility failure'; end if;
+ begin
+ perform public.practicum_shared_file(null,'00000000-0000-0000-0000-000000000003',draft);raise exception 'draft readable';
+ exception when insufficient_privilege then null; end;
+ perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000005',false);
+ perform public.practicum_shared_save('all',id,'notice','Global','body',false,null,null,null,(row->>'updated_at')::timestamptz);
+ perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+ if jsonb_array_length(public.practicum_shared_list(null,'00000000-0000-0000-0000-000000000003'))<>0 then raise exception 'unpublished global visible'; end if;
+end $$;
+reset role;
