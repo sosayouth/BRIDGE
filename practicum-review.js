@@ -288,7 +288,7 @@
       ]));
       else priority.append(el("p",data.learners ? "현재 집계 기준에서 별도 확인사항이 없습니다." : "등록된 실습생이 없습니다.", "pr-muted"));
       const workload = panel(el("h3","지도자별 검토대기"),
-        el("p","실습생의 지정 지도자 기준 배정 건수입니다. 공동 검토권한이나 실제 개인별 처리 실적을 뜻하지 않습니다. 72시간은 내부 점검용 안내 기준입니다.", "pr-muted"));
+        el("p","주·공동 지도자별 배정 건수입니다. 같은 실습생의 검토대기가 여러 지도자에게 중복 집계될 수 있으며 개인별 처리 실적은 아닙니다. 72시간은 내부 점검용 안내 기준입니다.", "pr-muted"));
       if(data.reviewers.length) workload.append(table(["지도자","배정 실습생","검토대기","72시간 이상","제출시각 확인"],data.reviewers,row=>[
         row.name,row.learners+"명",row.pending+"건",row.longWait+"건",row.unknownWait+"건"
       ]));
@@ -826,7 +826,7 @@
           }
           const guide = entry.reviewer_name || reviewers.find(r => r.id === entry.reviewer_id)?.label || "지정됨";
           return [entry.name, [entry.email, entry.mobile].filter(Boolean).join(" · ") || "—",
-            entry.reviewer_id ? guide : "추후 지정", badge(entry.account), actions];
+            entry.reviewer_id ? [guide, ...(entry.co_reviewers || []).map(r=>r.label)].join(" · ") : "추후 지정", badge(entry.account), actions];
         }) : el("p", "검색 조건에 해당하는 실습생이 없습니다.", "pr-muted"));
       }
       const person = select(roster.map(p => [p.id, p.name]), state.link?.person || state.invitee);
@@ -838,6 +838,31 @@
       const mobileField = field("등록 휴대전화", mobile);
       const reviewer = window.EorapPracticumRoster.reviewerInput(reviewers);
       const reviewerNote = el("p",null,"pr-muted");
+      const coFields = el("fieldset",null,"pr-account-controls");
+      coFields.append(el("legend","공동 실습지도자 (추가 지정)"));
+      const coOptions = layout("pr-grid");
+      coFields.append(el("p","주지도자 저장 후 공동 지도자를 선택하세요. 최대 9명이며 동일한 제출물을 열람·검토할 수 있습니다.","pr-muted"),coOptions);
+      const coSave = button("공동 지도자 지정 저장",event=>run(async()=>{
+        const selected=current();
+        if (!selected.reviewer_id || reviewer.value!==selected.reviewer_id) throw new Error("주지도자 변경을 먼저 저장해 주세요.");
+        const previous=(selected.co_reviewers||[]).map(r=>r.id).sort();
+        const next=[...coOptions.querySelectorAll('input[type="checkbox"]:checked')].map(r=>r.value).sort();
+        if(next.length>9)throw new Error("공동 지도자는 최대 9명까지 지정할 수 있습니다.");
+        if(JSON.stringify(previous)===JSON.stringify(next)){say("변경된 공동 지도자가 없습니다.");return;}
+        if(!window.confirm(selected.name+" 실습생의 공동 지도자 "+next.length+"명을 저장할까요? 기존 제출·검토 기록은 유지됩니다."))return;
+        state.changingAccess=true;state.accessRefreshRequired=true;accountFields.disabled=true;rosterBox.inert=true;
+        try{
+          await rpc(db,"assign_co_reviewers_checked",{p_cohort:cohort.id,p_person:selected.id,p_reviewers:next,p_expected_primary:selected.reviewer_id,p_expected_reviewers:previous});
+          state.invitee=selected.id;await fetchBoard();state.accessRefreshRequired=false;
+          say(selected.name+" 실습생의 공동 지도자 지정을 저장했습니다.");
+        }catch{
+          say("공동 지도자 변경 결과를 확인하지 못했습니다. 가입 상태 새로고침으로 최신 배정을 확인하세요.",true);
+        }finally{
+          state.changingAccess=false;
+          if(root.isConnected&&(state.tab==="access"||state.tab==="prepare"))render();
+        }
+      },event.currentTarget));
+      coFields.append(coSave);
       const saveReviewer = button("지도자 지정 저장", event => run(async () => {
         const selected=current();
         const previous=selected.reviewer_id||null;
@@ -845,7 +870,7 @@
         if(previous===next){say("변경된 지도자 배정이 없습니다.");return;}
         const oldLabel=selected.reviewer_name||reviewers.find(r=>r.id===previous)?.label||(previous?"기존 지정 지도자":"미지정");
         const newLabel=reviewers.find(r=>r.id===next)?.label||"미지정";
-        if(!window.confirm(selected.name+" 실습생의 지도자를 "+oldLabel+" → "+newLabel+"으로 변경할까요? 기존 검토 이력은 유지됩니다."))return;
+        if(!window.confirm(selected.name+" 실습생의 주지도자를 "+oldLabel+" → "+newLabel+"으로 변경할까요? "+(!next&&selected.co_reviewers?.length?"모든 공동 지도자 배정도 해제됩니다. ":"")+"기존 검토 이력은 유지됩니다."))return;
         state.changingAccess=true;
         state.accessRefreshRequired=true;
         accountFields.disabled=true;
@@ -915,7 +940,20 @@
           option.value=selected.reviewer_id;option.dataset.currentOnly="true";reviewer.append(option);
         }
         reviewer.value=selected.reviewer_id||"";
-        reviewerNote.textContent=reviewers.length?"실습지도자를 변경하면 새 지도자가 기존 제출물을 검토할 수 있습니다. 배정을 해제하면 기존 지도자의 접근이 제한됩니다.":"선택 가능한 활성 지도자가 없습니다. 직원 계정의 승인·기관·역할을 확인하세요.";
+        coFields.hidden = !state.board.multi_reviewer_enabled || !selected.reviewer_id || selected.account==="unlinked";
+        coFields.style.display = coFields.hidden ? "none" : "";
+        coOptions.replaceChildren();
+        if(!coFields.hidden){
+          const saved=selected.co_reviewers||[];
+          const all=new Map([...reviewers,...saved.filter(r=>!reviewers.some(x=>x.id===r.id)).map(r=>({...r,label:r.label+" (현재 선택 목록 외)"}))].map(r=>[r.id,r]));
+          for(const guide of all.values()){
+            if(guide.id===selected.reviewer_id)continue;
+            const check=input("checkbox");check.value=guide.id;check.checked=saved.some(r=>r.id===guide.id);
+            const label=el("label",null,"pr-row"); label.append(check,el("span",guide.label));coOptions.append(label);
+          }
+          if(!coOptions.children.length)coOptions.append(el("p","추가 선택 가능한 활성 지도자가 없습니다.","pr-muted"));
+        }
+        reviewerNote.textContent=reviewers.length?"주지도자를 변경하면 새 지도자가 기존 제출물을 검토할 수 있습니다. 주지도자를 미지정으로 변경하면 모든 공동 지도자 배정도 해제됩니다.":"선택 가능한 활성 지도자가 없습니다. 직원 계정의 승인·기관·역할을 확인하세요.";
         saveReviewer.hidden = selected.account === "unlinked";
         submit.hidden = !canInvite(selected);
         submit.style.display = submit.hidden ? "none" : "";
@@ -1045,7 +1083,7 @@
       }
       accountFields.disabled = state.changingAccess || state.accessRefreshRequired;
       accountFields.append(layout("pr-grid", field("실습생 선택", person), emailField, mobileField, field("실습지도자", reviewer)),
-        reviewerNote,layout("pr-row", submit, reset, saveReviewer, disable, enable));
+        reviewerNote,layout("pr-row", submit, reset, saveReviewer, disable, enable),coFields);
       form.append(accountFields, linkResult);
       content.append(form, accountGuide());
       return content;

@@ -368,15 +368,19 @@
       summary.changes += changes;
       summary.overdue += overdue;
       summary.longWait += longWait;
-      const key = person.reviewer_id || "";
-      if (!reviewers.has(key)) reviewers.set(key,{id:key, name:person.reviewer_name ||
-        (Array.isArray(board.reviewers) ? board.reviewers.find(r=>r.id===key)?.label : null) ||
-        (key ? "지정된 지도자" : "미지정"), learners:0, pending:0, longWait:0, unknownWait:0});
-      const reviewer = reviewers.get(key);
-      reviewer.learners += 1;
-      reviewer.pending += pendingItems.length;
-      reviewer.longWait += longWait;
-      reviewer.unknownWait += unknownWait;
+      const primary = person.reviewer_id || "";
+      const assigned = [{id:primary,label:person.reviewer_name}, ...(primary && Array.isArray(person.co_reviewers) ? person.co_reviewers : [])];
+      for (const entry of new Map(assigned.map(r=>[r.id,r])).values()) {
+        const key = entry.id;
+        if (!reviewers.has(key)) reviewers.set(key,{id:key, name:entry.label ||
+          (Array.isArray(board.reviewers) ? board.reviewers.find(r=>r.id===key)?.label : null) ||
+          (key ? "지정된 지도자" : "미지정"), learners:0, pending:0, longWait:0, unknownWait:0});
+        const reviewer = reviewers.get(key);
+        reviewer.learners += 1;
+        reviewer.pending += pendingItems.length;
+        reviewer.longWait += longWait;
+        reviewer.unknownWait += unknownWait;
+      }
     }
     summary.rows.sort((a,b) => b.flags.length-a.flags.length || b.overdue-a.overdue ||
       b.longWait-a.longWait || String(a.person.name).localeCompare(String(b.person.name),"ko"));
