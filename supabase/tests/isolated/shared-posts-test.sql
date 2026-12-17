@@ -97,3 +97,61 @@ do $$ declare id uuid; draft uuid; row jsonb; begin
  if jsonb_array_length(public.practicum_shared_list(null,'00000000-0000-0000-0000-000000000003'))<>0 then raise exception 'unpublished global visible'; end if;
 end $$;
 reset role;
+
+-- Admin archive migration against the same existing posts, without deleting fixtures.
+alter table public.people add column name text default 'fixture', add column updated_at timestamptz default now(), add column cohort_id uuid;
+create table private.practicum_members(person_id uuid primary key);
+create table public.monthly_metrics(id uuid primary key,institution_id text,month date,updated_at timestamptz default now());
+create table public.instructor_profiles(id uuid primary key,institution_id text,name text,updated_at timestamptz default now());
+create table public.instructor_career_entries(id uuid primary key,institution_id text,profile_id uuid,duty text,updated_at timestamptz default now());
+alter table public.monthly_metrics enable row level security;
+alter table public.instructor_profiles enable row level security;
+alter table public.instructor_career_entries enable row level security;
+alter table public.people enable row level security;
+create policy fixture_select on public.monthly_metrics for select to authenticated using (true);
+create policy fixture_select on public.instructor_profiles for select to authenticated using (true);
+create policy fixture_select on public.instructor_career_entries for select to authenticated using (true);
+create policy fixture_select on public.people for select to authenticated using (true);
+grant select on public.monthly_metrics,public.instructor_profiles,public.instructor_career_entries,public.people to authenticated;
+insert into public.monthly_metrics(id,institution_id,month) values('00000000-0000-0000-0000-000000000010','a','2027-01-01');
+insert into public.instructor_profiles(id,institution_id,name) values('00000000-0000-0000-0000-000000000011','a','fixture');
+insert into public.instructor_career_entries(id,institution_id,profile_id,duty) values('00000000-0000-0000-0000-000000000012','a','00000000-0000-0000-0000-000000000011','fixture');
+insert into private.practicum_members values('00000000-0000-0000-0000-000000000002');
+\ir eorapshow_bridge_admin_trash.sql
+do $$ begin
+ if has_table_privilege('authenticated','private.bridge_admin_trash','select') or has_function_privilege('anon','public.bridge_admin_archive(text,uuid,text,timestamptz)','execute') then raise exception 'archive privileges leaked';end if;
+end $$;
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+do $$ declare row jsonb; ident uuid; stamp timestamptz; begin
+ row:=public.practicum_shared_list('a',null)->0;ident:=(row->>'id')::uuid;
+ perform public.bridge_admin_archive('post',ident,'fixture',(row->>'updated_at')::timestamptz);
+ if jsonb_array_length(public.practicum_shared_list('a',null))<>0 or jsonb_array_length(public.bridge_admin_trash_list('a'))<>1 then raise exception 'archive list failed';end if;
+ perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
+ if jsonb_array_length(public.practicum_shared_list(null,'00000000-0000-0000-0000-000000000002'))<>0 then raise exception 'archived post visible';end if;
+ begin perform public.practicum_shared_file(null,'00000000-0000-0000-0000-000000000002',ident);raise exception 'archived attachment visible';exception when insufficient_privilege then null;end;
+ begin perform public.bridge_admin_restore('post',ident);raise exception 'student restores';exception when insufficient_privilege then null;end;
+ perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+ perform public.bridge_admin_restore('post',ident);
+ row:=public.practicum_shared_list('a',null)->0;
+ if row->>'title'<>'Published' then raise exception 'restore failed';end if;
+ perform public.bridge_shared_attachment_remove('a',ident,(row->>'updated_at')::timestamptz);
+ if public.practicum_shared_list('a',null)->0->>'file_name' is not null then raise exception 'attachment remains';end if;
+ select updated_at into stamp from public.monthly_metrics where id='00000000-0000-0000-0000-000000000010';
+ perform public.bridge_admin_archive('monthly','00000000-0000-0000-0000-000000000010','fixture',stamp);
+ if exists(select 1 from public.monthly_metrics) then raise exception 'archived metric visible';end if;
+ perform public.bridge_admin_restore('monthly','00000000-0000-0000-0000-000000000010');
+ if not exists(select 1 from public.monthly_metrics) then raise exception 'metric missing';end if;
+ select updated_at into stamp from public.instructor_profiles where id='00000000-0000-0000-0000-000000000011';
+ perform public.bridge_admin_archive('instructor','00000000-0000-0000-0000-000000000011','fixture',stamp);
+ if exists(select 1 from public.instructor_profiles) or exists(select 1 from public.instructor_career_entries) then raise exception 'archived instructor visible';end if;
+ perform public.bridge_admin_restore('instructor','00000000-0000-0000-0000-000000000011');
+ if not exists(select 1 from public.instructor_career_entries) then raise exception 'career missing';end if;
+ select updated_at into stamp from public.people where id='00000000-0000-0000-0000-000000000002';
+ begin perform public.bridge_admin_archive('person','00000000-0000-0000-0000-000000000002','fixture',stamp);raise exception 'linked person archived';exception when raise_exception then if sqlerrm='linked person archived' then raise;end if;end;
+ begin perform public.bridge_admin_trash_list('b');raise exception 'cross-org trash';exception when insufficient_privilege then null;end;
+end $$;
+reset role;
+do $$ begin
+ if (select count(*) from private.practicum_shared_posts)<>3 or (select count(*) from private.bridge_shared_attachment_history)<>1 then raise exception 'original rows lost';end if;
+end $$;

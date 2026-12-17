@@ -168,7 +168,7 @@
     operations.push(["monthly","월별 실습 실적"],["instructors","강의 담당자"]);
     const system=[];
     if(state.manualEditor)system.push(["manual","매뉴얼 편집"]);
-    if(canManage())system.push(["staff","직원 계정 관리"]);
+    if(canManage())system.push(["staff","직원 계정 관리"],["trash","휴지통·복원"]);
     if(canSeeAudit())system.push(["audit","변경 기록"]);
     if(state.profile?.role==="super_admin")system.push(["security","계정 보안 점검"]);
     const menu=$("tabs"),ui=window.EorapPracticum;
@@ -207,6 +207,7 @@
       }
       if(state.tab==="shared"){await sharedPostsView(box);return;}
       if(state.tab==="staff"){await staffView(box);return;}
+      if(state.tab==="trash"){await trashView(box);return;}
       if(state.tab==="security"){await securityView(box);return;}
       if(state.tab==="audit"){await auditView(box);return;}
       if(state.tab==="manual"){await manualView(box);return;}
@@ -272,7 +273,10 @@
       editor.replaceChildren(form);fTitle.querySelector("input").focus();
     }
     box.append(button(all?"전체 기관 공지 등록":"공지·자료 등록",()=>edit(null),"btn primary"),editor);
-    table(box,["구분","제목","첨부","공유 상태","관리"],result.data||[],row=>[row.audience_all?"전체 기관 공지":row.kind==="notice"?"공지":"자료",row.title,row.file_name||"—",row.published?"게시 중":"비공개",button("수정·게시 설정",()=>edit(row))]);
+    table(box,["구분","제목","첨부","공유 상태","관리"],result.data||[],row=>[row.audience_all?"전체 기관 공지":row.kind==="notice"?"공지":"자료",row.title,row.file_name||"—",row.published?"게시 중":"비공개",(()=>{const a=actions(()=>edit(row),"post",row);if(row.file_name)a.append(button("첨부 제거",async()=>{
+      if(!window.confirm("첨부만 제거하시겠습니까? 게시글과 이전 첨부의 감사용 원본은 보존됩니다."))return;
+      try{const result=await db.rpc("bridge_shared_attachment_remove",{p_org:org,p_id:row.id,p_expected:row.updated_at});if(result.error)throw result.error;await load();message("첨부를 제거했습니다.");}catch(e){message(e.message||"첨부 제거 실패",true);}
+    }));return a;})()]);
   }
   function table(box,headers,records,makeCells){
     const wrap=el("div",undefined,"card scroll"),t=el("table"),thead=el("thead"),tr=el("tr"),body=el("tbody");
@@ -286,7 +290,37 @@
     }
     t.append(thead,body);wrap.append(t);box.append(wrap);
   }
-  function actions(edit){const div=el("div",undefined,"row");div.append(button("수정",edit));return div;}
+  const trashKinds={post:"공지·자료",monthly:"월별 실적",instructor:"강의 담당자",career:"담당경력",person:"미연결 명단"};
+  async function archiveRecord(kind,row){
+    if(!canManage()||accessLocked)return;
+    const reason=window.prompt("휴지통으로 이동할 사유를 입력하세요. 원본은 보존됩니다. (250자 이내)");
+    if(!reason?.trim())return;
+    if(reason.trim().length>250){message("삭제 사유는 250자 이내로 입력하세요.",true);return;}
+    if(!window.confirm("선택 항목을 휴지통으로 이동하시겠습니까?"))return;
+    try{
+      const r=await state.db.rpc("bridge_admin_archive",{p_kind:kind,p_id:row.id,p_reason:reason.trim(),p_expected:row.updated_at});
+      if(r.error)throw r.error;
+      if($("editor").open)$("editor").close();
+      await load();message("휴지통으로 이동했습니다. 휴지통·복원에서 되돌릴 수 있습니다.");
+    }catch(e){message(e.message||"처리하지 못했습니다.",true);}
+  }
+  async function trashView(box){
+    if(!canManage())throw Error("관리자 권한이 필요합니다.");
+    const org=state.filter,db=state.db;
+    box.append(el("h2","휴지통·복원"),el("p","원본을 보존한 상태로 목록에서 제외합니다. 월별 실적은 동일 기관·기준월을 다시 등록하기 전에 복원 후 수정하세요. 공지를 복원하면 삭제 전 게시 상태로 돌아갑니다.","note"));
+    const r=await db.rpc("bridge_admin_trash_list",{p_org:org});if(r.error)throw r.error;
+    if(!box.isConnected||state.tab!=="trash"||state.filter!==org||state.db!==db)return;
+    table(box,["구분","기관","대상","사유","이동 일시","관리"],r.data||[],p=>[
+      trashKinds[p.kind]||p.kind,p.global_notice?"전체 기관":centerName(p.institution_id),p.label,p.reason,new Date(p.archived_at).toLocaleString("ko-KR"),
+      button("복원",async e=>{
+        if(!window.confirm(p.global_notice?"전체 기관 공지를 삭제 전 상태로 복원하시겠습니까?":"삭제 전 상태로 복원하시겠습니까?"))return;
+        e.currentTarget.disabled=true;
+        try{const result=await db.rpc("bridge_admin_restore",{p_kind:p.kind,p_id:p.id});if(result.error)throw result.error;await load();message("복원했습니다.");}
+        catch(ex){message(ex.message||"복원하지 못했습니다.",true);}
+        finally{if(e.currentTarget)e.currentTarget.disabled=false;}
+      })]);
+  }
+  function actions(edit,kind=null,row=null){const div=el("div",undefined,"row");div.append(button("수정",edit));if(kind&&row&&canManage())div.append(button("휴지통",()=>archiveRecord(kind,row)));return div;}
   function toolbar(box,title,add,addLabel="등록"){
     const div=el("div",undefined,"toolbar");div.append(el("h2",title));
     if(add&&canEdit())div.append(button(addLabel,add,"btn primary"));
@@ -671,7 +705,7 @@
       const cohort=state.cohorts.find(c=>c.id===p.cohort_id);
       return [centerName(p.institution_id),cohort?cohort.year+" · "+cohort.name:"차수 미지정",
         p.name,personRoles[p.role],personStatuses[p.status],
-        (p.start_date||"미정")+" ~ "+(p.end_date||"미정"),canEdit()?actions(()=>openEditor("people",p)): "조회 전용"];
+        (p.start_date||"미정")+" ~ "+(p.end_date||"미정"),canEdit()?actions(()=>openEditor("people",p),p.cohort_id?null:"person",p): "조회 전용"];
     });
   }
   function monthlyView(box){
@@ -682,7 +716,7 @@
     box.append(top);
     table(box,["기관",...Object.values(metricLabels),"관리"],state.rows,p=>
       [centerName(p.institution_id),...Object.keys(metricLabels).map(k=>p[k]),
-        canEdit()?actions(()=>openEditor("monthly",p)):"조회 전용"]);
+        canEdit()?actions(()=>openEditor("monthly",p),"monthly",p):"조회 전용"]);
     box.append(el("p","미등록 기관은 0건과 구분됩니다. 기관 간 동일 인원이 있을 수 있어 합계에 중복이 생길 수 있습니다.","muted"));
   }
   function canDeleteCohort(cohort){
@@ -794,7 +828,7 @@
     table(box,["직원 계정","기관","역할","상태","관리"],state.rows,p=>
       [p.display_name? p.display_name+" / "+p.email:p.email,centerName(p.institution_id),
         roles[p.role],statuses[p.status],
-        p.user_id===state.user.id?"본인 계정":canModifyStaff(p)?actions(()=>openEditor("staff",p)):"수정 권한 없음"]);
+        p.user_id===state.user.id?"본인 계정":canModifyStaff(p)?staffActions(p):"수정 권한 없음"]);
     if(state.profile?.role==="super_admin"&&allowAdd)box.append(button("점검용 실습생 계정 연결",openTrainingActivation,"btn primary"));
     if(allowAdd&&state.profile?.role==="super_admin")box.append(button("점검용 계정 정리 범위 확인",openTrainingCleanupPreview));
     if(isGlobal())await manualAssignmentsView(box);
@@ -928,6 +962,14 @@
       finally{save.disabled=false;}
     };
     dialog.showModal();
+  }
+  function staffActions(p){
+    const row=actions(()=>openEditor("staff",p));
+    if(["active","rejected"].includes(p.status))row.append(button(p.status==="active"?"사용 중지":"사용 재개",async()=>{
+      if(!canModifyStaff(p)||!window.confirm(p.status==="active"?"직원 계정 접근을 중지하시겠습니까?":"직원 계정을 다시 활성화하시겠습니까?"))return;
+      try{const r=await state.db.rpc("manage_staff",{p_user_id:p.user_id,p_institution_id:p.institution_id||null,p_role:p.role,p_status:p.status==="active"?"rejected":"active"});if(r.error)throw r.error;await load();message("직원 계정 상태를 변경했습니다.");}catch(e){message(e.message||"계정 변경 실패",true);}
+    }));
+    return row;
   }
   function canModifyStaff(record){
     if(!record||accessLocked||!state.user||state.profile?.status!=="active"||record.user_id===state.user.id)return false;
@@ -1328,6 +1370,14 @@
       }else{
         const plain=el("pre",revision.body);plain.style.cssText="white-space:pre-wrap;margin:0";prior.append(plain);
       }
+      if(canManage()&&revision.version!==current.version)prior.append(button("이 버전으로 복원",async()=>{
+        if(!window.confirm("이 버전의 내용을 새 게시 버전으로 복원하시겠습니까? 현재 수정 이력은 보존됩니다."))return;
+        try{
+          const html=manualSanitize(revision.body_html||manualPlainToHtml(revision.body));
+          const r=await state.db.rpc("save_manual_chapter_rich",{p_id:current.id,p_title:revision.title,p_body:revision.body,p_body_html:html,p_expected_version:current.version});
+          if(r.error)throw r.error;await load();message("이전 내용을 새 버전 "+r.data+"으로 게시했습니다.");
+        }catch(e){message(e.message||"복원하지 못했습니다.",true);}
+      }));
       details.append(summary,prior);historyCard.append(details);
     }
     box.append(historyCard);
@@ -1352,7 +1402,7 @@
       (p.specialties||[]).join(", ")||"—",
       "총 "+careerText(p.total_career_months)+" / 청소년 "+careerText(p.youth_career_months)+" / 현기관 "+careerText(p.current_institution_months),
       (p.lecture_experience_count||0)+"회",
-      canEdit()?actions(()=>instructorEditor(p)):"조회 전용"
+      canEdit()?actions(()=>instructorEditor(p),"instructor",p):"조회 전용"
     ]);
   }
 
@@ -1421,27 +1471,28 @@
     dialog.showModal();
   }
 
-  async function careerManager(profile){
+  async function careerManager(profile,editing=null){
     const dialog=$("editor"),form=$("editor-form");form.replaceChildren();
     $("editor-title").textContent=profile.name+" · 담당경력";
     let req=state.db.from("instructor_career_entries").select("*").eq("profile_id",profile.id).order("start_date",{ascending:false});
     const result=await req;if(result.error){message(result.error.message,true);return;}
     const records=result.data||[];
     const wrap=el("div",undefined,"card scroll"),t=el("table"),thead=el("thead"),tr=el("tr"),tbody=el("tbody");
-    for(const h of ["전문분야","담당업무","기간","역할","비고"])tr.append(el("th",h));thead.append(tr);
+    for(const h of ["전문분야","담당업무","기간","역할","비고","관리"])tr.append(el("th",h));thead.append(tr);
     for(const r of records){
       const row=el("tr");
       for(const v of [r.specialty,r.duty,(r.start_date||"")+" ~ "+(r.end_date||"현재"),responsibilityLabels[r.responsibility]||r.responsibility,r.notes||"—"])row.append(el("td",v));
+      const cell=el("td");cell.append(actions(()=>careerManager(profile,r),"career",r));row.append(cell);
       tbody.append(row);
     }
-    if(!records.length){const row=el("tr"),td=el("td","등록된 담당경력이 없습니다.");td.colSpan=5;row.append(td);tbody.append(row);}
+    if(!records.length){const row=el("tr"),td=el("td","등록된 담당경력이 없습니다.");td.colSpan=6;row.append(td);tbody.append(row);}
     t.append(thead,tbody);wrap.append(t);form.append(wrap);
-    const add=el("div",undefined,"card");add.append(el("h3","담당경력 추가"));
-    add.append(field("전문분야","text","","career_specialty"),field("담당업무","text","","career_duty"));
-    add.append(field("시작일","date","","career_start"),field("종료일(현재 담당이면 비움)","date","","career_end",false));
-    add.append(selectField("담당 수준","career_responsibility",Object.entries(responsibilityLabels),"lead"));
-    add.append(field("주요 사례·비고","textarea","","career_notes",false));
-    const error=el("p",undefined,"error-text"),save=button("경력 추가",async()=>{
+    const add=el("div",undefined,"card");add.append(el("h3",editing?"담당경력 수정":"담당경력 추가"));
+    add.append(field("전문분야","text",editing?.specialty||"","career_specialty"),field("담당업무","text",editing?.duty||"","career_duty"));
+    add.append(field("시작일","date",editing?.start_date||"","career_start"),field("종료일(현재 담당이면 비움)","date",editing?.end_date||"","career_end",false));
+    add.append(selectField("담당 수준","career_responsibility",Object.entries(responsibilityLabels),editing?.responsibility||"lead"));
+    add.append(field("주요 사례·비고","textarea",editing?.notes||"","career_notes",false));
+    const error=el("p",undefined,"error-text"),save=button(editing?"경력 수정 저장":"경력 추가",async()=>{
       save.disabled=true;error.textContent="";
       try{
         const payload={
@@ -1455,11 +1506,12 @@
         };
         if(!payload.specialty||!payload.duty||!payload.start_date)throw Error("전문분야·담당업무·시작일을 입력해 주세요.");
         if(payload.end_date&&payload.end_date<payload.start_date)throw Error("종료일은 시작일 이후여야 합니다.");
-        const res=await state.db.from("instructor_career_entries").insert(payload).select("id").single();if(res.error)throw res.error;
-        dialog.close();await load();message("담당경력을 추가했습니다.");
+        const req=editing?state.db.from("instructor_career_entries").update(payload).eq("id",editing.id).eq("updated_at",editing.updated_at):state.db.from("instructor_career_entries").insert(payload);
+        const res=await req.select("id").single();if(res.error)throw res.error;
+        dialog.close();await load();message(editing?"담당경력을 수정했습니다.":"담당경력을 추가했습니다.");
       }catch(ex){error.textContent=ex.message;}finally{save.disabled=false;}
     },"btn primary");
-    add.append(error,save);form.append(add);dialog.showModal();
+    add.append(error,save);if(editing)add.append(button("수정 취소",()=>careerManager(profile)));form.append(add);if(!dialog.open)dialog.showModal();
   }
 
   async function auditView(box){
