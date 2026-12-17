@@ -113,7 +113,8 @@ test("mobile browser loads guide routes and completes the demo and observer filt
     await send("Page.enable");
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await send("Page.addScriptToEvaluateOnNewDocument", { source:
-      "window.confirm=()=>true;window.print=()=>{window.printed=document.querySelector('.pr-print-only')?.textContent};" +
+      "window.confirm=()=>true;window.print=()=>{window.printed=document.querySelector('.pr-print-only')?.textContent};"+
+      "if(location.pathname==='/'||location.pathname.endsWith('/index.html')){window.fixtureStaffStatus=null;window.fixtureStaffRole='instructor';window.supabase={createClient(){return{auth:{getUser:async()=>({data:{user:window.fixtureStaffStatus?{id:'staff-fixture'}:null}}),onAuthStateChange(){}},from(){return{select(){return{eq(){return{maybeSingle:async()=>({data:{user_id:'staff-fixture',role:window.fixtureStaffRole,status:window.fixtureStaffStatus,institution_id:'one'}})}}}}}}}}};}"+
       "const appFetch=window.fetch; window.fetch=(url,options)=>String(url).startsWith('https://bridge-fixture.supabase.co')?" +
       "Promise.resolve(new Response(null,{status:503})):appFetch(url,options);"
     });
@@ -123,6 +124,18 @@ test("mobile browser loads guide routes and completes the demo and observer filt
     assert.equal(await js("document.querySelector('#staff-guide').hidden"), true);
     assert.equal(await js("!!document.querySelector('script[src*=staff-guide-data]')"), false);
     await js("document.querySelector('#entrance a[href=\"#home\"]').click()");
+    await visible("승인된 직원만 접속");
+    assert.equal(await js("!!document.querySelector('script[src*=staff-guide-data]')"), false);
+    await js("window.fixtureStaffStatus='pending'");
+    await clickText("직원 권한 다시 확인");
+    await visible("승인된 직원만 접속");
+    assert.equal(await js("!!document.querySelector('script[src*=staff-guide-data]')"), false);
+    await js("window.fixtureStaffStatus='active';window.fixtureStaffRole='trainee'");
+    await clickText("직원 권한 다시 확인");
+    await visible("승인된 직원만 접속");
+    assert.equal(await js("!!document.querySelector('script[src*=staff-guide-data]')"), false);
+    await js("window.fixtureStaffRole='instructor'");
+    await clickText("직원 권한 다시 확인");
     await visible("업무의 흐름을 따라");
     await js("document.querySelector('button[data-nav=forms]').click()");
     await visible("전체 11종 중 11종");
@@ -132,6 +145,14 @@ test("mobile browser loads guide routes and completes the demo and observer filt
     await js("document.querySelector('button[data-manual]').click()");
     await visible("담당자 편집");
     assert.equal(await js("document.documentElement.scrollWidth > innerWidth"), false);
+
+    await js("window.fixtureStaffStatus='rejected';window.dispatchEvent(new Event('focus'))");
+    await waitFor(()=>js("location.search.includes('staff=locked')"),"revoked staff route lock");
+    await visible("승인된 직원만 접속");
+    assert.equal(await js("!!document.querySelector('script[src*=staff-guide-data]')"), false);
+    await navigate("/#manual");
+    await visible("승인된 직원만 접속");
+    assert.equal(await js("!!document.querySelector('script[src*=staff-guide-data]')"), false);
 
     await navigate("/trainee.html?mode=observer");
     await visible("역할별 가상 체험");
@@ -322,3 +343,4 @@ test("mobile browser loads guide routes and completes the demo and observer filt
     await rm(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 });
+

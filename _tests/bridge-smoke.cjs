@@ -20,23 +20,34 @@ test("the entrance and staff home do not request manual bodies or HWPX files", a
 
   const requested = [];
   const listeners = new Map();
-  const location = { hash: "" };
+  const location = { hash: "", search:"" };
+  const status = {setAttribute(){},replaceChildren(...nodes){this.content=nodes;},append(){},addEventListener(){},remove(){}};
   const document = {
-    createElement: () => ({ setAttribute() {}, remove() {} }),
-    getElementById: () => ({ append() {} }),
+    createElement: () => ({ setAttribute() {}, remove() {}, addEventListener(){}, replaceChildren(...nodes){this.content=nodes;} }),
+    getElementById: () => status,
+    addEventListener(){},
     head: { append(script) { requested.push(script.src); script.onload(); } }
   };
+  let active=false;
   const window = {
+    EORAPSHOW_CONFIG:{url:"https://bridge-fixture.supabase.co",publishableKey:"sb_publishable_fixture"},
+    supabase:{createClient:()=>({auth:{getUser:async()=>({data:{user:active?{id:"staff"}:null}}),onAuthStateChange(){}},
+      from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{user_id:"staff",role:"instructor",status:"active",institution_id:"one"}})})})})})},
     addEventListener(name, listener) { listeners.set(name, listener); },
-    removeEventListener(name) { listeners.delete(name); }
+    removeEventListener(name) { listeners.delete(name); },
+    setInterval(){}
   };
-  runInNewContext(entry, { document, location, window, console });
+  runInNewContext(entry, { document, location, window, console,URLSearchParams });
   assert.deepEqual(requested, []);
 
   location.hash = "#home";
   listeners.get("hashchange")();
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(requested, ["./staff-guide-data.js?v=1", "./staff-guide.js?v=4"]);
+  assert.deepEqual(requested, ["./supabase-config.js"]);
+  active=true;
+  listeners.get("hashchange")();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requested, ["./supabase-config.js","./staff-guide-data.js?v=1", "./staff-guide.js?v=4"]);
   assert.match(read("staff-guide.js"), /fetch\("\.\/manual-baseline\.json\?v=1"/);
 });
 
@@ -925,7 +936,7 @@ test("MOU university list contains seven institutions sorted by oldest agreement
   const keys = rows.map(r => r[2].match(/\d+/g).map(Number).reduce((n,x,i)=>n+x*[10000,100,1][i],0));
   assert.deepEqual(keys, [...keys].sort((a,b)=>a-b));
   assert.match(source, /업무협약\(MOU\) 체결 대학 \$\{partnerUniversities.length\}곳/);
-  assert.match(read("index.html"), /portal-entry\.js\?v=4"/);
+  assert.match(read("index.html"), /portal-entry\.js\?v=5"/);
 });
 
 test("advance diaries keep ownership, allow draft creation, and prevent premature official submission",()=>{
