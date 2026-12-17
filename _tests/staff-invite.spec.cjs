@@ -49,7 +49,7 @@ test("staff invite rejects wrong origin, missing auth, wrong domain and supplied
   assert.equal((await h.post({email,role:"super_admin"})).status,400);
   assert.equal(h.calls.length,0);
 });
-test("staff invite rejects unconfirmed, pending or non-superadmin callers before service access",async()=>{
+test("staff invite rejects unconfirmed, pending or unapproved-role callers before service access",async()=>{
   for(const [response,profiles] of [[{id:actor},ok[1]],[ok[0],[{user_id:actor,role:"foundation_admin",status:"active"}]],[ok[0],[{user_id:actor,role:"super_admin",status:"pending"}]]]){
     const h=harness([response,profiles]);assert.equal((await h.post()).status,403);assert.ok(h.calls.length<=2);
   }
@@ -61,13 +61,45 @@ test("staff invite refuses existing accounts and uncertain delivery without auto
   const response=await failed.post();assert.equal(response.status,429);assert.equal(failed.calls.length,4);
   assert.doesNotMatch(JSON.stringify(await response.json()),/private diagnostic|mock-private/);
 });
-test("staff account UI exposes invite only to active superadmin, keeps approval separate and preserves self-password setup",()=>{
+test("staff account UI exposes invite to active superadmin and scoped institution admin, keeps approval separate and preserves self-password setup",()=>{
   const s=read("admin.js");
   assert.match(s,/직원 계정 추가 및 수정/);
-  assert.match(s,/allowAdd=state\.profile\.role==="super_admin"&&state\.profile\.status==="active"/);
+  assert.match(s,/allowAdd=canInviteStaff\(\)/);
+  assert.match(s,/state\.profile\.role==="institution_admin"&&state\.profile\.institution_id/);
   assert.match(s,/functions\.invoke\("practicum-staff-invite"/);
   assert.match(s,/if\(type==="staff"&&!canModifyStaff\(record\)\)return/);
   assert.match(s,/checked\.data\?\.user\?\.id!==owner\.id/);
   assert.ok(Number((read("admin.html").match(/admin\.js\?v=1\.(\d+)"/)||[])[1])>=23,"administrator asset version must be 1.23 or later");
   assert.match(read("admin.html"),/id="pending-password"/);
+});
+
+
+test("institution manager invitation binds only a fresh pending instructor through a service-only RPC",async()=>{
+  const profile=[{user_id:actor,role:"institution_admin",status:"active",institution_id:"sosa"}];
+  const h=harness([ok[0],profile,[],{id:target,email},{body:null}]);
+  const response=await h.post();
+  assert.equal(response.status,200);
+  assert.equal(h.calls.length,5);
+  assert.match(h.calls[4].url,/practicum_bind_institution_staff_invite$/);
+  assert.equal(h.calls[4].init.headers.authorization,"Bearer mock-private");
+  assert.deepEqual(JSON.parse(h.calls[4].init.body),{p_actor:actor,p_target:target,p_email:email});
+  assert.equal(h.calls[2].init.headers.authorization,"Bearer mock-private");
+  assert.deepEqual(JSON.parse(h.calls[3].init.body),{email,data:{full_name:"합성 직원"}});
+});
+test("institution manager invitation refuses other requested scopes, duplicate accounts and incomplete binding",async()=>{
+  const profile=[{user_id:actor,role:"institution_admin",status:"active",institution_id:"sosa"}];
+  for(const extra of [{institution_id:"other"},{role:"super_admin"},{status:"active"}]){
+    const denied=harness();assert.equal((await denied.post({email,...extra})).status,400);assert.equal(denied.calls.length,0);
+  }
+  for (const institution_id of [null,"foundation",""]){
+    const denied=harness([ok[0],[{...profile[0],institution_id}]]);
+    assert.equal((await denied.post()).status,403);assert.equal(denied.calls.length,2);
+  }
+  const existing=harness([ok[0],profile,[{user_id:target}]]);
+  assert.equal((await existing.post()).status,409);assert.equal(existing.calls.length,3);
+  const partial=harness([ok[0],profile,[],{id:target,email},{status:403,body:{error:"private detail"}}]);
+  const response=await partial.post();
+  assert.equal(response.status,409);
+  assert.match(JSON.stringify(await response.json()),/재전송하지 말고/);
+  assert.equal(partial.calls.length,5);
 });

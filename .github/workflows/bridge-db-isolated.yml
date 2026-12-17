@@ -50,3 +50,10 @@ jobs:
           docker exec "$FIXTURE_CONTAINER" createdb -U postgres bridge_mentor_fixture
           docker cp backend/eorapshow_practicum_mentor_interview.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_practicum_mentor_interview.sql"
           docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_mentor_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/mentor-interview-test.sql
+      - name: Verify scoped staff invitation binding and anonymous/authenticated denial
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$FIXTURE_CONTAINER" createdb -U postgres bridge_staff_invite_fixture
+          docker cp backend/eorapshow_practicum_institution_staff_invite.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_practicum_institution_staff_invite.sql"
+          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_staff_invite_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/institution-staff-invite-test.sql
