@@ -1,6 +1,16 @@
 const { test, expect } = require("@playwright/test");
 const AxeBuilder = require("@axe-core/playwright").default;
 
+async function verifiedGuideFixture(page){
+  await page.addInitScript(()=>{
+    if(location.pathname!=="/"&&!location.pathname.endsWith("/index.html"))return;
+    window.supabase={createClient:()=>({
+      auth:{getUser:async()=>({data:{user:{id:"guide-fixture"}}}),onAuthStateChange(){}},
+      from:()=>({select:()=>({eq:()=>({maybeSingle:async()=>({data:{user_id:"guide-fixture",role:"instructor",status:"active",institution_id:"one"}})})})})
+    })};
+  });
+}
+
 const routes = [
   { path: "/", ready: "이용하실 공간을 선택해 주세요" },
   { path: "/admin.html", ready: "담당자 로그인" },
@@ -186,6 +196,7 @@ test("training correction can be rejected, requested again, approved and reset w
 });
 
 test("R1 shared visual identity keeps all entry routes, readable hierarchy, and mobile overflow boundaries",async({page})=>{
+  await verifiedGuideFixture(page);
   for(const [path,surface,ready] of [["/","guide","이용하실 공간을 선택해 주세요"],["/admin.html","admin","담당자 로그인"],["/trainee.html","trainee","실습생 로그인"]]){
     await page.goto(path,{waitUntil:"domcontentloaded"});
     await expect(page.getByText(ready,{exact:false}).first()).toBeVisible();
@@ -208,6 +219,7 @@ test("R1 shared visual identity keeps all entry routes, readable hierarchy, and 
 });
 
 test("Colorful guide uses distinct stage and form accents with visible labels",async({page})=>{
+  await verifiedGuideFixture(page);
   await page.goto("/#home",{waitUntil:"domcontentloaded"});
   await expect(page.locator(".bridge-stage-card")).toHaveCount(6);
   const colors=await page.locator(".bridge-stage-card").evaluateAll(cards=>cards.map(c=>getComputedStyle(c).borderTopColor));
@@ -266,3 +278,4 @@ test("R7 grouped task menus show unique pastel backgrounds, dark labels, icons a
     if(width<=640)expect(metrics.cols).toBe(2);
   }
 });
+
