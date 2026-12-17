@@ -12,7 +12,7 @@ CREATE SCHEMA private;
 CREATE SCHEMA fixture;
 
 CREATE TABLE auth.users (id uuid PRIMARY KEY);
-CREATE TABLE public.institutions (id text PRIMARY KEY);
+CREATE TABLE public.institutions (id text PRIMARY KEY, name text NOT NULL);
 CREATE TABLE public.cohorts (
   id uuid PRIMARY KEY, institution_id text NOT NULL REFERENCES public.institutions(id)
 );
@@ -67,7 +67,7 @@ INSERT INTO auth.users(id) VALUES
  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'),
  ('11111111-1111-4111-8111-111111111111'),
  ('22222222-2222-4222-8222-222222222222');
-INSERT INTO public.institutions(id) VALUES ('A'),('B');
+INSERT INTO public.institutions(id,name) VALUES ('A','Fixture institution A'),('B','Fixture institution B');
 INSERT INTO public.cohorts(id,institution_id) VALUES
  ('33333333-3333-4333-8333-333333333333','A'),
  ('44444444-4444-4444-8444-444444444444','B');
