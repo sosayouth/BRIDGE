@@ -171,7 +171,8 @@
     function render() {
       const daily = [["progress", "일지·보고서 검토"]];
       if (state.board.can_manage) {
-        daily.unshift(["overview", "차수 운영현황"],["individual","실습생 개인 관리"]);
+        daily.unshift(["overview", "차수 운영현황"]);
+        daily.splice(1,0,["individual","실습생 개인 관리"]);
         if (attendance) daily.splice(1,0,["attendance","입실·퇴실 기록"]);
         daily.push(["access","실습생 등록·계정"]);
       }
