@@ -192,3 +192,26 @@ do $$ begin
  if (select status from private.practicum_work where id='00000000-0000-0000-0000-000000000021')<>'submitted' or (select submitted_version from private.practicum_work where id='00000000-0000-0000-0000-000000000021')<>1 or (select count(*) from private.bridge_review_reopen_history)<>1 then raise exception 'review reopen preservation failure'; end if;
  if exists(select 1 from private.practicum_days where cancelled) then raise exception 'cancelled date not restored';end if;
 end $$;
+
+-- Add Hancom attachment support without changing the existing audience/access rules.
+\ir eorapshow_bridge_hangul_attachments.sql
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+do $$ declare hwp uuid; hwpx uuid; g uuid; file jsonb; hwpdata text:=encode(decode('d0cf11e0a1b11ae1','hex'),'base64'); zipdata text:=encode(decode('504b0304','hex')||convert_to('application/hwp+zip','UTF8'),'base64');begin
+ hwp:=public.practicum_shared_save('a',null,'resource','한글','',true,'자료.HWP','application/x-hwp',hwpdata,null);
+ hwpx:=public.practicum_shared_save('a',null,'resource','한글 XML','',true,'자료.hwpx','application/hwp+zip',zipdata,null);
+ begin perform public.practicum_shared_save('a',null,'resource','invalid','',true,'fake.hwp','application/x-hwp','VGVzdA==',null);raise exception 'bad HWP signature accepted';exception when raise_exception then if sqlerrm='bad HWP signature accepted' then raise;end if;end;
+ begin perform public.practicum_shared_save('a',null,'resource','invalid','',true,'fake.hwpx','application/hwp+zip',encode(decode('504b0304','hex'),'base64'),null);raise exception 'bad HWPX signature accepted';exception when raise_exception then if sqlerrm='bad HWPX signature accepted' then raise;end if;end;
+ perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
+ file:=public.practicum_shared_file(null,'00000000-0000-0000-0000-000000000002',hwp);
+ if file->>'data'<>hwpdata or file->>'type'<>'application/x-hwp' then raise exception 'HWP bytes changed';end if;
+ file:=public.practicum_shared_file(null,'00000000-0000-0000-0000-000000000002',hwpx);
+ if file->>'data'<>zipdata then raise exception 'HWPX bytes changed';end if;
+ perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+ begin perform public.practicum_shared_file(null,'00000000-0000-0000-0000-000000000003',hwp);raise exception 'cross institution HWP access';exception when insufficient_privilege then null;end;
+ perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000004',false);
+ g:=public.practicum_shared_save('all',null,'notice','전체 한글','',true,'공통.hwpx','application/hwp+zip',zipdata,null);
+ perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000003',false);
+ if public.practicum_shared_file(null,'00000000-0000-0000-0000-000000000003',g)->>'type'<>'application/hwp+zip' then raise exception 'global HWPX not readable';end if;
+end $$;
+reset role;

@@ -364,20 +364,34 @@
             const preview=layout("");
             details.append(button("첨부 열람 · "+post.file_name,event=>run(async()=>{
               const file=await rpc(db,"shared_file",{p_org:null,p_person:person.id,p_id:post.id});
-              if(!details.isConnected||state.person!==person||state.db!==db)return;
+              if(!details.isConnected||!details.open||state.person!==person||state.db!==db||state.page!=="shared")return;
+              const allowed=["application/pdf","image/png","image/jpeg","text/plain","application/x-hwp","application/hwp+zip"];
+              if(!allowed.includes(file.type))throw Error("지원하지 않는 파일 형식입니다.");
               const bytes=Uint8Array.from(atob(file.data),c=>c.charCodeAt(0));
               preview.replaceChildren();
-              if(file.type==="text/plain"){const text=el("pre",new TextDecoder().decode(bytes));text.style.whiteSpace="pre-wrap";text.style.overflowWrap="anywhere";preview.append(text);return;}
-              if(!["application/pdf","image/png","image/jpeg"].includes(file.type))throw Error("지원하지 않는 파일 형식입니다.");
-              const url=URL.createObjectURL(new Blob([bytes],{type:file.type}));
-              const frame=el(file.type==="application/pdf"?"iframe":"img");frame.src=url;
-              frame.style.width="100%";frame.style.maxWidth="100%";
-              if(file.type==="application/pdf"){frame.title=file.name;frame.setAttribute("sandbox","");frame.style.height="65vh";}
-              else frame.alt=file.name;
-              preview.append(frame);
-              const cleanup=new MutationObserver(()=>{if(!frame.isConnected){URL.revokeObjectURL(url);cleanup.disconnect();}});
+              const isHangul=["application/x-hwp","application/hwp+zip"].includes(file.type);
+              const url=URL.createObjectURL(new Blob([bytes],{type:isHangul?"application/octet-stream":file.type}));
+              const actions=layout("pr-row");
+              if(file.type==="application/pdf"){
+                const open=el("a","PDF 새 탭에서 열기","pr-btn pr-primary");
+                open.href=url;open.target="_blank";open.rel="noopener noreferrer";
+                actions.append(open);
+              }
+              const save=el("a","파일 내려받기","pr-btn");
+              save.href=url;save.download=file.name;actions.append(save);
+              preview.append(actions);
+              if(file.type==="application/pdf")preview.append(el("p","새 탭에서 PDF를 확인하세요. 브라우저 설정상 열리지 않으면 파일 내려받기를 이용하세요.","pr-muted"));
+              else if(isHangul)preview.append(el("p","한글 문서는 내려받은 뒤 한글 또는 호환 프로그램에서 열어 주세요.","pr-muted"));
+              else if(file.type==="text/plain"){
+                const content=el("pre",new TextDecoder().decode(bytes));content.style.whiteSpace="pre-wrap";content.style.overflowWrap="anywhere";preview.append(content);
+              }else{
+                const img=el("img");img.src=url;img.alt=file.name;img.style.maxWidth="100%";preview.append(img);
+              }
+              // Release the previous object URL whenever its controls are replaced, hidden or removed.
+              const cleanup=new MutationObserver(()=>{if(!actions.isConnected){URL.revokeObjectURL(url);cleanup.disconnect();details.removeEventListener("toggle",close);}});
+              const close=()=>{if(!details.open){preview.replaceChildren();URL.revokeObjectURL(url);cleanup.disconnect();details.removeEventListener("toggle",close);}};
               cleanup.observe(box,{childList:true,subtree:true});
-              details.addEventListener("toggle",()=>{if(!details.open){frame.remove();URL.revokeObjectURL(url);cleanup.disconnect();}},{once:true});
+              details.addEventListener("toggle",close);
             },event.currentTarget)),preview);
           }
           list.append(details);
