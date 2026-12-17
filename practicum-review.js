@@ -519,10 +519,12 @@
       if (queue.unknown) queuePanel.append(el("p", "제출시각 확인 필요 " + queue.unknown + "건", "pr-note"));
       content.append(queuePanel);
       if (state.learner && items.some(item => item.person_id === state.learner && item.can_review)) {
+        const printOptions = canManage ? ui.printOptionsPanel() : null;
+        if (printOptions) content.append(printOptions.element);
         content.append(layout("pr-row pr-print-actions", button("일지·보고서 모아 인쇄", event => run(async () => {
           say("선택한 실습생의 제출본과 첨부 PDF를 준비하고 있습니다.");
           const entries = await rpc(db, "print_bundle", { p_person: state.learner });
-          const omitted = await printBundle(db, entries, cohort);
+          const omitted = await printBundle(db, entries, cohort, printOptions);
           say(omitted.length ? "첨부 PDF " + omitted.length + "건을 불러오지 못했습니다. 제출 이력에서 원본을 내려받아 주세요."
             : "제출본을 날짜순으로 묶었습니다. 인쇄 또는 PDF로 저장해 주세요.", omitted.length > 0);
         }, event.currentTarget))));
@@ -576,7 +578,7 @@
         el("h3", item.person_name + " · " + item.title + (item.day ? " · " + item.day : "")),
         button("현황으로", () => { say(""); render(); })),
         layout("pr-row", badge(item.status), el("span", "제출기한 " + dateLabel(item.due_at), "pr-muted")));
-      body.replaceChildren(overview, panel(versionList(db, item, notice, cohort)));
+      body.replaceChildren(overview, panel(versionList(db, item, notice, cohort, state.board.can_manage)));
       overview.querySelector("button").focus();
       if (!item.can_review) return;
       body.append(panel(el("h3","검토 업무 안내"),el("p","검토 완료는 현재 제출본에 대한 확인이며 실습 수료 확정을 의미하지 않습니다. 보완 요청에는 구체적인 수정사항을 입력해야 합니다. 검토 중 재제출이나 담당자 변경이 발생하면 최신 제출본을 확인하세요.","pr-muted")));
@@ -589,7 +591,7 @@
         if (outcome.value === "changes" && !note.value.trim()) throw new Error("실습생이 보완할 내용을 입력해 주세요.");
         try {
           await rpc(db, "review", {
-            p_work: item.id, p_version: item.version, p_outcome: outcome.value, p_feedback: note.value
+            p_work: item.id, p_version: item.version, p_outcome: outcome.value, p_feedback: item.day && outcome.value === "reviewed" ? "" : note.value
           });
         } catch(error) {
           reviewPaused = true;
@@ -624,7 +626,15 @@
       },event.currentTarget));
       checkReview.hidden=true;
       openLatest.hidden=true;
-      form.append(field("검토 결과", outcome), field("실습생에게 남길 의견", note), submit,layout("pr-row",checkReview,openLatest));
+      if (item.day) {
+        form.append(el("p", "일지의 지도자 피드백은 구두 면담으로 진행하고 실습생이 일지에 직접 기록합니다. 이 화면에서는 검토 완료 또는 온라인 보완 요청만 처리하세요.", "pr-muted"));
+        const noteLabel = field("보완 요청 사항 (필요 시)", note);
+        const sync = () => { noteLabel.hidden = outcome.value !== "changes"; noteLabel.style.display = noteLabel.hidden ? "none" : ""; note.disabled = noteLabel.hidden; if (noteLabel.hidden) note.value = ""; };
+        outcome.addEventListener("change", sync); sync();
+        form.append(field("검토 결과", outcome), noteLabel, submit,layout("pr-row",checkReview,openLatest));
+      } else {
+        form.append(field("검토 결과", outcome), field("실습생에게 남길 의견", note), submit,layout("pr-row",checkReview,openLatest));
+      }
       body.append(panel(el("h3", "검토 의견 작성"), form));
     }
 

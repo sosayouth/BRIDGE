@@ -43,3 +43,10 @@ jobs:
           FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/high-risk-aal2-test.sql
+      - name: Verify additive mentor-interview template migration in a separate disposable database
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$FIXTURE_CONTAINER" createdb -U postgres bridge_mentor_fixture
+          docker cp backend/eorapshow_practicum_mentor_interview.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_practicum_mentor_interview.sql"
+          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_mentor_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/mentor-interview-test.sql

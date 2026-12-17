@@ -436,21 +436,63 @@
   });
   const formatPaperDate = value => value ? paperDate.format(new Date(value)) : "—";
 
-  function approvalTable() {
+  const defaultApprovalTitles = ["담당", "부장", "센터장"];
+  function normalizePrintSettings(settings = {}) {
+    const titles = Array.isArray(settings.titles) ? settings.titles.map(t => String(t).trim()).filter(Boolean) : defaultApprovalTitles;
+    return {
+      showApproval: settings.showApproval !== false,
+      titles: titles.length ? titles.slice(0, 5).map(t => t.slice(0, 12)) : [...defaultApprovalTitles],
+      showReportFeedback: settings.showReportFeedback !== false
+    };
+  }
+  function printOptionsPanel(kinds = ["diary", "report"]) {
+    const controls = new Map();
+    const detail = el("details", null, "pr-detail pr-card");
+    detail.append(el("summary", "출력 설정 (관리자)"),
+      el("p", "이번 출력에만 적용합니다. 결재란은 기관의 결재 절차에 맞게 설정하고, 보고서 검토 의견은 필요할 때만 출력하세요. 기존 제출 기록은 변경되지 않습니다.", "pr-muted"));
+    const checkboxField = (label, control) => {
+      const wrapper = el("label", null, "pr-row");
+      wrapper.append(control, el("span", label));
+      return wrapper;
+    };
+    for (const kind of kinds) {
+      const approval = input("checkbox"); approval.checked = true;
+      const titles = input("text", defaultApprovalTitles.join(", "));
+      titles.maxLength = 65;
+      approval.addEventListener("change", () => { titles.disabled = !approval.checked; });
+      const fields = [checkboxField("결재란 포함", approval), field("결재라인 (쉼표로 구분, 최대 5명)", titles)];
+      let feedback = null;
+      if (kind === "report") {
+        feedback = input("checkbox"); feedback.checked = true;
+        fields.push(checkboxField("지도자 피드백 포함", feedback));
+      }
+      detail.append(el("h4", kind === "diary" ? "실습일지" : "보고서"), layout("pr-grid", ...fields));
+      controls.set(kind, {approval, titles, feedback});
+    }
+    return { element: detail, get(kind) {
+      const controlsForKind = controls.get(kind);
+      if (!controlsForKind) return normalizePrintSettings();
+      return normalizePrintSettings({showApproval:controlsForKind.approval.checked,
+        titles:controlsForKind.titles.value.split(","), showReportFeedback:controlsForKind.feedback?.checked});
+    }};
+  }
+
+  function approvalTable(titles) {
     const table = el("table", null, "pr-approval");
     table.setAttribute("aria-label", "결재란");
+    table.setAttribute("data-columns", String(titles.length));
     const header = el("tr");
     const caption = el("th", "결재");
     caption.rowSpan = 2;
     caption.scope = "rowgroup";
     header.append(caption);
-    ["담당", "부장", "센터장"].forEach(title => {
+    titles.forEach(title => {
       const cell = el("th", title);
       cell.scope = "col";
       header.append(cell);
     });
     const signatures = el("tr", null, "pr-approval-signatures");
-    for (let column = 0; column < 3; column += 1) signatures.append(el("td"));
+    for (let column = 0; column < titles.length; column += 1) signatures.append(el("td"));
     const body = el("tbody");
     body.append(header, signatures);
     table.append(body);
@@ -501,19 +543,20 @@
     metadata.append(columns, body);
     const activityKeys = new Set(["goal", "activities", "observation"]);
     const activity = item.fields.filter(def => activityKeys.has(def.key));
-    const reflection = item.fields.filter(def => !activityKeys.has(def.key));
+    const interview = item.fields.find(def => def.key === "mentor_interview");
+    const reflection = item.fields.filter(def => !activityKeys.has(def.key) && def.key !== "mentor_interview");
     const rows = [
       ["실습내용", ...textFields(activity, version.body)],
       ["소감 및 자기평가", ...textFields(reflection, version.body)]
     ];
-    if (version.feedback) rows.push(["지도자 피드백", el("p", version.feedback, "pr-safe-text")]);
+    if (interview) rows.push(["지도자 면담 및 피드백 기록 (실습생 작성)", el("p", version.body[interview.key] || "—", "pr-safe-text")]);
     rows.push(["확인", layout("pr-print-signatures",
-      el("span", "실습생 " + item.person_name + " __________ (서명)"),
-      el("span", "실습지도자 __________ (서명)"))]);
+      el("span", "실습생 " + item.person_name + " __________ (서명/인)"),
+      el("span", "실습지도자 __________ (서명/인)"))]);
     return [metadata, printTable(rows, "pr-print-diary")];
   }
 
-  function printReport(item, version) {
+  function printReport(item, version, settings) {
     const metadata = printTable([
       ["실습기관 / 차수", [item.institution, item.cohort].filter(Boolean).join(" / ")],
       ["작성자", item.person_name],
@@ -523,20 +566,22 @@
       .filter(def => !version.attachment_key || version.body[def.key]?.trim())
       .map(def => [def.label, el("p", version.body[def.key] || "—", "pr-safe-text")]);
     if (version.attachment_name) rows.push(["첨부 파일", el("p", version.attachment_name, "pr-safe-text")]);
-    if (version.feedback) rows.push(["지도자 피드백", el("p", version.feedback, "pr-safe-text")]);
+    if (settings.showReportFeedback && version.feedback) rows.push(["지도자 피드백", el("p", version.feedback, "pr-safe-text")]);
     return [metadata, printTable(rows, "pr-print-report")];
   }
 
-  function printDocument(item, version, cohort) {
+  function printDocument(item, version, cohort, options = {}) {
+    const settings = normalizePrintSettings(options);
     const block = el("article", null, "pr-print-document");
     const formNumber = item.title.match(/\[서식 \d+\]$/)?.[0];
     const headline = formNumber ? item.title.slice(0, -formNumber.length).trim() : item.title;
     const header = el("header", null, "pr-print-header");
     const top = layout("pr-print-top");
     if (formNumber) top.append(el("span", formNumber, "pr-form-number"));
-    top.append(approvalTable());
-    header.append(top, el("h1", headline));
-    block.append(header, ...(item.day ? printDiary(item, version, cohort) : printReport(item, version)));
+    if (settings.showApproval) top.append(approvalTable(settings.titles));
+    if (formNumber || settings.showApproval) header.append(top);
+    header.append(el("h1", headline));
+    block.append(header, ...(item.day ? printDiary(item, version, cohort) : printReport(item, version, settings)));
     return block;
   }
 
@@ -559,8 +604,8 @@
       throw error;
     }
   }
-  function printVersion(item, version, cohort) {
-    showPrint(layout("pr-print-only", printDocument(item, version, cohort)));
+  function printVersion(item, version, cohort, options) {
+    showPrint(layout("pr-print-only", printDocument(item, version, cohort, options)));
   }
 
   const pdfDist = "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/";
@@ -603,7 +648,7 @@
     }
   }
 
-  async function printBundle(db, entries, cohort) {
+  async function printBundle(db, entries, cohort, printOptions) {
     if (!entries.length) throw new Error("모아 인쇄할 제출본이 없습니다.");
     const output = layout("pr-print-only");
     const objectUrls = [];
@@ -611,7 +656,7 @@
     const release = () => objectUrls.splice(0).forEach(url => URL.revokeObjectURL(url));
     try {
       for (const { item, version } of entries) {
-        const paper = printDocument(item, version, cohort);
+        const paper = printDocument(item, version, cohort, printOptions?.get(item.day ? "diary" : "report"));
         output.append(paper);
         if (!version.attachment_key) continue;
         try {
@@ -632,10 +677,12 @@
     }
   }
 
-  function versionList(db, item, notice, cohort) {
+  function versionList(db, item, notice, cohort, allowPrintSettings = false) {
     const section = el("section");
     if (item.versions.length === 0) return section;
     section.append(el("h3", "제출 및 검토 이력"));
+    const printOptions = allowPrintSettings ? printOptionsPanel([item.day ? "diary" : "report"]) : null;
+    if (printOptions) section.append(printOptions.element);
     item.versions.forEach((version, index) => {
       const detail = el("details", null, "pr-detail pr-card");
       detail.open = index === 0;
@@ -655,10 +702,10 @@
         catch (error) { message(notice, error.message, true); }
         finally { detail.querySelector("button").disabled = false; }
       }));
-      detail.append(button("인쇄 / PDF 저장", () => printVersion(item, version, cohort)));
+      detail.append(button("인쇄 / PDF 저장", () => printVersion(item, version, cohort, printOptions?.get(item.day ? "diary" : "report"))));
       section.append(detail);
     });
     return section;
   }
-  window.EorapPracticum = { labels, el, layout, button, decorateMenu, menuGroup, field, input, select, badge, panel, message, rpc, failureInfo, draftRecovery, reviewRecovery, loadQrCode, dateLabel, download, versionList, formatMinutes, diaryMinutes, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks, reviewQueue, cohortOverview, foundationOverview, aggregateCohort };
+  window.EorapPracticum = { labels, el, layout, button, decorateMenu, menuGroup, field, input, select, badge, panel, message, rpc, failureInfo, draftRecovery, reviewRecovery, loadQrCode, dateLabel, download, versionList, formatMinutes, diaryMinutes, printOptionsPanel, normalizePrintSettings, printDocument, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks, reviewQueue, cohortOverview, foundationOverview, aggregateCohort };
 })();
