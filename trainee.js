@@ -10,7 +10,7 @@
   const controls = $("trainee-session");
   const main = $("trainee-main");
   const config = window.EORAPSHOW_CONFIG;
-  const pages = [["today", "오늘의 실습"], ["diaries", "내 실습일지"], ["reports", "내 보고서"], ["feedback", "지도자 의견"]];
+  const pages = [["today", "오늘의 실습"], ["diaries", "내 실습일지"], ["reports", "내 보고서"], ["feedback", "지도자 의견"], ["shared", "공지·자료실"]];
   const encouragement = {
     welcome: "진로가 아직 선명하지 않아도 괜찮아요. 이번 실습에서 내가 궁금해하는 일부터 하나씩 살펴봐요.",
     attendance: "오늘 만나는 청소년의 말이나 행동 중 마음에 남는 장면이 있다면, 잠시 기억해 두어도 좋아요.",
@@ -342,6 +342,49 @@
     return panel(...cards);
   }
 
+  function sharedPosts(){
+    const region=panel(el("h2","내 실습기관 공지·자료실"),el("p","기관관리자가 게시한 자료만 열람할 수 있습니다.","pr-muted"));
+    if(state.previewBox){region.append(el("p","실제 기관 공지·자료는 로그인 후 확인할 수 있습니다."));return region;}
+    const person=state.person,db=state.db,list=layout("");
+    region.append(list);
+    async function read(){
+      list.replaceChildren(el("p","자료를 불러오는 중입니다.","pr-muted"));
+      try{
+        const posts=await rpc(db,"shared_list",{p_org:null,p_person:person.id});
+        if(!region.isConnected||state.person!==person||state.db!==db||state.page!=="shared")return;
+        list.replaceChildren();
+        if(!posts.length){list.append(el("p","아직 게시된 공지·자료가 없습니다."));return;}
+        for(const post of posts){
+          const details=el("details",null,"pr-detail");
+          const body=el("p",post.body);body.style.whiteSpace="pre-wrap";body.style.overflowWrap="anywhere";
+          details.append(el("summary",(post.kind==="notice"?"[공지] ":"[자료] ")+post.title),el("p",dateLabel(post.created_at),"pr-muted"),body);
+          if(post.file_name){
+            const preview=layout("");
+            details.append(button("첨부 열람 · "+post.file_name,event=>run(async()=>{
+              const file=await rpc(db,"shared_file",{p_org:null,p_person:person.id,p_id:post.id});
+              if(!details.isConnected||state.person!==person||state.db!==db)return;
+              const bytes=Uint8Array.from(atob(file.data),c=>c.charCodeAt(0));
+              preview.replaceChildren();
+              if(file.type==="text/plain"){const text=el("pre",new TextDecoder().decode(bytes));text.style.whiteSpace="pre-wrap";text.style.overflowWrap="anywhere";preview.append(text);return;}
+              if(!["application/pdf","image/png","image/jpeg"].includes(file.type))throw Error("지원하지 않는 파일 형식입니다.");
+              const url=URL.createObjectURL(new Blob([bytes],{type:file.type}));
+              const frame=el(file.type==="application/pdf"?"iframe":"img");frame.src=url;
+              frame.style.width="100%";frame.style.maxWidth="100%";
+              if(file.type==="application/pdf"){frame.title=file.name;frame.setAttribute("sandbox","");frame.style.height="65vh";}
+              else frame.alt=file.name;
+              preview.append(frame);
+              const cleanup=new MutationObserver(()=>{if(!frame.isConnected){URL.revokeObjectURL(url);cleanup.disconnect();}});
+              cleanup.observe(box,{childList:true,subtree:true});
+              details.addEventListener("toggle",()=>{if(!details.open){frame.remove();URL.revokeObjectURL(url);cleanup.disconnect();}},{once:true});
+            },event.currentTarget)),preview);
+          }
+          list.append(details);
+        }
+      }catch(error){if(region.isConnected)list.replaceChildren(el("p","자료를 조회하지 못했습니다. 다시 시도해 주세요.","pr-alert"));}
+    }
+    region.append(button("새로고침",()=>read()));queueMicrotask(read);
+    return region;
+  }
   function render() {
     state.openRequest = null;
     const { person, page, progress } = state;
@@ -383,6 +426,7 @@
       },
       diaries: () => [showWorkList(progress.items, i => i.day, "등록된 실습일이 없습니다.")],
       reports: () => [showWorkList(progress.items, i => !i.day, "배정된 보고서가 없습니다.")],
+      shared: () => [sharedPosts()],
       feedback: () => [showWorkList(progress.items, i => i.status === "changes" || i.status === "reviewed" ||
         (i.status === "submitted" && i.version > 1), "받은 검토 의견이 없습니다.", true)]
     };

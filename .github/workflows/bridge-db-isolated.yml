@@ -72,3 +72,11 @@ jobs:
           docker exec "$FIXTURE_CONTAINER" createdb -U postgres bridge_report_fixture
           docker cp backend/eorapshow_practicum_report_catalog.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_practicum_report_catalog.sql"
           docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_report_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/report-catalog-test.sql
+
+      - name: Verify institution shared notice and resource isolation
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$FIXTURE_CONTAINER" createdb -U postgres bridge_shared_fixture
+          docker cp backend/eorapshow_practicum_shared_posts.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_practicum_shared_posts.sql"
+          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_shared_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/shared-posts-test.sql
