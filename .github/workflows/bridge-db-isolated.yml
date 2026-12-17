@@ -57,3 +57,10 @@ jobs:
           docker exec "$FIXTURE_CONTAINER" createdb -U postgres bridge_staff_invite_fixture
           docker cp backend/eorapshow_practicum_institution_staff_invite.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_practicum_institution_staff_invite.sql"
           docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_staff_invite_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/institution-staff-invite-test.sql
+      - name: Verify multiple reviewer grants, reviewer scopes and revocation
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$FIXTURE_CONTAINER" createdb -U postgres bridge_co_reviewer_fixture
+          docker cp backend/eorapshow_practicum_co_reviewers.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_practicum_co_reviewers.sql"
+          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_co_reviewer_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/co-reviewer-test.sql

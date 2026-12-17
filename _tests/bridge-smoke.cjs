@@ -1073,3 +1073,22 @@ test("entry pages declare the approved local favicon and learner search indexing
   assert.match(read("trainee.html"),/<meta name="robots" content="noindex">/);
   assert.match(read("index.html"),/<meta name="description" content="청소년기관 현장실습/);
 });
+
+test("multiple reviewers count workload per assigned guide but retain cohort totals",()=>{
+  const window={};
+  runInNewContext(read("practicum-ui.js"),{window});
+  const data=window.EorapPracticum.cohortOverview({
+    can_manage:true,today:"2027-01-15",end_date:"2027-02-10",
+    roster:[{id:"p",name:"Learner",account:"active",reviewer_id:"primary",reviewer_name:"Primary",co_reviewers:[{id:"co",label:"Co"}]}],
+    items:[{person_id:"p",status:"submitted",version:1,submitted_at:"2027-01-10T12:00:00Z"}]
+  },7800,Date.parse("2027-01-15T12:00:00Z"));
+  assert.equal(data.learners,1);
+  assert.equal(data.pending,1);
+  assert.equal(data.reviewers.length,2);
+  assert.equal(data.reviewers[0].pending,1);
+  assert.equal(data.reviewers[1].pending,1);
+  const ui=read("practicum-review.js");
+  assert.match(ui,/assign_co_reviewers_checked/);
+  assert.match(ui,/p_expected_primary:selected.reviewer_id,p_expected_reviewers:previous/);
+  assert.match(ui,/state.board.multi_reviewer_enabled/);
+});
