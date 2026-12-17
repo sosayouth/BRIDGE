@@ -676,7 +676,7 @@ test("foundation report prints aggregate scope and partial warning without indiv
     localStorage.setItem("fixture-foundation-overview","1");
   });
   await page.goto("/admin.html");
-  await page.getByRole("button",{name:"재단 종합 운영현황",exact:true}).click();
+  await page.getByRole("button",{name:"종합 현황",exact:true}).click();
   await page.getByLabel("실습 연도",{exact:true}).fill("2026");
   await page.getByRole("button",{name:"선택 연도 운영현황 조회",exact:true}).click();
   await expect(page.getByText("조회 성공 1 / 2차수",{exact:false}).first()).toBeVisible();
