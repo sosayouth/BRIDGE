@@ -192,7 +192,9 @@ test("mobile browser loads guide routes and completes the demo and observer filt
     await visible("제출 및 검토 이력");
     await visible("수정한 실습 목표");
     await clickText("목록으로");
+    await visible("내 보고서");
     await clickText("내 보고서");
+    await visible("이어서 작성");
     await clickText("이어서 작성");
     await clickText("제출하기");
     await visible("제출 및 검토 이력");
