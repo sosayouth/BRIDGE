@@ -386,8 +386,9 @@ test("failure classification separates access, conflict, rate limit and uncertai
   assert.doesNotMatch(failureInfo({message:"private diagnostic"}).text,/private diagnostic/);
   const trainee=fs.readFileSync(path.join(root,"trainee.js"),"utf8");
   assert.match(trainee,/if \(savePaused\) throw new Error\("서버 저장 상태를 먼저 확인해 주세요\."\)/);
-  assert.match(trainee,/draftRecovery\(current,\{id:work\.id,revision,body:localSnapshot\(\)/);
-  assert.match(trainee,/if\(recovery\.kind==="retry"\)/);
+  assert.match(trainee,/current\?\.can_revise===true && current\.version===work\.version/);
+  assert.match(trainee,/draftRecovery\(recoverable,\{id:work\.id,revision,body:localSnapshot\(\)/);
+  assert.match(trainee,/if\(recovery\.kind==="retry" && current\.version===work\.version\)/);
   assert.match(trainee,/제출 응답은 확인했으나 최신 화면을 불러오지 못했습니다/);
   const review=fs.readFileSync(path.join(root,"practicum-review.js"),"utf8");
   assert.match(review,/if \(reviewPaused\) throw new Error/);
