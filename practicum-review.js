@@ -168,7 +168,7 @@
         if (attendance) daily.splice(1,0,["attendance","출석·퇴근 기록"]);
         daily.push(["access","실습생 등록·계정"]);
       }
-      const settings = state.board.can_manage ? [["prepare","실습 준비"],["calendar","실습일·일지 마감"],["reports","제출할 보고서 설정"]] : [];
+      const settings = state.board.can_manage ? [["prepare","실습 준비"],["calendar","실습일·일지 마감"],["reports","보고서 양식과 제출기한"]] : [];
       const closing = state.board.can_manage ? [["closeout","실습 마감 확인"],["archive","중단·보관 자료"]] : [];
       const groups = [["일상 운영",daily],["준비·설정",settings],["종료·보관",closing]];
       const tabs = groups.flatMap(([,items])=>items);
@@ -1181,7 +1181,78 @@
     }
 
     function reports() {
-      const { roster, templates, today, assignments } = state.board;
+      const { roster, templates, today, assignments, report_catalog: catalog } = state.board;
+      const content = panel(el("h3", "보고서 양식과 제출기한"));
+      const editor = layout("");
+      const apply = (action, row, values = {}) => run(async () => {
+        await rpc(db, "report_manage", {
+          p_cohort: cohort.id, p_action: action, p_family: row?.family ?? null,
+          p_expected: row?.revision ?? null, p_title: values.title ?? null,
+          p_fields: values.fields ?? null, p_position: values.position ?? null
+        });
+        await fetchBoard();
+        say("기관 보고서 양식을 저장했습니다.");
+      }, values.control);
+      function preview(row) {
+        const sample = panel(el("h4", row.title), el("p", "양식 미리보기 · 실습생 입력 항목", "pr-muted"));
+        row.fields.forEach(f => {
+          const area = el("textarea");
+          area.readOnly = true; area.rows = 3;
+          sample.append(field(f.label + (f.required ? " (필수)" : " (선택)"), area));
+        });
+        sample.append(button("닫기", () => editor.replaceChildren()));
+        editor.replaceChildren(sample); editor.scrollIntoView?.({ block: "nearest" });
+      }
+      function edit(row) {
+        const title = input("text", row?.title || "");
+        title.required = true; title.maxLength = 120;
+        const fieldRows = layout("");
+        const entries = [];
+        let counter = 0;
+        function addField(data) {
+          if (entries.length >= 20) return;
+          const name = input("text", data?.label || "");
+          name.required = true; name.maxLength = 120;
+          const required = input("checkbox");
+          required.checked = data?.required ?? true;
+          let key = data?.key;
+          if (!key) { do { key = "field_" + (++counter); } while (entries.some(e => e.key === key)); }
+          const entry = { key, name, required };
+          const line = layout("pr-grid", field("작성 항목", name), field("필수 작성", required),
+            button("항목 삭제", () => { if (entries.length > 1) { entries.splice(entries.indexOf(entry),1); line.remove(); } }));
+          entries.push(entry); fieldRows.append(line);
+        }
+        (row?.fields?.length ? row.fields : [null]).forEach(addField);
+        const { form, submit } = formSubmit("양식 저장", control => apply(row ? "edit" : "add", row, {
+          title: title.value.trim(), fields: entries.map(e => ({key:e.key,label:e.name.value.trim(),required:e.required.checked})), control
+        }));
+        form.append(field("보고서 제목", title), fieldRows, layout("pr-actions",
+          button("작성 항목 추가", () => addField()), submit, button("취소", () => editor.replaceChildren())));
+        editor.replaceChildren(panel(el("h4", row ? "보고서 양식 수정" : "보고서 양식 추가"),
+          el("p", "기존 작성 문서는 원래 양식을 유지합니다. 미작성 배정은 새 양식을 선택하여 다시 저장할 수 있습니다.", "pr-muted"), form));
+        title.focus();
+      }
+      if (Array.isArray(catalog)) {
+        const list = panel(el("h4", "기관별 보고서 양식 관리"),
+          el("p", "기관 공통 설정입니다. 제외한 양식은 신규 배정 목록에서 숨겨집니다. 이미 배정한 보고서는 아래 배정 내역에서 별도로 관리합니다.", "pr-muted"),
+          button("보고서 양식 추가", () => edit(null), true));
+        if (catalog.length) list.append(table(["순서", "양식", "상태", "관리"], catalog, row => {
+          const order = input("number", String(row.position));
+          order.min = "1"; order.max = "10000"; order.step = "1";
+          order.setAttribute("aria-label", row.title + " 표시 순서");
+          return [layout("pr-actions", order, button("순서 저장", event => {
+            if (order.checkValidity() && order.value) apply("reorder",row,{position:Number(order.value),control:event.currentTarget});
+          })), row.title, row.enabled ? "사용" : "제외",
+          layout("pr-actions", button("미리보기", () => preview(row)), button("수정", () => edit(row)),
+            ...(row.enabled ? [button("제외", event => {
+              if (window.confirm("신규 배정에서 이 양식을 제외할까요? 기존 배정은 유지됩니다.")) apply("exclude",row,{control:event.currentTarget});
+            })] : []),
+            ...(row.is_default || !row.enabled ? [button(row.is_default ? "기본 양식 복원" : "사용 복원", event => {
+              if (window.confirm("양식을 복원할까요? 기존 작성 문서는 변경되지 않습니다.")) apply("restore",row,{control:event.currentTarget});
+            })] : []))];
+        }));
+        list.append(editor); content.append(list);
+      } else content.append(el("p", "기관별 양식 관리 기능을 사용할 수 없습니다. 운영 DB 연결을 확인해 주세요.", "pr-note"));
       const person = select([["", "차수 전체"], ...roster.map(p => [p.id, p.name])]);
       const type = select(templates.map(t => [t.code, t.title]));
       const due = input("datetime-local", (cohort.end_date || today) + "T18:00");
@@ -1196,12 +1267,33 @@
         await fetchBoard();
         say("제출할 보고서 설정을 저장했습니다.");
       }, control));
+      submit.disabled = !templates.length;
       form.append(layout("pr-grid", field("제출 대상", person), field("보고서 양식", type), field("제출기한 (한국시간)", due)),
         field("작성 안내", instructions), submit);
-      const content = panel(el("h3", "보고서 양식과 제출기한"),
-        el("p", "차수 공통 또는 실습생 개인에게 배정합니다. 같은 양식과 대상을 다시 저장하면 제출기한과 작성 안내가 갱신됩니다.", "pr-muted"), form);
-      if (assignments.length) content.append(table(["배정 대상", "보고서", "제출기한"], assignments, report =>
-        [report.individual ? report.person_name : "차수 전체", report.title, dateLabel(report.due_at)]));
+      const assignmentEditor = layout("");
+      function editAssignment(row, excluded = row.excluded) {
+        const date = input("datetime-local", new Date(new Date(row.due_at).getTime()+9*3600000).toISOString().slice(0,16));
+        date.required = true;
+        const note = el("textarea"); note.value = row.instructions || ""; note.maxLength = 2000;
+        const { form, submit } = formSubmit(excluded ? "배정 제외 저장" : "제출기한·작성 안내 저장", control => run(async () => {
+          await rpc(db,"report_assignment_edit",{
+            p_cohort:cohort.id,p_assignment:row.assignment_id,p_due:date.value+"+09:00",p_note:note.value,
+            p_excluded:excluded,p_expected_due:row.due_at,p_expected_note:row.instructions,p_expected_excluded:row.excluded
+          });
+          await fetchBoard(); say("보고서 배정 설정을 저장했습니다.");
+        },control));
+        form.append(field("제출기한 (한국시간)",date),field("작성 안내",note),layout("pr-actions",submit,button("취소",()=>assignmentEditor.replaceChildren())));
+        assignmentEditor.replaceChildren(panel(el("h4",row.title+" · "+(row.individual?row.person_name:"차수 전체")),form));
+        date.focus();
+      }
+      const assignmentPanel = panel(el("h4", "보고서 배정 및 제출기한"),
+        el("p", "차수 전체 또는 개인에게 배정합니다. 작성 기록이 있는 배정은 제외할 수 없으며, 제출기한은 변경할 수 있습니다.", "pr-muted"), form);
+      if (assignments.length) assignmentPanel.append(table(["배정 대상", "보고서", "제출기한", "상태", "관리"], assignments, report =>
+        [report.individual ? report.person_name : "차수 전체", report.title, dateLabel(report.due_at), report.excluded ? "제외" : report.has_work ? "작성 기록 있음" : "배정",
+          Array.isArray(catalog) ? layout("pr-actions",
+            button("기한 수정", () => editAssignment(report)),
+            ...(report.excluded ? [button("배정 복원",()=>editAssignment(report,false))] : !report.has_work ? [button("배정 제외",()=>editAssignment(report,true))] : [])) : "—"]));
+      assignmentPanel.append(assignmentEditor); content.append(assignmentPanel);
       return content;
     }
 
@@ -1218,3 +1310,4 @@
   }
   window.EorapPracticumReview = { mount, create };
 })();
+

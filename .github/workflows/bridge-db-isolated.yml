@@ -64,3 +64,11 @@ jobs:
           docker exec "$FIXTURE_CONTAINER" createdb -U postgres bridge_co_reviewer_fixture
           docker cp backend/eorapshow_practicum_co_reviewers.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_practicum_co_reviewers.sql"
           docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_co_reviewer_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/co-reviewer-test.sql
+
+      - name: Verify institution report catalog and preserve existing work
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$FIXTURE_CONTAINER" createdb -U postgres bridge_report_fixture
+          docker cp backend/eorapshow_practicum_report_catalog.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_practicum_report_catalog.sql"
+          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_report_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/report-catalog-test.sql
