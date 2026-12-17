@@ -122,6 +122,8 @@
   .pr-print-only h1 { text-align: center; margin: 5mm 0 6mm; font-size: 21pt; letter-spacing: .07em; }
 
   .pr-print-only .pr-approval { width: 69mm; margin: 0 0 0 auto; }
+  .pr-print-only .pr-approval[data-columns="4"] { width: 88mm; }
+  .pr-print-only .pr-approval[data-columns="5"] { width: 106mm; }
   .pr-print-only :is(.pr-approval, .pr-print-table) { border-collapse: collapse; table-layout: fixed; }
   .pr-print-only :is(.pr-approval, .pr-print-table) :is(th, td) {
     border: .6pt solid #333;

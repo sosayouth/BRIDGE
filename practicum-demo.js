@@ -8,7 +8,8 @@ export function createDemo(today, diaryMinutes) {
   const diaryFields = [
     { key: "goal", label: "오늘의 목표", required: true },
     { key: "activities", label: "오늘 한 일과 맡은 역할", required: true },
-    { key: "learning", label: "배운 점과 느낀 점", required: true }
+    { key: "learning", label: "배운 점과 느낀 점", required: true },
+    { key: "mentor_interview", label: "지도자 면담 및 피드백 기록 (실습생 작성)", required: false }
   ];
   const reportFields = [
     { key: "overview", label: "기관 운영 개요", required: true },
@@ -91,7 +92,7 @@ export function createDemo(today, diaryMinutes) {
   function save({ p_work: id, p_revision: revision, p_body: body, p_submit: submit }) {
     const work = lookup(id);
     if (!writable(work) || work.revision !== revision) throw new Error("목록을 다시 열어 최신 연습 기록을 확인해 주세요.");
-    if (submit && work.fields.some(field => !body[field.key]?.trim())) throw new Error("필수 항목을 작성해 주세요.");
+    if (submit && work.fields.some(field => field.required && !body[field.key]?.trim())) throw new Error("필수 항목을 작성해 주세요.");
     const savedAt = new Date().toISOString();
     work.draft = structuredClone(body);
     work.revision += 1;

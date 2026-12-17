@@ -143,11 +143,41 @@ test("the practice diary uses the main print template and sign-off fields", () =
   const section = window.EorapPracticum.versionList(demo.db, printedItem, node("p"), demo.person);
   section.children.find(child => child.tagName === "details").children
     .find(child => child.tagName === "button" && child.textContent === "인쇄 / PDF 저장").click();
-  for (const label of ["연습용 청소년센터", "실습기간", "실습일", "실습시간", "제출일", "담당", "부장", "센터장", "8시간"]) {
+  for (const label of ["연습용 청소년센터", "실습기간", "실습일", "실습시간", "제출일", "담당", "부장", "센터장", "8시간", "서명/인"]) {
     assert.ok(printed.includes(label), label);
   }
 });
 
+
+test("manager print output honors independent approval and report-feedback options", () => {
+  function node(tagName) {
+    return {tagName,children:[],textContent:"",setAttribute(){},
+      append(...children){this.children.push(...children);}};
+  }
+  const textOf = value => typeof value==="string"?value:value.textContent+" "+value.children.map(textOf).join(" ");
+  const document={createElement:node};
+  const window={};
+  runInNewContext(read("practicum-ui.js"),{document,window});
+  const ui=window.EorapPracticum;
+  const demo=createDemo();
+  const diary=demo.progress().items.find(work=>work.day&&work.status==="reviewed");
+  const version={...diary.versions[0],body:{...diary.versions[0].body,mentor_interview:"면담에서 배운 점"},
+    feedback:"과거 온라인 지도자 의견"};
+  const diaryPaper=textOf(ui.printDocument(diary,version,demo.person,{showApproval:false}));
+  assert.ok(diaryPaper.includes("면담에서 배운 점"));
+  assert.ok(diaryPaper.includes("서명/인"));
+  assert.ok(!diaryPaper.includes("결재"));
+  assert.ok(!diaryPaper.includes("과거 온라인 지도자 의견"));
+  const custom=textOf(ui.printDocument(diary,version,demo.person,{titles:["담당자","팀장","관장"]}));
+  assert.ok(custom.includes("팀장")&&custom.includes("관장"));
+  assert.ok(!custom.includes("부장"));
+  const report=demo.progress().items.find(work=>!work.day);
+  const reportVersion={number:1,body:{overview:"운영 현황"},feedback:"보고서 지도자 의견"};
+  assert.ok(textOf(ui.printDocument(report,reportVersion,demo.person,{showReportFeedback:true})).includes("보고서 지도자 의견"));
+  const reportPaper=textOf(ui.printDocument(report,reportVersion,demo.person,{showApproval:false,showReportFeedback:false}));
+  assert.ok(!reportPaper.includes("보고서 지도자 의견")&&!reportPaper.includes("결재"));
+  assert.equal(ui.normalizePrintSettings({titles:["a","b","c","d","e","f"]}).titles.length,5);
+});
 
 // Edge-function contract tests: mocked HTTP only, no live accounts or database writes.
 function inviteHarness({ site, responses = [] } = {}) {

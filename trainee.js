@@ -565,7 +565,7 @@
       learning: "배운 점과 느낀 점"
     };
     const fieldLabel = def => (work.day && diaryLabels[def.key]) || def.label;
-    const additional = work.day && work.fields.some(def => !def.required) ? el("details", null, "pr-detail") : null;
+    const additional = work.day && work.fields.some(def => !def.required && def.key !== "mentor_interview") ? el("details", null, "pr-detail") : null;
     if (additional) additional.append(el("summary", "추가 기록(선택)"));
     work.fields.forEach(def => {
       const area = el("textarea");
@@ -574,7 +574,9 @@
       area.addEventListener("input", markChanged);
       controls.set(def.key, area);
       const entry = field(fieldLabel(def) + (def.required ? " *" : ""), area);
-      if (additional && !def.required) {
+      if (work.day && def.key === "mentor_interview") {
+        inputs.append(entry, el("p", "실습지도자와 구두 면담한 내용, 받은 조언 및 앞으로 실천할 사항을 본인이 정리하세요. 면담이 없는 날은 비워 두어도 됩니다.", "pr-muted"));
+      } else if (additional && !def.required) {
         additional.append(entry);
         if (area.value.trim()) additional.open = true;
       } else {
@@ -828,7 +830,7 @@
   async function showObserverPreview(target) {
     let mountDemo;
     try {
-      ({ mountDemo } = await import("./practicum-demo.js?v=4"));
+      ({ mountDemo } = await import("./practicum-demo.js?v=5"));
     } catch {
       target.replaceChildren(panel(el("p", "연습 화면을 불러오지 못했습니다. 새로고침 후 다시 열어 주세요.", "pr-note")));
       return;
