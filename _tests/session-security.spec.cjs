@@ -117,6 +117,12 @@ window.supabase = { createClient(url, publicKey, options = {}) {
       }
       const model = await getDemo();
       if (name === "practicum_home") return { data: [model.person] };
+      if(name==="practicum_shared_list")return {data:[
+        {id:"fixture-pdf",title:"PDF 공지",body:"안내",file_name:"일정.pdf",kind:"notice",audience_all:true,created_at:"2026-12-05T00:00:00Z"},
+        {id:"fixture-hwp",title:"한글 공지",body:"안내",file_name:"양식.hwp",kind:"notice",audience_all:true,created_at:"2026-12-05T00:00:00Z"},
+        {id:"fixture-hwpx",title:"한글 XML 공지",body:"안내",file_name:"양식.hwpx",kind:"notice",audience_all:true,created_at:"2026-12-05T00:00:00Z"}]};
+      if(name==="practicum_shared_file")return {data:args.p_id==="fixture-pdf"?{name:"일정.pdf",type:"application/pdf",data:btoa("%PDF-1.4")}:
+        args.p_id==="fixture-hwp"?{name:"양식.hwp",type:"application/x-hwp",data:"0M8R4KGxGuE="}:{name:"양식.hwpx",type:"application/hwp+zip",data:btoa("PKfixture")}};
       if (name === "practicum_item" && window.__bridgeFixture.itemOffline) return {error:{status:503,message:"synthetic read failure"}};
       if(name==="practicum_item"&&window.__bridgeFixture.saveMode==="submit-read-mismatch"){
         const result=await model.db.rpc(name,args||{});
@@ -709,4 +715,31 @@ test("read-only draft response does not prove an acknowledged submission",async(
   await expect(page.getByText("제출 및 검토 이력",{exact:false}).first()).toBeVisible();
   await expect(page.locator("textarea")).toHaveCount(0);
   expect(await saveCount(page)).toBe(1);
+});
+
+test("shared notices provide native PDF links and download-only Hancom files without sandbox iframe",async({page})=>{
+  await seed(page,["trainee"]);
+  await page.goto("/trainee.html");
+  await page.getByRole("button",{name:"공지·자료실",exact:true}).click();
+  await page.getByText("[전체 기관 공지] PDF 공지",{exact:true}).click();
+  await page.getByRole("button",{name:"첨부 열람 · 일정.pdf"}).click();
+  const open=page.getByRole("link",{name:"PDF 새 탭에서 열기"});
+  await expect(open).toHaveAttribute("target","_blank");
+  await expect(open).toHaveAttribute("rel","noopener noreferrer");
+  const href=await open.getAttribute("href");
+  expect(href).toMatch(/^blob:/);
+  expect(await page.evaluate(async url=>(await fetch(url)).headers.get("content-type"),href)).toBe("application/pdf");
+  await expect(page.locator("details iframe")).toHaveCount(0);
+  await expect(page.getByRole("link",{name:"파일 내려받기"})).toHaveAttribute("download","일정.pdf");
+  await page.getByText("[전체 기관 공지] PDF 공지",{exact:true}).click();
+  await expect(open).toHaveCount(0);
+  for(const [title,file] of [["한글 공지","양식.hwp"],["한글 XML 공지","양식.hwpx"]]){
+    await page.getByText("[전체 기관 공지] "+title,{exact:true}).click();
+    await page.getByRole("button",{name:"첨부 열람 · "+file}).click();
+    const download=page.getByRole("link",{name:"파일 내려받기"});
+    await expect(download).toHaveAttribute("download",file);
+    expect(await page.evaluate(async url=>(await fetch(url)).headers.get("content-type"),await download.getAttribute("href"))).toBe("application/octet-stream");
+    await expect(open).toHaveCount(0);
+    await page.getByText("[전체 기관 공지] "+title,{exact:true}).click();
+  }
 });

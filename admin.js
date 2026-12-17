@@ -248,8 +248,8 @@
       fTitle.querySelector("input").maxLength=120;fBody.querySelector("textarea").maxLength=10000;
       const kind=selectField("구분","kind",all?[["notice","전체 기관 공지"]]:[["notice","공지"],["resource","자료"]],row?.kind||"notice");
       const published=selectField("공유 상태","published",[["false","비공개"],["true","실습생에게 게시"]],String(row?.published||false));
-      const file=el("input");file.type="file";file.accept=".pdf,.png,.jpg,.jpeg,.txt";file.name="attachment";
-      const fileLabel=el("label",undefined,"field");fileLabel.append(el("span","첨부 (PDF·PNG·JPG·TXT, 최대 2MB)"),file);
+      const file=el("input");file.type="file";file.accept=".pdf,.png,.jpg,.jpeg,.txt,.hwp,.hwpx";file.name="attachment";
+      const fileLabel=el("label",undefined,"field");fileLabel.append(el("span","첨부 (PDF·PNG·JPG·TXT·HWP·HWPX, 최대 2MB)"),file);
       const submit=el("button","저장","btn primary");submit.type="submit";
       form.append(el("h3",row?"게시글 수정":"새 공지·자료 등록"),kind,fTitle,fBody,fileLabel,el("p",row?.file_name?"현재 첨부: "+row.file_name+" (새 파일 선택 시 교체)":"개인정보가 포함된 자료는 게시하지 마세요.","muted"),published,submit,button("취소",()=>editor.replaceChildren()));
       form.onsubmit=async event=>{
@@ -260,7 +260,7 @@
           if(attachment){
             if(attachment.size>2097152||attachment.size===0)throw Error("첨부파일은 2MB 이하로 선택해 주세요.");
             const ext=attachment.name.split(".").pop().toLowerCase();
-            type=({pdf:"application/pdf",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",txt:"text/plain"})[ext];
+            type=({pdf:"application/pdf",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",txt:"text/plain",hwp:"application/x-hwp",hwpx:"application/hwp+zip"})[ext];
             if(!type)throw Error("지원되는 첨부 형식을 선택해 주세요.");
             data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=reject;reader.readAsDataURL(attachment);});
           }
