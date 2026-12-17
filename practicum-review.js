@@ -1237,7 +1237,7 @@
           el("p", "기관 공통 설정입니다. 제외한 양식은 신규 배정 목록에서 숨겨집니다. 이미 배정한 보고서는 아래 배정 내역에서 별도로 관리합니다.", "pr-muted"),
           button("보고서 양식 추가", () => edit(null), true));
         if (catalog.length) list.append(table(["순서", "양식", "상태", "관리"], catalog, row => {
-          const order = input("number", String(row.position));
+          const order = input("number", String(row.sort_order));
           order.min = "1"; order.max = "10000"; order.step = "1";
           order.setAttribute("aria-label", row.title + " 표시 순서");
           return [layout("pr-actions", order, button("순서 저장", event => {

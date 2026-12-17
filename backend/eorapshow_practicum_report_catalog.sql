@@ -8,24 +8,24 @@ create table private.practicum_report_catalog (
   family text not null,
   template_code text not null references private.practicum_templates(code),
   enabled boolean not null default true,
-  position integer not null check(position between 1 and 10000),
+  sort_order integer not null check(sort_order between 1 and 10000),
   revision integer not null default 1 check(revision>0),
   primary key(institution_id,family)
 );
 alter table private.practicum_report_catalog enable row level security;
 revoke all on private.practicum_report_catalog from public, anon, authenticated;
 create function private.practicum_report_list(p_org text)
-returns table(family text,code text,title text,fields jsonb,enabled boolean,position integer,revision integer,is_default boolean)
+returns table(family text,code text,title text,fields jsonb,enabled boolean,sort_order integer,revision integer,is_default boolean)
 language sql stable set search_path='' as $$
   select f.code,coalesce(c.template_code,f.code),v.title,v.fields,coalesce(c.enabled,true),
-    coalesce(c.position,coalesce(array_position(array['institution','community','policy','plan','midterm','final'],f.code),100)*10),
+    coalesce(c.sort_order,coalesce(array_position(array['institution','community','policy','plan','midterm','final'],f.code),100)*10),
     coalesce(c.revision,0),true
   from private.practicum_templates f
   left join private.practicum_report_catalog c on c.institution_id=p_org and c.family=f.code
   join private.practicum_templates v on v.code=coalesce(c.template_code,f.code)
   where f.institution_id is null and f.code<>'diary'
   union all
-  select c.family,v.code,v.title,v.fields,c.enabled,c.position,c.revision,false
+  select c.family,v.code,v.title,v.fields,c.enabled,c.sort_order,c.revision,false
   from private.practicum_report_catalog c join private.practicum_templates v on v.code=c.template_code
   where c.institution_id=p_org and v.institution_id=p_org
     and not exists(select 1 from private.practicum_templates f where f.code=c.family and f.institution_id is null)
@@ -42,12 +42,12 @@ begin
   if p_action='add' then
     if (select count(*) from private.practicum_report_list(org))>=100 then raise exception '양식은 최대 100개입니다.'; end if;
     new_family:='custom_'||replace(gen_random_uuid()::text,'-','');
-    new_pos:=coalesce((select max(position)+10 from private.practicum_report_list(org)),10);
+    new_pos:=coalesce((select max(sort_order)+10 from private.practicum_report_list(org)),10);
     new_enabled:=true;
   else
     select * into old from private.practicum_report_list(org) where family=p_family;
     if not found or old.revision is distinct from p_expected then raise exception '양식이 변경되었습니다. 새로고침 후 다시 시도해 주세요.' using errcode='40001'; end if;
-    new_family:=old.family; new_code:=old.code; new_pos:=old.position; new_enabled:=old.enabled;
+    new_family:=old.family; new_code:=old.code; new_pos:=old.sort_order; new_enabled:=old.enabled;
   end if;
   if p_action in ('add','edit') then
     if p_title is null or length(trim(p_title)) not between 1 and 120 or jsonb_typeof(p_fields) is distinct from 'array' then raise exception '제목과 작성 항목을 확인해 주세요.'; end if;
@@ -68,10 +68,10 @@ begin
     if p_position is null or p_position not between 1 and 10000 then raise exception '순서를 확인해 주세요.'; end if;
     new_pos:=p_position;
   end if;
-  insert into private.practicum_report_catalog(institution_id,family,template_code,enabled,position)
+  insert into private.practicum_report_catalog(institution_id,family,template_code,enabled,sort_order)
     values(org,new_family,new_code,new_enabled,new_pos)
     on conflict(institution_id,family) do update set template_code=excluded.template_code,enabled=excluded.enabled,
-      position=excluded.position,revision=practicum_report_catalog.revision+1;
+      sort_order=excluded.sort_order,revision=practicum_report_catalog.revision+1;
   perform private.practicum_log(p_action,'practicum_report_catalog',new_family,org);
 end
 $$;
@@ -169,8 +169,8 @@ begin
         ((s.institution_id=org and s.role in ('institution_admin','instructor'))
           or (s.user_id=(select auth.uid()) and s.role in ('super_admin','foundation_admin'))))
       else '[]'::jsonb end,
-    'templates',case when manager then (select coalesce(jsonb_agg(jsonb_build_object('code',f.code,'title',f.title) order by f.position,f.family),'[]'::jsonb) from private.practicum_report_list(org) f where f.enabled) else '[]'::jsonb end,
-    'report_catalog',case when manager then (select coalesce(jsonb_agg(to_jsonb(f) order by f.position,f.family),'[]'::jsonb) from private.practicum_report_list(org) f) else '[]'::jsonb end,
+    'templates',case when manager then (select coalesce(jsonb_agg(jsonb_build_object('code',f.code,'title',f.title) order by f.sort_order,f.family),'[]'::jsonb) from private.practicum_report_list(org) f where f.enabled) else '[]'::jsonb end,
+    'report_catalog',case when manager then (select coalesce(jsonb_agg(to_jsonb(f) order by f.sort_order,f.family),'[]'::jsonb) from private.practicum_report_list(org) f) else '[]'::jsonb end,
     'days',case when manager then (select coalesce(jsonb_agg(jsonb_build_object(
       'day',d.practice_date,'due_at',d.due_at,'cancelled',d.cancelled) order by d.practice_date),'[]'::jsonb)
       from private.practicum_days d where d.cohort_id=p_cohort) else '[]'::jsonb end,
