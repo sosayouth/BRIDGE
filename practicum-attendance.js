@@ -11,7 +11,7 @@
     if (control) control.disabled = true;
     message(notice, "");
     try { await task(); }
-    catch (error) { message(notice, error.message || "출석 기록을 처리하지 못했습니다. 다시 시도해 주세요.", true); }
+    catch (error) { message(notice, error.message || "입실 기록을 처리하지 못했습니다. 다시 시도해 주세요.", true); }
     finally { if (control) control.disabled = false; }
   }
 
@@ -24,9 +24,10 @@
     const results = await Promise.allSettled(memberships.map(member => getStatus(db, member.id)));
     const selected = results.findIndex((result, i) =>
       result.value?.can_check && reader?.pending(memberships[i].id, result.value.day));
+    const home = results.findIndex(result => result.value?.can_check && result.value?.home_tag);
     const available = results.findIndex(result => result.value?.can_check);
     const matching = results.findIndex(result => result.value?.matched_tag);
-    return memberships[selected] ?? memberships[available] ?? memberships[Math.max(0, matching)];
+    return memberships[selected] ?? memberships[home] ?? memberships[available] ?? memberships[Math.max(0, matching)];
   }
 
   function correctionForm({ db, person, day, row, staff, canEdit, onSaved }) {
@@ -34,7 +35,7 @@
     const pending = row.history.find(change => change.status === "pending");
     const details = el("details", null, "pr-detail pr-attendance-correction");
     const title = pending ? (staff ? "수정 요청 확인" : "수정 요청 확인 중")
-      : canEdit ? (staff ? "기록 수정" : "출석 기록 수정 요청") : "수정 기록";
+      : canEdit ? (staff ? "기록 수정" : "입실 기록 수정 요청") : "수정 기록";
     details.append(el("summary", title));
 
     const history = el("ul", null, "pr-attendance-history");
@@ -58,7 +59,7 @@
     reason.maxLength = 500;
     async function save(action, control) {
       await run(async () => {
-        if (!pending && !start.value && !end.value) throw new Error("수정할 출석 또는 종료 시각을 입력해 주세요.");
+        if (!pending && !start.value && !end.value) throw new Error("수정할 입실 또는 퇴실 시각을 입력해 주세요.");
         if (action !== "approve" && !reason.value.trim()) throw new Error("수정 사유를 입력해 주세요.");
         const updated = await rpc(db, "attendance_adjust", {
           p_person: person, p_day: day, p_revision: row.revision, p_action: action,
@@ -76,7 +77,7 @@
           button("수정 반려", event => save("reject", event.currentTarget))), notice);
     } else {
       details.append(el("p", "수정할 시각만 입력해 주세요. 비워 둔 시각은 기존 기록을 사용합니다.", "pr-muted"),
-        layout("pr-grid", field("바꿀 출석 시각", start), field("바꿀 퇴근 시각", end)),
+        layout("pr-grid", field("바꿀 입실 시각", start), field("바꿀 퇴실 시각", end)),
         field("수정 사유 (필수)", reason),
         button(staff ? "수정 내용 저장" : "수정 요청 보내기", event => save(staff ? "manual" : "request", event.currentTarget), true),
         notice);
@@ -88,7 +89,7 @@
     const card = panel();
     card.classList.add("pr-attendance-card");
     card.hidden = true;
-    const title = todayView ? "오늘 출석" : "출석 기록";
+    const title = todayView ? "오늘 입실·퇴실" : "입실·퇴실 기록";
     const notice = el("p");
     const body = el("div");
     card.append(el(todayView ? "h2" : "h3", title), body, notice);
@@ -104,7 +105,7 @@
 
     function scan(status, kind, resume = null) {
       if (!reader) {
-        message(notice, "출석 화면을 새로고침한 뒤 다시 시도해 주세요.", true);
+        message(notice, "입실 화면을 새로고침한 뒤 다시 시도해 주세요.", true);
         return;
       }
       const alreadyLinked = reader.isLinked(person);
@@ -126,7 +127,7 @@
           }
           draw(recorded);
           const time = kind === "in" ? recorded.entry.start_time : recorded.entry.end_time;
-          message(notice, time + (kind === "in" ? " 출석 완료" : " 퇴근 완료") +
+          message(notice, time + (kind === "in" ? " 입실 완료" : " 퇴실 완료") +
             (!alreadyLinked && reader.isLinked(person) ? " · 이 휴대전화 브라우저 연결 완료" : ""));
         },
         onExternal: () => refresh().catch(error => message(notice, error.message, true))
@@ -138,42 +139,51 @@
         const content = renderFooter(status);
         footer.replaceChildren(...(content ? [content] : []));
       }
-      card.hidden = !(status.configured || (todayView && tag));
+      card.hidden = !todayView && !status.configured;
       if (card.hidden) return;
       if (!status.available) {
-        body.replaceChildren(el("p", "등록된 실습일과 차수의 출석 사용 여부를 담당자에게 확인해 주세요.", "pr-muted"));
+        const reason = status.scheduled_day === false ? "오늘은 등록된 실습일이 아닙니다."
+          : status.enabled === false ? "이 차수의 입실·퇴실 기능이 활성화되지 않았습니다."
+          : "현재 입실·퇴실을 기록할 수 없습니다.";
+        const disabled = ["입실하기", "퇴실하기"].map(label => { const b = button(label, () => {}); b.disabled = true; return b; });
+        body.replaceChildren(el("strong", reason), el("p", "등록된 실습일에 NFC·QR 인증 후 입실·퇴실할 수 있습니다.", "pr-muted"),
+          ...(todayView ? [layout("pr-row", ...disabled)] : []));
         return;
       }
 
       const row = status.entry;
       const marks = layout("pr-grid",
-        layout("pr-stat", el("span", "출석"), el("strong", row.start_time || "미기록")),
-        layout("pr-stat", el("span", todayView ? "퇴근" : "실습 종료"), el("strong", row.end_time || "미기록")));
+        layout("pr-stat", el("span", "입실"), el("strong", row.start_time || "미기록"), ...(row.checkin_institution ? [el("small", row.checkin_institution)] : [])),
+        layout("pr-stat", el("span", "퇴실"), el("strong", row.end_time || "미기록"), ...(row.checkout_institution ? [el("small", row.checkout_institution)] : [])));
       const actions = layout("pr-row pr-attendance-actions");
       body.replaceChildren(el("p", status.day + " · 예정 " + status.starts + "–" + status.ends +
         " · 기본 휴게 " + status.break_minutes + "분", "pr-muted"), marks, actions);
 
       if (todayView) {
-        for (const [kind, label] of [["in", "출석하기"], ["out", "퇴근하기"]]) {
-          const ready = canRecord(status, kind);
+        for (const [kind, label] of [["in", "입실하기"], ["out", "퇴실하기"]]) {
+          const ready = !!tag && status.can_check && canRecord(status, kind);
           const action = button(label, () => scan(status, kind), ready);
           action.disabled = !ready;
           actions.append(action);
         }
-        if (tag && !status.matched_tag) {
-          body.append(el("p", "선택한 차수의 소속 기관에서 안내한 NFC 태그나 QR을 읽어 주세요.", "pr-muted"));
+        if (!tag || !status.matched_tag) {
+          body.append(el("p", "NFC·QR 인증 없이는 입실·퇴실할 수 없습니다. 등록된 실습기관의 NFC 태그 또는 QR을 읽어 주세요.", "pr-muted"));
+          const kind = row.start_time ? "out" : "in";
+          if (canRecord(status, kind)) actions.append(button("NFC·QR 인증", () => scan(status, kind), true));
+        } else if (status.tag_institution) {
+          body.append(el("p", "인증 기관: " + status.tag_institution, "pr-muted"));
         } else if (status.can_record && !row.start_time) {
-          body.append(el("p", "출석을 기록하면 퇴근하기 버튼을 사용할 수 있습니다.", "pr-muted"));
+          body.append(el("p", "입실을 기록하면 퇴실하기 버튼을 사용할 수 있습니다.", "pr-muted"));
         } else if (!status.can_record && (!row.start_time || !row.end_time)) {
-          body.append(el("p", "차수의 출석 사용 여부를 시설 담당자에게 확인해 주세요.", "pr-muted"));
+          body.append(el("p", "차수의 입실 사용 여부를 시설 담당자에게 확인해 주세요.", "pr-muted"));
         }
       }
       if (row.start_time && row.end_time) {
         if (openDiary) actions.append(button("오늘 실습일지 열기", event =>
           openDiary(event, { day: status.day, start: row.start_time, end: row.end_time })));
-        if (importTimes) actions.append(button("출석 기록 불러오기", () => {
+        if (importTimes) actions.append(button("입실·퇴실 기록 불러오기", () => {
           importTimes(row.start_time, row.end_time, status.break_minutes);
-          message(notice, "출석·종료 시각을 일지에 입력했습니다. 실제 휴게시간을 확인해 주세요.");
+          message(notice, "입실·퇴실 시각을 일지에 입력했습니다. 실제 휴게시간을 확인해 주세요.");
         }, true));
       }
       body.append(...correctionForm({
@@ -191,8 +201,8 @@
     refresh().catch(error => {
       if (!tagFromUrl && !card.isConnected) return;
       card.hidden = false;
-      message(notice, error.message || "출석 기록을 불러오지 못했습니다.", true);
-      body.replaceChildren(button("출석 정보 다시 불러오기", event => run(refresh, event.currentTarget, notice)));
+      message(notice, error.message || "입실 기록을 불러오지 못했습니다.", true);
+      body.replaceChildren(button("입실 정보 다시 불러오기", event => run(refresh, event.currentTarget, notice)));
     });
     return card;
   }
@@ -204,11 +214,11 @@
     const missingEnd = !!row.start_time && !row.end_time && (day < today || now >= ends);
     const exceptions = [];
     if (corrections) exceptions.push("수정 요청");
-    if (missingStart) exceptions.push("출석 미기록");
+    if (missingStart) exceptions.push("입실 미기록");
     if (row.start_time && row.start_time > starts) exceptions.push("지각");
     if (row.end_time && row.end_time < ends) exceptions.push("조기 종료");
-    if (missingEnd) exceptions.push("퇴근 미기록");
-    const routine = row.end_time ? "기록 완료" : row.start_time ? "실습 중" : "출석 예정";
+    if (missingEnd) exceptions.push("퇴실 미기록");
+    const routine = row.end_time ? "기록 완료" : row.start_time ? "실습 중" : "입실 예정";
     return {
       label: exceptions.length ? exceptions.join(" · ") : routine,
       needsReview: exceptions.length > 0, missing: missingStart || missingEnd, corrections
@@ -225,12 +235,12 @@
     const QRCode = await loadQrCode();
     const code = el("div", null, "pr-attendance-qr");
     code.setAttribute("role", "img");
-    code.setAttribute("aria-label", "어랍쇼 출석 기록 QR");
+    code.setAttribute("aria-label", "어랍쇼 입실 기록 QR");
     new QRCode(code, { text: url, width: 256, height: 256, colorDark: "#000000", colorLight: "#ffffff",
       correctLevel: QRCode.CorrectLevel.M });
-    const block = layout("pr-attendance-sign", el("h1", "어랍쇼 실습 출석"),
+    const block = layout("pr-attendance-sign", el("h1", "어랍쇼 실습 입실·퇴실"),
       ...(institution ? [el("p", institution)] : []), code,
-      el("p", "휴대전화로 QR을 읽고 출석 또는 실습 종료를 선택해 주세요."), el("p", url, "pr-attendance-url"));
+      el("p", "휴대전화로 QR을 읽고 입실 또는 퇴실을 선택해 주세요."), el("p", url, "pr-attendance-url"));
     showPrint(layout("pr-print-only", block));
   }
 
@@ -243,7 +253,7 @@
   function printReport(report, cohort, table) {
     const audit = auditReport(report, cohort);
     const outputRows = report.rows.map((row, index) => ({ ...row, auditRow: audit.rows[index] }));
-    const record = table(["실습일", "출석", "실습 종료", "검토 완료 일지시간", "대조"], outputRows,
+    const record = table(["실습일", "입실", "퇴실", "검토 완료 일지시간", "대조"], outputRows,
       row => [
         row.day, row.entry?.start_time || "미기록", row.entry?.end_time || "미기록",
         row.minutes == null ? "검토 전" : formatMinutes(row.minutes),
@@ -286,10 +296,10 @@
       const enabled = input("checkbox");
       enabled.checked = data.enabled;
       const form = el("form");
-      const save = el("button", isDefault ? "차수 출석 설정 저장" : "선택한 날짜의 시간 저장", "pr-btn pr-primary");
+      const save = el("button", isDefault ? "차수 입실·퇴실 설정 저장" : "선택한 날짜의 시간 저장", "pr-btn pr-primary");
       save.type = "submit";
       const checkbox = el("label", null, "pr-row");
-      checkbox.append(enabled, el("span", "이 차수에서 출석 사용"));
+      checkbox.append(enabled, el("span", "이 차수에서 입실·퇴실 사용"));
 
       form.addEventListener("submit", event => {
         event.preventDefault();
@@ -304,10 +314,10 @@
           } else {
             await read(selection.day);
           }
-          message(notice, isDefault ? "차수의 출석 설정을 저장했습니다." : "선택한 날짜의 시간을 저장했습니다.");
+          message(notice, isDefault ? "차수의 입실 설정을 저장했습니다." : "선택한 날짜의 시간을 저장했습니다.");
         }, save, notice);
       });
-      form.append(layout("pr-grid", field("예정 출석 (한국시간)", start), field("예정 종료 (한국시간)", end),
+      form.append(layout("pr-grid", field("예정 입실 (한국시간)", start), field("예정 퇴실 (한국시간)", end),
         field("기본 휴게시간 (분)", rest)), ...(isDefault ? [checkbox] : []), save);
       return form;
     }
@@ -337,7 +347,7 @@
       const date = select(data.days.map(day => [day, day]), chosenDay);
       date.addEventListener("change", () => run(() => read(date.value), date, notice));
       const filter = select([["", "모든 기록"], ["needsReview", "확인 필요한 기록만 보기"],
-        ["missing", "출석·퇴근 미기록"], ["corrections", "출석 기록 수정 요청"]], selection.task);
+        ["missing", "입실·퇴실 미기록"], ["corrections", "입실 기록 수정 요청"]], selection.task);
       const list = el("div");
 
       function drawList() {
@@ -349,8 +359,8 @@
           if (actual === effective) return effective || "—";
           return layout("", el("strong", effective || "—"), el("small", "태그 기록 " + (actual || "—"), "pr-muted"));
         };
-        list.replaceChildren(rows.length ? table(["실습생", "출석", "실습 종료", "상태", "인정시간", "수정 요청"], rows, row => [
-          row.name, captured(row.raw_start, row.start_time), captured(row.raw_end, row.end_time),
+        list.replaceChildren(rows.length ? table(["실습생", "입실", "퇴실", "상태", "인정시간", "수정 요청"], rows, row => [
+          row.name, layout("", captured(row.raw_start, row.start_time), ...(row.checkin_institution ? [el("small", row.checkin_institution, "pr-muted")] : [])), layout("", captured(row.raw_end, row.end_time), ...(row.checkout_institution ? [el("small", row.checkout_institution, "pr-muted")] : [])),
           row.status.label, row.minutes == null ? "검토 전" : formatMinutes(row.minutes),
           layout("", ...correctionForm({ db, person: row.id, day: chosenDay, row, staff: true,
             canEdit: data.day <= data.today, onSaved(entry, text) {
@@ -362,14 +372,14 @@
               message(notice, text);
             }
           }))
-        ]) : el("p", "조회 조건에 해당하는 출석 기록이 없습니다.", "pr-muted"));
+        ]) : el("p", "조회 조건에 해당하는 입실 기록이 없습니다.", "pr-muted"));
       }
 
       filter.addEventListener("change", drawList);
       drawList();
       const override = el("details", null, "pr-detail");
       override.append(el("summary", "선택한 날짜의 예정 시각 변경"), scheduleForm(data.day));
-      return panel(el("h3", "날짜별 출석·퇴근 기록"),
+      return panel(el("h3", "날짜별 입실·퇴실 기록"),
         layout("pr-grid", field("실습일", date), field("기록 상태", filter),
           button("현황 새로고침", event => run(() => read(chosenDay), event.currentTarget, notice))),
         el("p", "예정 " + data.day_starts + "–" + data.day_ends + " · 기본 휴게 " + data.day_break_minutes + "분", "pr-muted"),
@@ -420,16 +430,16 @@
       setup.open = !data.enabled;
       setup.append(el("summary", "차수 기본 시간과 사용 설정"),
         el("p", data.active_from ? data.active_from + "부터 적용 · " + (data.enabled ? "사용 중" : "사용 중지")
-          : "출석을 사용하도록 저장한 날부터 등록된 실습일에 적용합니다.", "pr-muted"), scheduleForm(null));
-      const settings = [panel(el("h3", "NFC 출석 설정"), setup), ...(data.tag ? [tagPanel()] : [])];
+          : "입실을 사용하도록 저장한 날부터 등록된 실습일에 적용합니다.", "pr-muted"), scheduleForm(null));
+      const settings = [panel(el("h3", "NFC·QR 입실·퇴실 설정"), setup), ...(data.tag ? [tagPanel()] : [])];
       const overview = data.available ? attendanceTable() : panel(el("p",
-        data.active_from ? "출석 설정이 적용되는 실습일이 없습니다. ‘실습일·일지 마감’에서 날짜를 확인해 주세요."
-          : "차수에서 출석 사용을 저장하면 실습일별 기록을 확인할 수 있습니다.", "pr-muted"));
+        data.active_from ? "입실 설정이 적용되는 실습일이 없습니다. ‘실습일·일지 마감’에서 날짜를 확인해 주세요."
+          : "차수에서 입실 사용을 저장하면 실습일별 기록을 확인할 수 있습니다.", "pr-muted"));
       area.replaceChildren(...(showListFirst ? [overview, ...settings] : [...settings, overview]),
         ...(data.active_from && roster.length ? [reportPanel()] : []));
     }
 
-    area.append(el("p", "출석·퇴근 기록을 불러오고 있습니다.", "pr-muted"));
+    area.append(el("p", "입실·퇴실 기록을 불러오고 있습니다.", "pr-muted"));
     read(selection.day).catch(error => {
       message(notice, error.message, true);
       area.replaceChildren(button("다시 불러오기", event => run(() => read(selection.day), event.currentTarget, notice)));

@@ -602,7 +602,7 @@
       showDuration();
       inputs.append(el("h3", "실습시간"), layout("pr-grid", ...fields), total);
       if (filledFromAttendance) {
-        inputs.append(el("p", "출석 기록으로 빈 시각을 채웠습니다. 실제 휴게시간을 확인해 주세요.", "pr-muted"));
+        inputs.append(el("p", "입실·퇴실 기록으로 빈 시각을 채웠습니다. 실제 휴게시간을 확인해 주세요.", "pr-muted"));
         markChanged();
       }
       if (attendance) attendanceRecord = attendance.studentPanel({

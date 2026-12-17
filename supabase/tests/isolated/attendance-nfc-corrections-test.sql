@@ -24,12 +24,18 @@ SELECT fixture.assert(
     '77777777-7777-4777-8777-777777777777')->>'can_check')='true',
   'own institution QR/NFC tag permits current-day check in'
 );
+SELECT fixture.assert(
+ (private.practicum_attendance_status('55555555-5555-4555-8555-555555555555',
+ timezone('Asia/Seoul',statement_timestamp())::date,'88888888-8888-4888-8888-888888888888')->>'can_check')='true',
+ 'registered other institution tag permits joint training');
 SELECT fixture.expect_error($cmd$
-  SELECT private.practicum_attendance_stamp(
-    '55555555-5555-4555-8555-555555555555',
-    '88888888-8888-4888-8888-888888888888',
-    timezone('Asia/Seoul',statement_timestamp())::date,'in')
-$cmd$,'42501','other institution NFC tag rejected');
+ SELECT private.practicum_attendance_stamp('55555555-5555-4555-8555-555555555555',
+ '99999999-9999-4999-8999-999999999999',timezone('Asia/Seoul',statement_timestamp())::date,'in')
+$cmd$,'42501','unregistered tag rejected');
+SELECT fixture.expect_error($cmd$
+ SELECT private.practicum_attendance_stamp('55555555-5555-4555-8555-555555555555',
+ NULL,timezone('Asia/Seoul',statement_timestamp())::date,'in')
+$cmd$,'42501','missing tag rejected');
 SELECT fixture.expect_error($cmd$
   SELECT private.practicum_attendance_stamp(
     '66666666-6666-4666-8666-666666666666',
@@ -57,10 +63,10 @@ $cmd$,NULL,'check out before check in rejected');
 
 SELECT private.practicum_attendance_stamp(
  '55555555-5555-4555-8555-555555555555',
- '77777777-7777-4777-8777-777777777777',
+ '88888888-8888-4888-8888-888888888888',
  timezone('Asia/Seoul',statement_timestamp())::date,'in');
 SELECT fixture.assert(
- (SELECT a.revision=1 AND a.checked_in IS NOT NULL AND a.checked_out IS NULL
+ (SELECT a.revision=1 AND a.checked_in IS NOT NULL AND a.checked_out IS NULL AND a.checkin_institution_id='B'
   FROM private.practicum_attendance a
   WHERE person_id='55555555-5555-4555-8555-555555555555'
     AND practice_date=timezone('Asia/Seoul',statement_timestamp())::date),
@@ -72,7 +78,7 @@ SELECT private.practicum_attendance_stamp(
  '77777777-7777-4777-8777-777777777777',
  timezone('Asia/Seoul',statement_timestamp())::date,'in');
 SELECT fixture.assert(
- (SELECT a.revision=1 FROM private.practicum_attendance a
+ (SELECT a.revision=1 AND a.checkin_institution_id='B' FROM private.practicum_attendance a
   WHERE person_id='55555555-5555-4555-8555-555555555555'
     AND practice_date=timezone('Asia/Seoul',statement_timestamp())::date),
  'duplicate NFC/QR scan is idempotent'

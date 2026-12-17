@@ -24,13 +24,17 @@ begin
   select * into plan from private.practicum_attendance_plan(learner.cohort_id, chosen);
   has_plan := found;
   select exists (select 1 from private.practicum_attendance_tags a
-    where a.institution_id = learner.institution_id and a.tag = p_tag) into matches_tag;
+    where a.tag = p_tag) into matches_tag;
   may_write := private.practicum_owner(p_person, true);
   may_record := has_plan and coalesce(setting.enabled, false) and chosen = local_now::date and may_write;
   entry := private.practicum_attendance_row(learner.cohort_id, p_person, chosen);
   return jsonb_build_object(
     'configured', coalesce(setting.enabled, false) or has_plan, 'available', has_plan, 'day', chosen,
-    'matched_tag', matches_tag, 'is_today', chosen = local_now::date,
+    'matched_tag', matches_tag,
+    'home_tag', exists(select 1 from private.practicum_attendance_tags a where a.tag=p_tag and a.institution_id=learner.institution_id),
+    'tag_institution', (select i.name from private.practicum_attendance_tags a join public.institutions i on i.id=a.institution_id where a.tag=p_tag),
+    'enabled', coalesce(setting.enabled,false),
+    'scheduled_day', exists(select 1 from private.practicum_days d where d.cohort_id=learner.cohort_id and d.practice_date=chosen and not d.cancelled), 'is_today', chosen = local_now::date,
     'can_record', may_record,
     'can_check', may_record and matches_tag,
     'can_request', has_plan and chosen <= local_now::date and may_write

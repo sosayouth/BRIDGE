@@ -238,7 +238,7 @@ test("Colorful guide uses distinct stage and form accents with visible labels",a
 test("R7 grouped task menus show unique pastel backgrounds, dark labels, icons and accessible selected state",async({page})=>{
   await page.goto("/admin.html?mode=observer",{waitUntil:"domcontentloaded"});
   await expect(page.getByRole("heading",{name:"검증 기관 둘",exact:true})).toBeVisible();
-  const names=[["overview","차수 운영현황"],["attendance","출석·퇴근 기록"],["progress","일지·보고서 검토"],["access","실습생 등록·계정"]];
+  const names=[["overview","차수 운영현황"],["attendance","입실·퇴실 기록"],["progress","일지·보고서 검토"],["access","실습생 등록·계정"]];
   await page.evaluate(names=>{
     const ui=window.EorapPracticum,nav=ui.el("nav",null,"pr-nav bridge-grouped-nav");
     nav.id="r7-menu-fixture";

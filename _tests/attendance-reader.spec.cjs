@@ -77,5 +77,30 @@ test("remembered browser connection is a convenience hint, never inferred from a
 
 test("trainee page references hardened reader script revision",()=>{
   const html=fs.readFileSync(path.resolve(__dirname,"..","trainee.html"),"utf8");
-  assert.match(html,/practicum-attendance-reader\.js\?v=3/);
+  assert.match(html,/practicum-attendance-reader\.js\?v=4/);
+});
+
+
+test("normal session shows disabled entry and exit until tag authentication", async()=> {
+  const make=(tag,text)=>({tag,text,children:[],classList:{add(){}},append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items},hidden:false,isConnected:true});
+  const el=(tag,text)=>make(tag,text);
+  const layout=(cls,...items)=>{const node=make("div");node.append(...items);return node};
+  const button=(label,handler)=>Object.assign(make("button",label),{handler,disabled:false});
+  const status={configured:true,available:true,enabled:true,scheduled_day:true,can_record:true,can_check:false,entry:{start_time:null,end_time:null,history:[]},day:"2026-12-17"};
+  const window={EorapPracticum:{el,layout,button,panel:()=>make("section"),message(){},rpc:async()=>status},EorapAttendanceReader:{parseTag:()=>null}};
+  const source=fs.readFileSync(path.resolve(__dirname,"..","practicum-attendance.js"),"utf8");
+  vm.runInNewContext(source,{window,location:{href:base},URLSearchParams,URL});
+  const card=window.EorapPracticumAttendance.studentPanel({db:{},person:"fixture",todayView:true});
+  await new Promise(resolve=>setImmediate(resolve));
+  const all=node=>[node,...(node.children||[]).flatMap(all)];
+  assert.equal(card.hidden,false);
+  assert.equal(all(card).find(x=>x.text==="입실하기").disabled,true);
+  assert.equal(all(card).find(x=>x.text==="퇴실하기").disabled,true);
+  assert.ok(all(card).find(x=>x.text==="NFC·QR 인증"));
+  status.available=false;status.scheduled_day=false;status.configured=false;status.can_record=false;
+  const off=window.EorapPracticumAttendance.studentPanel({db:{},person:"fixture",todayView:true});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(off.hidden,false);
+  assert.ok(all(off).find(x=>x.text==="오늘은 등록된 실습일이 아닙니다."));
+  assert.equal(all(off).find(x=>x.text==="입실하기").disabled,true);
 });

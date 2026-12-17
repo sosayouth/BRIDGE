@@ -80,7 +80,7 @@
 
   function open({ person, day, kind, arrivalTag = null, resume = null, save, onSaved, onExternal }) {
     if (activeDialog?.open) return;
-    const action = kind === "in" ? "출석하기" : "퇴근하기";
+    const action = kind === "in" ? "입실하기" : "퇴실하기";
     const dialog = el("dialog", null, "pr-attendance-reader");
     const heading = el("h2", action);
     heading.id = "pr-attendance-reader-title-" + ++dialogNumber;
@@ -89,10 +89,10 @@
     const notice = el("p");
     notice.hidden = true;
     const video = el("video", null, "pr-attendance-camera");
-    video.setAttribute("aria-label", "출석용 QR 카메라");
+    video.setAttribute("aria-label", "입실용 QR 카메라");
     video.playsInline = video.muted = true;
     video.hidden = true;
-    const back = button("오늘 출석으로 돌아가기", () => dialog.close());
+    const back = button("오늘 입실·퇴실로 돌아가기", () => dialog.close());
     const nfcButton = button("NFC 읽기", readNfc, true);
     const qrButton = button("QR 읽기", readQr);
     const arrival = arrivalTag ? button("읽은 태그로 기록", () => record(arrivalTag), true) : null;
@@ -148,7 +148,7 @@
       const other = read(pendingKey);
       if (other && other.expires > Date.now() && other.id !== intent.id && intent.expires) {
         stop();
-        message(notice, "다른 출석 화면이 열렸습니다. 오늘 출석 화면에서 다시 선택해 주세요.", true);
+        message(notice, "다른 입실 화면이 열렸습니다. 오늘 입실·퇴실 화면에서 다시 선택해 주세요.", true);
         return;
       }
       stop();
@@ -180,7 +180,7 @@
             .filter(item => item.recordType === "url" || item.recordType === "absolute-url")
             .map(item => item.data && parseTag(new TextDecoder().decode(item.data))).find(Boolean);
           if (tag) record(tag);
-          else message(notice, "안내데스크의 어랍쇼 출석 태그를 읽어 주세요.", true);
+          else message(notice, "안내데스크의 어랍쇼 입실 태그를 읽어 주세요.", true);
         }, { signal });
         reader.addEventListener("readingerror", () => {
           if (!signal.aborted) message(notice, "태그를 다시 대거나 QR 읽기를 선택해 주세요.", true);
@@ -217,7 +217,7 @@
               if (signal.aborted) return;
               const tag = codes.map(code => parseTag(code.rawValue)).find(Boolean);
               if (tag) { record(tag); return; }
-              if (codes.length) message(notice, "안내데스크의 어랍쇼 출석용 QR을 읽어 주세요.", true);
+              if (codes.length) message(notice, "안내데스크의 어랍쇼 입실용 QR을 읽어 주세요.", true);
             }
             scanTimer = setTimeout(scanFrame, 180);
           } catch {

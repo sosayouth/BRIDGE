@@ -165,7 +165,7 @@
       const daily = [["progress", "일지·보고서 검토"]];
       if (state.board.can_manage) {
         daily.unshift(["overview", "차수 운영현황"]);
-        if (attendance) daily.splice(1,0,["attendance","출석·퇴근 기록"]);
+        if (attendance) daily.splice(1,0,["attendance","입실·퇴실 기록"]);
         daily.push(["access","실습생 등록·계정"]);
       }
       const settings = state.board.can_manage ? [["prepare","실습 준비"],["calendar","실습일·일지 마감"],["reports","보고서 양식과 제출기한"]] : [];
@@ -240,7 +240,7 @@
                 detail.append(section);
               }
               detail.append(el("h3", "출결 기록"));
-              detail.append(data.attendance.length ? table(["실습일","출석","퇴근","정정 출석","정정 퇴근"], data.attendance,
+              detail.append(data.attendance.length ? table(["실습일","입실","퇴실","정정 입실","정정 퇴실"], data.attendance,
                 row => [row.day,dateLabel(row.checked_in),dateLabel(row.checked_out),row.corrected_in || "—",row.corrected_out || "—"])
                 : el("p", "보관된 출결 기록이 없습니다.", "pr-muted"));
               detail.focus();
