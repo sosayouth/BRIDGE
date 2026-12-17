@@ -103,3 +103,17 @@ test("institution manager invitation refuses other requested scopes, duplicate a
   assert.match(JSON.stringify(await response.json()),/재전송하지 말고/);
   assert.equal(partial.calls.length,5);
 });
+
+
+test("staff edit offers optional existing display name and saves atomically with the scoped RPC",()=>{
+  const source=read("admin.js");
+  assert.match(source,/field\("담당자 이름\(선택\)","text",record\.display_name\|\|"","display_name",false\)/);
+  assert.match(source,/name\.querySelector\("input"\)\.maxLength=80/);
+  assert.match(source,/rpc\("manage_staff_with_name",\{/);
+  assert.match(source,/p_display_name:formValue\(form,"display_name"\)\.trim\(\)/);
+  assert.match(source,/rpc\("manage_staff",\{p_user_id:p\.user_id/);
+  const sql=read("backend/eorapshow_staff_display_name.sql");
+  assert.match(sql,/perform private\.manage_staff_impl\(p_user_id,p_institution_id,p_role,p_status\)/);
+  assert.match(sql,/revoke execute on function public\.manage_staff_with_name\(uuid,text,text,text,text\) from public,anon,authenticated,service_role/);
+  assert.match(sql,/security invoker set search_path='' /);
+});

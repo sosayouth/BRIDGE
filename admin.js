@@ -1558,6 +1558,9 @@
     }
     if(type==="staff"){
       form.append(line("대상 계정",record.email));
+      const name=field("담당자 이름(선택)","text",record.display_name||"","display_name",false);
+      name.querySelector("input").maxLength=80;
+      form.append(name);
       const allowed=state.profile.role==="super_admin"?Object.entries(roles):
         state.profile.role==="foundation_admin"?Object.entries(roles).filter(([k])=>!["super_admin","foundation_admin"].includes(k)):
         Object.entries(roles).filter(([k])=>["instructor","viewer"].includes(k));
@@ -1572,9 +1575,10 @@
       try{
         if(type==="staff"){
           if(!canModifyStaff(record))throw Error("직원 계정 수정 권한을 확인하세요.");
-          const res=await state.db.rpc("manage_staff",{
+          const res=await state.db.rpc("manage_staff_with_name",{
             p_user_id:record.user_id,p_institution_id:formValue(form,"institution_id")||null,
-            p_role:formValue(form,"role"),p_status:formValue(form,"status")
+            p_role:formValue(form,"role"),p_status:formValue(form,"status"),
+            p_display_name:formValue(form,"display_name").trim()
           });if(res.error)throw res.error;
         }else{
           const payload={};
