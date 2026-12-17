@@ -47,7 +47,7 @@ test("the entrance and staff home do not request manual bodies or HWPX files", a
   active=true;
   listeners.get("hashchange")();
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(requested, ["./supabase-config.js","./staff-guide-data.js?v=1", "./staff-guide.js?v=4"]);
+  assert.deepEqual(requested, ["./supabase-config.js","./staff-guide-data.js?v=1", "./staff-guide.js?v=5"]);
   assert.match(read("staff-guide.js"), /fetch\("\.\/manual-baseline\.json\?v=1"/);
 });
 
@@ -936,7 +936,7 @@ test("MOU university list contains seven institutions sorted by oldest agreement
   const keys = rows.map(r => r[2].match(/\d+/g).map(Number).reduce((n,x,i)=>n+x*[10000,100,1][i],0));
   assert.deepEqual(keys, [...keys].sort((a,b)=>a-b));
   assert.match(source, /업무협약\(MOU\) 체결 대학 \$\{partnerUniversities.length\}곳/);
-  assert.match(read("index.html"), /portal-entry\.js\?v=5"/);
+  assert.match(read("index.html"), /portal-entry\.js\?v=6"/);
 });
 
 test("advance diaries keep ownership, allow draft creation, and prevent premature official submission",()=>{
@@ -1103,3 +1103,12 @@ test("multiple reviewers count workload per assigned guide but retain cohort tot
   assert.match(ui,/p_expected_primary:selected.reviewer_id,p_expected_reviewers:previous/);
   assert.match(ui,/state.board.multi_reviewer_enabled/);
 });
+
+ test("institution shared notices and attachments use authenticated role-scoped RPCs",()=>{
+  const trainee=read("trainee.js"),admin=read("admin.js"),guide=read("staff-guide.js");
+  assert.match(trainee,/\["shared", "공지·자료실"\]/);
+  assert.match(trainee,/rpc\(db,"shared_list",\{p_org:null,p_person:person.id\}\)/);
+  assert.match(trainee,/rpc\(db,"shared_file",\{p_org:null,p_person:person.id,p_id:post.id\}\)/);
+  assert.match(admin,/if\(canManage\(\)\)operations.push\(\["shared","공지·자료실 관리"\]\)/);
+  assert.match(guide,/admin\.html#shared/);
+ });
