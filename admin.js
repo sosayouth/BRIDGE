@@ -740,9 +740,9 @@
   }
   async function staffView(box){
     if(!canManage())return;
-    const allowAdd=state.profile.role==="super_admin"&&state.profile.status==="active";
+    const allowAdd=canInviteStaff();
     toolbar(box,"직원 계정 추가 및 수정",allowAdd?openStaffInvite:null,"직원 계정 추가");
-    box.append(el("p","최고관리자는 업무용 이메일로 직원을 초대할 수 있습니다. 초대 후 수정에서 소속기관과 역할을 지정하고, 본인 이메일 확인 이후 활성으로 승인하세요. 기관관리자는 소속기관 지도자·조회자만 관리할 수 있습니다.","muted"));
+    box.append(el("p","최고관리자와 기관관리자는 업무용 이메일로 직원을 초대할 수 있습니다. 기관관리자의 신규 직원은 소속기관의 승인대기 실습지도자로 등록됩니다. 직원 본인의 이메일 확인 이후 활성으로 승인하세요.","muted"));
     let req=state.db.from("staff_profiles").select("user_id,email,display_name,role,status,institution_id,created_at").order("created_at",{ascending:false}).limit(500);
     if(state.profile.role==="institution_admin")req=req.eq("institution_id",state.profile.institution_id);
     const result=await req;if(result.error)throw result.error;state.rows=result.data||[];
@@ -750,7 +750,7 @@
       [p.display_name? p.display_name+" / "+p.email:p.email,centerName(p.institution_id),
         roles[p.role],statuses[p.status],
         p.user_id===state.user.id?"본인 계정":canModifyStaff(p)?actions(()=>openEditor("staff",p)):"수정 권한 없음"]);
-    if(allowAdd)box.append(button("점검용 실습생 계정 연결",openTrainingActivation,"btn primary"));
+    if(state.profile?.role==="super_admin"&&allowAdd)box.append(button("점검용 실습생 계정 연결",openTrainingActivation,"btn primary"));
     if(allowAdd&&state.profile?.role==="super_admin")box.append(button("점검용 계정 정리 범위 확인",openTrainingCleanupPreview));
     if(isGlobal())await manualAssignmentsView(box);
   }
@@ -890,8 +890,12 @@
     if(state.profile.role==="foundation_admin")return !["super_admin","foundation_admin"].includes(record.role);
     return state.profile.role==="institution_admin"&&record.institution_id===state.profile.institution_id&&["instructor","viewer"].includes(record.role);
   }
+  function canInviteStaff(){
+    return !!state.user&&!accessLocked&&state.profile?.status==="active"&&
+      (state.profile.role==="super_admin"||(state.profile.role==="institution_admin"&&state.profile.institution_id&&state.profile.institution_id!=="foundation"));
+  }
   function openStaffInvite(){
-    if(accessLocked||state.profile?.role!=="super_admin"||state.profile.status!=="active"||!state.user)return;
+    if(!canInviteStaff())return;
     const actor=state.profile,dialog=$("editor"),form=$("editor-form");
     form.replaceChildren();
     $("editor-title").textContent="직원 계정 추가";
@@ -899,7 +903,7 @@
     const name=field("담당자 이름(선택)","text","","name",false);
     email.querySelector("input").maxLength=76;
     name.querySelector("input").maxLength=80;
-    const note=el("p","초대메일을 해당 직원에게 발송합니다. 직원 목록에 생성된 승인대기 계정의 수정에서 기관·역할을 지정하세요. 본인의 이메일 인증 후에만 활성으로 승인할 수 있습니다.","muted");
+    const note=el("p",actor.role==="institution_admin"?"초대메일을 발송하고 소속기관("+centerName(actor.institution_id)+")의 승인대기 실습지도자로 지정합니다. 본인의 이메일 인증 후에만 활성으로 승인할 수 있습니다.":"초대메일을 해당 직원에게 발송합니다. 직원 목록에 생성된 승인대기 계정의 수정에서 기관·역할을 지정하세요. 본인의 이메일 인증 후에만 활성으로 승인할 수 있습니다.","muted");
     const error=el("p",undefined,"error-text");error.setAttribute("role","alert");
     const save=el("button","직원 초대메일 발송","btn primary");save.type="submit";
     form.append(email,name,note,error,save);
@@ -922,7 +926,7 @@
         }
         dialog.close();
         await load();
-        if(!accessLocked&&state.profile===actor)message("직원 초대 요청을 완료했습니다. 해당 계정의 수정에서 기관과 역할을 지정하세요.");
+        if(!accessLocked&&state.profile===actor)message(actor.role==="institution_admin"?"직원 초대를 완료했습니다. 소속기관 실습지도자 승인대기 상태를 확인하세요.":"직원 초대 요청을 완료했습니다. 해당 계정의 수정에서 기관과 역할을 지정하세요.");
       }catch{
         if(!accessLocked&&state.profile===actor&&dialog.open&&save.isConnected)error.textContent="처리 결과가 불명확합니다. 재전송 전에 직원 목록을 먼저 확인하세요.";
       }finally{save.disabled=false;}
