@@ -449,25 +449,26 @@
       showReportFeedback: settings.showReportFeedback !== false
     };
   }
-  function printOptionsPanel(kinds = ["diary", "report"]) {
+  function printOptionsPanel(kinds = ["diary", "report"], defaults = null) {
     const controls = new Map();
     const detail = el("details", null, "pr-detail pr-card");
     detail.append(el("summary", "출력 설정 (관리자)"),
-      el("p", "이번 출력에만 적용합니다. 결재란은 기관의 결재 절차에 맞게 설정하고, 보고서 검토 의견은 필요할 때만 출력하세요. 기존 제출 기록은 변경되지 않습니다.", "pr-muted"));
+      el("p", "기관 기본값을 불러오며 여기서 변경한 값은 이번 출력에만 적용합니다. 기존 제출 기록은 변경되지 않습니다.", "pr-muted"));
     const checkboxField = (label, control) => {
       const wrapper = el("label", null, "pr-row");
       wrapper.append(control, el("span", label));
       return wrapper;
     };
     for (const kind of kinds) {
-      const approval = input("checkbox"); approval.checked = true;
-      const titles = input("text", defaultApprovalTitles.join(", "));
+      const initial=normalizePrintSettings(defaults?.[kind]);
+      const approval = input("checkbox"); approval.checked = initial.showApproval;
+      const titles = input("text", initial.titles.join(", "));titles.disabled=!approval.checked;
       titles.maxLength = 65;
       approval.addEventListener("change", () => { titles.disabled = !approval.checked; });
       const fields = [checkboxField("결재란 포함", approval), field("결재라인 (쉼표로 구분, 최대 5명)", titles)];
       let feedback = null;
       if (kind === "report") {
-        feedback = input("checkbox"); feedback.checked = true;
+        feedback = input("checkbox"); feedback.checked = initial.showReportFeedback;
         fields.push(checkboxField("지도자 피드백 포함", feedback));
       }
       detail.append(el("h4", kind === "diary" ? "실습일지" : "보고서"), layout("pr-grid", ...fields));
@@ -681,11 +682,11 @@
     }
   }
 
-  function versionList(db, item, notice, cohort, allowPrintSettings = false) {
+  function versionList(db, item, notice, cohort, allowPrintSettings = false, defaults = null) {
     const section = el("section");
     if (item.versions.length === 0) return section;
     section.append(el("h3", "제출 및 검토 이력"));
-    const printOptions = allowPrintSettings ? printOptionsPanel([item.day ? "diary" : "report"]) : null;
+    const printOptions = allowPrintSettings ? printOptionsPanel([item.day ? "diary" : "report"], defaults) : null;
     if (printOptions) section.append(printOptions.element);
     item.versions.forEach((version, index) => {
       const detail = el("details", null, "pr-detail pr-card");

@@ -219,7 +219,7 @@
       }
       if(state.tab==="instructors"){await instructorView(box);return;}
       if(state.tab==="people"||state.tab==="cohorts"){
-        state.cohorts=await query("cohorts","id,institution_id,year,name,start_date,end_date,created_at");
+        state.cohorts=await query("cohorts","id,institution_id,year,name,start_date,end_date,target_hours,created_at");
       }
       state.rows=await query(state.tab==="monthly"?"monthly_metrics":state.tab,
         state.tab==="monthly"?"*":"*");
@@ -703,9 +703,15 @@
     if(state.rows.length===500)box.append(el("p","한 번에 최대 500건을 표시합니다. 기관을 선택해 범위를 좁혀 주세요.","muted"));
     table(box,["기관","차수","이름","구분","상태","기간","관리"],state.rows,p=>{
       const cohort=state.cohorts.find(c=>c.id===p.cohort_id);
+      const management=canEdit()?actions(()=>openEditor("people",p),p.cohort_id?null:"person",p):"조회 전용";
+      if(canManage()&&cohort&&p.role==="trainee"&&p.status!=="withdrawn"&&window.EorapPracticumReview){
+        management.append(button("개인 관리",()=>window.EorapPracticumReview.mount({
+          db:state.db,box,cohort,onBack:load,centers:centerChoices(),initialTab:"individual",initialLearner:p.id
+        })));
+      }
       return [centerName(p.institution_id),cohort?cohort.year+" · "+cohort.name:"차수 미지정",
         p.name,personRoles[p.role],personStatuses[p.status],
-        (p.start_date||"미정")+" ~ "+(p.end_date||"미정"),canEdit()?actions(()=>openEditor("people",p),p.cohort_id?null:"person",p): "조회 전용"];
+        (p.start_date||"미정")+" ~ "+(p.end_date||"미정"),management];
     });
   }
   function monthlyView(box){
@@ -804,7 +810,7 @@
       const settings=canEdit()?actions(()=>openEditor("cohorts",c)):"조회 전용";
       if(canManage()&&practicum){
         const open=initialTab=>practicum.mount({db:state.db,box,cohort:c,onBack:load,centers,initialTab});
-        settings.append(button("실습 준비",()=>open("prepare")),button("실습 마감 확인",()=>open("closeout")));
+        settings.append(button("실습 준비",()=>open("prepare")),button("개인 관리",()=>open("individual")),button("실습 마감 확인",()=>open("closeout")),button("설정 복제",()=>open("clone")));
       }
       if(canEdit()&&practicum)settings.append(button("일지·보고서 검토",()=>{
         practicum.mount({db:state.db,box,cohort:c,onBack:load,centers});
@@ -825,10 +831,57 @@
     let req=state.db.from("staff_profiles").select("user_id,email,display_name,role,status,institution_id,created_at").order("created_at",{ascending:false}).limit(500);
     if(state.profile.role==="institution_admin")req=req.eq("institution_id",state.profile.institution_id);
     const result=await req;if(result.error)throw result.error;state.rows=result.data||[];
-    table(box,["직원 계정","기관","역할","상태","관리"],state.rows,p=>
-      [p.display_name? p.display_name+" / "+p.email:p.email,centerName(p.institution_id),
-        roles[p.role],statuses[p.status],
+    const owner=state.profile, snapshot=state.rows.slice();
+    const authResult=await state.db.rpc("bridge_staff_email_status");
+    if(!box.isConnected||state.profile!==owner||accessLocked||state.tab!=="staff")return;
+    const verified=new Map((Array.isArray(authResult.data)?authResult.data:[]).map(row=>[row.user_id,row.verified===true]));
+    const search=field("이름·이메일 검색","search","","staff_search",false);
+    const institution=selectField("소속기관","staff_institution",[["","전체 기관"],...centerChoices(),["global","전체기관·미지정"]],state.filter==="all"?"":state.filter);
+    if(!isGlobal()){institution.querySelector("select").value=owner.institution_id;institution.querySelector("select").disabled=true;}
+    const role=selectField("권한","staff_role",[["","전체 권한"],...Object.entries(roles)],"");
+    const status=selectField("승인 상태","staff_status",[["","전체 상태"],...Object.entries(statuses)],"");
+    const auth=selectField("이메일 인증","staff_auth",[["","전체 인증 상태"],["yes","인증 완료"],["no","미인증"],["unknown","확인 불가"]],"");
+    const controls=el("div",undefined,"toolbar");controls.append(search,institution,role,status,auth);
+    const counts=el("p",undefined,"muted"),list=el("div");
+    counts.setAttribute("role","status");
+    const read=wrap=>wrap.querySelector("input,select").value;
+    const selectedRows=()=>snapshot.filter(p=>{
+      const term=read(search).trim().normalize().toLowerCase(),org=read(institution),r=read(role),s=read(status),v=read(auth);
+      return (!term||[p.display_name,p.email].some(x=>String(x||"").normalize().toLowerCase().includes(term)))&&
+        (!org||(org==="global"?!p.institution_id:p.institution_id===org))&&(!r||p.role===r)&&(!s||p.status===s)&&
+        (!v||(v==="unknown"?!verified.has(p.user_id):verified.has(p.user_id)&&verified.get(p.user_id)===(v==="yes")));
+    });
+    const label=p=>verified.has(p.user_id)?verified.get(p.user_id)?"인증 완료":"미인증":"확인 불가";
+    function draw(){
+      const shown=selectedRows();
+      counts.textContent="조회 "+shown.length+"명 / "+snapshot.length+"명 · 승인대기 "+shown.filter(p=>p.status==="pending").length+"명 · 미인증 "+shown.filter(p=>verified.get(p.user_id)===false).length+"명";
+      list.replaceChildren();
+      table(list,["직원 계정","기관","역할","이메일 인증","상태","관리"],shown,p=>
+        [p.display_name? p.display_name+" / "+p.email:p.email,centerName(p.institution_id),roles[p.role],label(p),statuses[p.status],
         p.user_id===state.user.id?"본인 계정":canModifyStaff(p)?staffActions(p):"수정 권한 없음"]);
+    }
+    search.querySelector("input").addEventListener("input",draw);
+    for(const wrap of [institution,role,status,auth])wrap.querySelector("select").addEventListener("change",draw);
+    const reset=button("검색 초기화",()=>{search.querySelector("input").value="";for(const wrap of [role,status,auth])wrap.querySelector("select").value="";institution.querySelector("select").value=isGlobal()?"":owner.institution_id;draw();});
+    const exportButton=button("조회 목록 CSV 저장",async event=>{
+      if(accessLocked||state.profile!==owner||!list.isConnected)return;
+      const rows=selectedRows();if(!rows.length)return;
+      if(!window.confirm("현재 조회한 직원 "+rows.length+"명의 이름·업무 이메일·기관·권한·인증 상태를 내부 업무용 CSV로 저장할까요?"))return;
+      const control=event.currentTarget;control.disabled=true;
+      try{
+        const org=read(institution);
+        const audit=await state.db.rpc("bridge_staff_export_log",{p_org:org&&org!=="global"?org:null});
+        if(audit.error)throw audit.error;
+        if(accessLocked||state.profile!==owner||!list.isConnected)return;
+        const records=[["성명","이메일","기관","권한","이메일 인증","상태"],...rows.map(p=>[p.display_name,p.email,centerName(p.institution_id),roles[p.role],label(p),statuses[p.status]])];
+        const url=URL.createObjectURL(new Blob(["\ufeff"+records.map(r=>r.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
+        const link=el("a");link.href=url;link.download="BRIDGE-직원계정.csv";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      }catch(e){message("직원 목록 저장 실패: "+e.message,true);}finally{control.disabled=false;}
+    });
+    box.append(controls,reset,exportButton,counts);
+    if(authResult.error)box.append(el("p","이메일 인증 상태를 조회하지 못했습니다. 승인 전 개별 인증을 확인하세요.","muted"));
+    if(snapshot.length===500)box.append(el("p","최대 500건 조회 결과입니다.","muted"));
+    box.append(list);draw();
     if(state.profile?.role==="super_admin"&&allowAdd)box.append(button("점검용 실습생 계정 연결",openTrainingActivation,"btn primary"));
     if(allowAdd&&state.profile?.role==="super_admin")box.append(button("점검용 계정 정리 범위 확인",openTrainingCleanupPreview));
     if(isGlobal())await manualAssignmentsView(box);

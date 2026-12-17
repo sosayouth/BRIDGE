@@ -131,7 +131,7 @@
     });
   }
 
-  function mount({ db, box, cohort, onBack, centers = [], initialTab = "progress", initialTask, attendanceDay, backLabel = "실습 목록" }) {
+  function mount({ db, box, cohort, onBack, centers = [], initialTab = "progress", initialLearner = "", initialTask, attendanceDay, backLabel = "실습 목록" }) {
     const notice = el("p");
     notice.hidden = true;
     const body = el("div");
@@ -142,7 +142,7 @@
     box.replaceChildren(root);
     const assignedDiaries = initialTask === "diaries";
     const state = {
-      board: null, tab: initialTab, learner: "", kind: assignedDiaries ? "diary" : "",
+      board: null, tab: initialTab, individual: initialLearner, printDefaults: null, printReady: false, learner: "", kind: assignedDiaries ? "diary" : "",
       filter: assignedDiaries ? "submitted" : "", reviewOnly: assignedDiaries, page: 0,
       link: null, issuingLink: false, changingAccess: false, accessRefreshRequired: false, calendarDates: "", rosterText: "", invitee: "",
       rosterMode: "direct", rosterProfile: null, profileRequest: null, rosterSearch: "", rosterStatus: "", closeoutFilter: "all", closeoutLearner: ""
@@ -159,16 +159,23 @@
     }
     async function fetchBoard() {
       state.board = await rpc(db, "board", { p_cohort: cohort.id });
-      render();
+      if(state.board.can_manage){
+        try {
+          const result=await db.rpc("bridge_print_defaults",{p_org:cohort.institution_id,p_settings:null,p_expected:null});
+          if(!result.error&&result.data){state.printDefaults=result.data.settings;state.printRevision=result.data.revision;state.printReady=true;}
+          else state.printReady=false;
+        }catch{state.printReady=false;}
+      }
+      if(root.isConnected)render();
     }
     function render() {
       const daily = [["progress", "일지·보고서 검토"]];
       if (state.board.can_manage) {
-        daily.unshift(["overview", "차수 운영현황"]);
+        daily.unshift(["overview", "차수 운영현황"],["individual","실습생 개인 관리"]);
         if (attendance) daily.splice(1,0,["attendance","입실·퇴실 기록"]);
         daily.push(["access","실습생 등록·계정"]);
       }
-      const settings = state.board.can_manage ? [["prepare","실습 준비"],["calendar","실습일·일지 마감"],["reports","보고서 양식과 제출기한"]] : [];
+      const settings = state.board.can_manage ? [["prepare","실습 준비"],["calendar","실습일·일지 마감"],["reports","보고서 양식과 제출기한"],["print","기관 출력 설정"],["clone","차수 설정 복제"]] : [];
       const closing = state.board.can_manage ? [["closeout","실습 마감 확인"],["archive","중단·보관 자료"]] : [];
       const groups = [["일상 운영",daily],["준비·설정",settings],["종료·보관",closing]];
       const tabs = groups.flatMap(([,items])=>items);
@@ -195,11 +202,113 @@
         });
         if(ui.menuGroup)nav.append(ui.menuGroup(group,controls));else nav.append(...controls);
       }
-      const view = { overview, progress, prepare, access, calendar, reports, closeout, archive,
+      const view = { overview, individual, progress, prepare, access, calendar, reports, closeout, archive, print: printDefaults, clone: cloneCohort,
         attendance: () => attendance.managerPanel({ db, cohort, table, roster: state.board.roster,
           institution: centers.find(([id]) => id === cohort.institution_id)?.[1], selection: attendanceSelection })
       }[state.tab];
       body.replaceChildren(nav, view());
+    }
+
+    function individual(){
+      const {roster,items,today}=state.board;
+      if(!roster.length)return panel(el("p","등록된 실습생이 없습니다.","pr-muted"));
+      const person=roster.find(p=>p.id===state.individual)||roster[0];state.individual=person.id;
+      const chooser=select(roster.map(p=>[p.id,p.name]),person.id);
+      chooser.addEventListener("change",()=>{state.individual=chooser.value;render();heading.focus();});
+      const records=items.filter(i=>i.person_id===person.id);
+      const totals=confirmedPractice(records,today,cohort.target_hours*60);
+      const go=(tab,kind="",filter="")=>{Object.assign(state,{tab,learner:person.id,kind,filter,reviewOnly:false,page:0,invitee:person.id,closeoutLearner:person.id});render();heading.focus();};
+      const metrics=[["확인 실습시간",formatMinutes(totals.minutes)+" / "+formatMinutes(totals.targetMinutes)],
+        ["실습일지 제출",records.filter(i=>i.day&&i.version>0).length+" / "+records.filter(i=>i.day).length+"건"],
+        ["보고서 제출",records.filter(i=>!i.day&&i.version>0).length+" / "+records.filter(i=>!i.day).length+"건"],
+        ["검토 대기",records.filter(i=>i.status==="submitted").length+"건"],["보완 요청",records.filter(i=>i.status==="changes").length+"건"]];
+      const progressMeter=el("progress");progressMeter.max=totals.targetMinutes;progressMeter.value=Math.min(totals.minutes,totals.targetMinutes);progressMeter.setAttribute("aria-label","확인 실습시간 진행률");
+      const audit=el("div");audit.setAttribute("role","status");
+      const summary=panel(el("h3","실습생 개인 관리"),field("실습생 선택",chooser),el("h4",person.name),
+        el("p","지도자: "+([person.reviewer_name,...(person.co_reviewers||[]).map(x=>x.label)].filter(Boolean).join(" · ")||"미지정")+" · 계정 "+(ui.labels[person.account]||person.account),"pr-muted"),
+        layout("pr-grid",...metrics.map(([label,value])=>layout("pr-stat",el("span",label),el("strong",value)))),progressMeter,
+        el("p","확인된 시간은 검토 완료 일지 기준이며 공식 수료 판정이 아닙니다.","pr-muted"),
+        layout("pr-row",button("일지 보기",()=>go("progress","diary")),button("보고서 보기",()=>go("progress","report")),
+          button("검토 대기",()=>go("progress","","submitted")),button("계정·지도자",()=>go("access")),button("마감 확인",()=>go("closeout")),
+          button("출결 교차점검",event=>run(async()=>{
+            const report=await rpc(db,"attendance_report",{p_cohort:cohort.id,p_person:person.id});
+            if(!audit.isConnected)return;
+            const check=window.EorapAttendanceAudit?.crossCheck(report,{items:records,days:state.board.days,today,targetHours:cohort.target_hours});
+            if(!check?.available){audit.replaceChildren(el("p",check?.reason||"출결 자료를 확인할 수 없습니다.","pr-alert"));return;}
+            audit.replaceChildren(el("p","출결 조회 "+check.attendanceDays+"일 · 확인 필요 "+check.flaggedDays+"일", "pr-note"),
+              ...(check.issues.length?[table(["실습일","확인사항"],check.issues,x=>[x.day||"—",x.label])]:[]));
+          },event.currentTarget))),audit);
+      summary.append(table(["일지·보고서","기한","상태","제출본"],records,record=>[
+        record.day?record.day+" 일지":record.title,dateLabel(record.due_at),badge(rowStatus(record,today)),
+        record.can_review&&record.work_id?button("열람",event=>run(()=>open(record.work_id,records.filter(i=>i.can_review&&i.work_id).map(i=>i.work_id)),event.currentTarget)):"—"]));
+      return summary;
+    }
+    function printDefaults(){
+      const section=panel(el("h3","기관 출력 기본설정"),el("p","같은 기관의 관리자에게 적용됩니다. 제출 내용이나 결재 권한에는 영향을 주지 않습니다.","pr-muted"));
+      if(!state.printReady){section.append(el("p","출력 설정을 조회하지 못했습니다.","pr-alert"),button("다시 불러오기",event=>run(fetchBoard,event.currentTarget)));return section;}
+      const settings=ui.printOptionsPanel(["diary","report"],state.printDefaults);
+      settings.element.open=true;
+      section.append(settings.element,button("기관 기본값 저장",event=>run(async()=>{
+        const payload={diary:settings.get("diary"),report:settings.get("report")};
+        if(!window.confirm("이 기관의 기본 출력 설정을 저장할까요?"))return;
+        const result=await db.rpc("bridge_print_defaults",{p_org:cohort.institution_id,p_settings:payload,p_expected:state.printRevision??null});
+        if(result.error)throw result.error;
+        await fetchBoard();say("기관 출력 기본값을 저장했습니다.");
+      },event.currentTarget),true));
+      return section;
+    }
+    function cloneCohort(){
+      const name=input("text",cohort.name+" (복제)");name.required=true;name.maxLength=80;
+      const start=input("date","");start.required=true;
+      const preview=el("p",null,"pr-note");
+      const describe=()=>{const oldStart=Date.parse(cohort.start_date),oldEnd=Date.parse(cohort.end_date),next=Date.parse(start.value);
+        preview.textContent=Number.isFinite(oldStart)&&Number.isFinite(oldEnd)&&Number.isFinite(next)?"새 실습기간: "+start.value+" ~ "+new Date(next+oldEnd-oldStart).toISOString().slice(0,10):"원본 기간 및 새 시작일을 확인하세요.";};
+      start.addEventListener("change",describe);describe();
+      let attempted=false;
+      const {form,submit}=formSubmit("설정만 새 차수로 복제",control=>run(async()=>{
+        if(attempted)throw new Error("처리 결과가 불확실합니다. 실습 목록에서 새 차수를 먼저 확인하세요.");
+        if(!window.confirm("같은 기관에 새 차수를 만들고 일정·일지 마감·차수 전체 보고서 설정만 복제할까요? 실습생, 계정, 출결, 제출, 검토 기록은 복제하지 않습니다."))return;
+        attempted=true;
+        const result=await db.rpc("bridge_clone_cohort",{p_source:cohort.id,p_name:name.value.trim(),p_start:start.value});
+        if(result.error)throw result.error;
+        say("설정 복제 완료 · 실습일 "+result.data.days+"일 · 보고서 "+result.data.reports+"개 · 제외된 양식 "+result.data.skipped_reports+"개. 실습 목록에서 새 차수를 확인하세요.");
+        form.inert=true;
+      },control));
+      form.append(field("새 차수 이름",name),field("새 시작일",start),preview,submit);
+      return panel(el("h3","차수 설정 복제"),el("p","같은 기관의 활성 보고서 양식 최신 버전, 차수 전체 배정과 안내, 취소하지 않은 실습일 및 마감 기준을 새 시작일 기준으로 이동합니다. 개인별 배정 및 모든 실습생·인증·제출·출결·검토 이력은 복제하지 않습니다. 새 차수의 날짜와 휴무일을 확인하세요.","pr-muted"),form);
+    }
+    function multiChoices(rows,label){
+      const controls=rows.map(r=>{const check=input("checkbox");const wrap=field(label(r),check);return {row:r,check,wrap};});
+      const region=layout("pr-grid",...controls.map(x=>x.wrap));
+      const selected=()=>controls.filter(x=>x.check.checked).map(x=>x.row);
+      return {region,selected};
+    }
+    function bulkReviewers(roster,reviewers){
+      const detail=el("details",null,"pr-detail");detail.append(el("summary","주지도자 일괄 지정"));
+      if(!reviewers.length){detail.append(el("p","지정 가능한 활성 지도자가 없습니다."));return detail;}
+      const options=multiChoices(roster.filter(p=>p.account!=="unlinked"&&!(p.co_reviewers||[]).length),p=>p.name+" · "+(p.reviewer_name||"미지정"));
+      const reviewer=select(reviewers.map(r=>[r.id,r.label]));
+      detail.append(el("p","공동 지도자가 지정된 실습생은 기존 개별 설정에서 관리하세요. 최대 50명까지 선택하며 기존 검토 이력은 보존합니다.","pr-muted"),field("지정할 주지도자",reviewer),options.region,
+        button("선택 실습생 지도자 저장",event=>run(async()=>{
+          const rows=options.selected();if(!rows.length||rows.length>50)throw Error("1~50명을 선택하세요.");
+          if(!window.confirm(rows.length+"명의 주지도자를 "+reviewer.options[reviewer.selectedIndex].text+"로 변경할까요?"))return;
+          const result=await db.rpc("bridge_bulk_reviewers",{p_cohort:cohort.id,p_reviewer:reviewer.value,p_rows:rows.map(p=>({person_id:p.id,expected:p.reviewer_id||null}))});
+          if(result.error)throw result.error;await fetchBoard();say(result.data+"명 지도자 지정을 저장했습니다.");
+        },event.currentTarget),true));
+      return detail;
+    }
+    function bulkDue(assignments){
+      const detail=el("details",null,"pr-detail");detail.append(el("summary","보고서 제출기한 일괄 변경"));
+      const rows=multiChoices(assignments.filter(r=>!r.excluded),r=>r.title+" · "+(r.individual?r.person_name:"차수 전체")+" · "+dateLabel(r.due_at));
+      const due=input("datetime-local",(cohort.end_date||state.board.today)+"T18:00");
+      detail.append(el("p","선택 보고서의 제출기한만 변경합니다. 제외 상태, 작성 안내, 과거 제출 이력은 유지합니다.","pr-muted"),field("새 제출기한 (한국시간)",due),rows.region,
+        button("선택 보고서 기한 저장",event=>run(async()=>{
+          const selected=rows.selected();if(!selected.length||selected.length>50||!due.value)throw Error("1~50개 보고서와 제출기한을 선택하세요.");
+          if(!window.confirm(selected.length+"건의 제출기한을 "+due.value.replace("T"," ")+"으로 변경할까요?"))return;
+          const result=await db.rpc("bridge_bulk_report_due",{p_cohort:cohort.id,p_due:due.value+"+09:00",p_rows:selected.map(r=>({assignment_id:r.assignment_id,expected_due:r.due_at,expected_note:r.instructions,expected_excluded:r.excluded}))});
+          if(result.error)throw result.error;await fetchBoard();say(result.data+"건 제출기한을 변경했습니다.");
+        },event.currentTarget),true));
+      return detail;
     }
 
     function archive() {
@@ -284,7 +393,7 @@
       const flagged = data.rows.filter(row=>row.flags.length);
       if (flagged.length) priority.append(table(["실습생","확인 시간 / 목표","확인사항","업무"],flagged,row=>[
         row.person.name,formatMinutes(row.totals.minutes)+" / "+formatMinutes(row.totals.targetMinutes),
-        row.flags.join(" · "),button("진행 상황 보기",()=>go("progress",row.person.id))
+        row.flags.join(" · "),button("개인 관리",()=>{state.individual=row.person.id;go("individual");})
       ]));
       else priority.append(el("p",data.learners ? "현재 집계 기준에서 별도 확인사항이 없습니다." : "등록된 실습생이 없습니다.", "pr-muted"));
       const workload = panel(el("h3","지도자별 검토대기"),
@@ -519,7 +628,7 @@
       if (queue.unknown) queuePanel.append(el("p", "제출시각 확인 필요 " + queue.unknown + "건", "pr-note"));
       content.append(queuePanel);
       if (state.learner && items.some(item => item.person_id === state.learner && item.can_review)) {
-        const printOptions = canManage ? ui.printOptionsPanel() : null;
+        const printOptions = canManage ? ui.printOptionsPanel(["diary","report"],state.printDefaults) : null;
         if (printOptions) content.append(printOptions.element);
         content.append(layout("pr-row pr-print-actions", button("일지·보고서 모아 인쇄", event => run(async () => {
           say("선택한 실습생의 제출본과 첨부 PDF를 준비하고 있습니다.");
@@ -551,7 +660,7 @@
             ...(entry.resubmitted ? [el("small", "재제출 · " + item.version + "차")] : []));
         })(),
         item.can_review ? button(item.status === "submitted" ? "검토하기" : "이력 보기", event =>
-          run(() => open(item.work_id), event.currentTarget), item.status === "submitted") : "—"
+          run(() => open(item.work_id,matching.filter(i=>i.can_review&&i.work_id).map(i=>i.work_id)), event.currentTarget), item.status === "submitted") : "—"
       ]));
       if (count > 1) {
         const move = delta => {
@@ -568,7 +677,7 @@
     }
 
     let openSequence=0;
-    async function open(workId) {
+    async function open(workId, sequenceIds = []) {
       const sequence=++openSequence,view=body.firstChild;
       const item = await rpc(db, "item", { p_work: workId });
       if(!root.isConnected||sequence!==openSequence||body.firstChild!==view)return;
@@ -576,9 +685,20 @@
         throw new Error("최신 제출본을 확인하지 못했습니다.");
       const overview = panel(layout("pr-row pr-between",
         el("h3", item.person_name + " · " + item.title + (item.day ? " · " + item.day : "")),
-        button("현황으로", () => { say(""); render(); })),
+        button("현황으로", () => { if(overview.dataset.dirty==="true"&&!window.confirm("미저장 검토 의견을 버리고 목록으로 돌아갈까요?"))return; say(""); render(); })),
         layout("pr-row", badge(item.status), el("span", "제출기한 " + dateLabel(item.due_at), "pr-muted")));
-      body.replaceChildren(overview, panel(versionList(db, item, notice, cohort, state.board.can_manage)));
+      const index=sequenceIds.indexOf(workId);
+      if(index>=0&&sequenceIds.length>1){
+        const move=delta=>event=>run(async()=>{
+          if(!overview.isConnected)return;
+          if(overview.dataset.dirty==="true"&&!window.confirm("아직 저장하지 않은 검토 의견이 있습니다. 다른 문서를 여시겠습니까?"))return;
+          await open(sequenceIds[index+delta],sequenceIds);
+        },event.currentTarget);
+        const previous=button("이전 문서",move(-1)),next=button("다음 문서",move(1));
+        previous.disabled=index===0;next.disabled=index===sequenceIds.length-1;
+        overview.append(layout("pr-row",previous,el("span",(index+1)+" / "+sequenceIds.length+"건"),next));
+      }
+      body.replaceChildren(overview, panel(versionList(db, item, notice, cohort, state.board.can_manage,state.printDefaults)));
       overview.querySelector("button").focus();
       const correctionHistory=panel(el("h3","검토 정정 이력"));
       const currentReview=item.versions.find(v=>v.number===item.version);
@@ -611,6 +731,7 @@
       const outcome = select([["reviewed", "검토 완료"], ["changes", "보완 요청"]]);
       const note = el("textarea");
       note.maxLength = 4000;
+      note.addEventListener("input",()=>overview.dataset.dirty="true");outcome.addEventListener("change",()=>overview.dataset.dirty="true");
       let reviewPaused = false;
       const { form, submit } = formSubmit("검토 결과 저장", control => run(async () => {
         if (reviewPaused) throw new Error("검토 결과를 다시 보내기 전에 최신 제출 상태를 확인해 주세요.");
@@ -840,7 +961,7 @@
           (!accounts.value || entry.account === accounts.value));
         rosterCount.textContent = shown.length + "명 표시 · 전체 " + roster.length + "명";
         rosterBox.replaceChildren(shown.length ? table(["실습생", "가입 연락처", "지도자", "가입 상태", "관리"], shown, entry => {
-          const actions = layout("pr-row", button("기본정보 수정", event => run(() => editProfile(entry), event.currentTarget)));
+          const actions = layout("pr-row", button("개인 관리",()=>{state.individual=entry.id;state.tab="individual";render();heading.focus();}),button("기본정보 수정", event => run(() => editProfile(entry), event.currentTarget)));
           if (state.changingAccess || state.accessRefreshRequired) actions.inert = true;
           if (entry.account === "active" || canInvite(entry)) {
             const label = entry.account === "active" ? "비밀번호 초기화" : "가입 링크 발급";
@@ -1111,7 +1232,7 @@
       accountFields.append(layout("pr-grid", field("실습생 선택", person), emailField, mobileField, field("실습지도자", reviewer)),
         reviewerNote,layout("pr-row", submit, reset, saveReviewer, disable, enable),coFields);
       form.append(accountFields, linkResult);
-      content.append(form, accountGuide());
+      content.append(bulkReviewers(roster,reviewers),form, accountGuide());
       return content;
     }
 
@@ -1324,7 +1445,7 @@
           Array.isArray(catalog) ? layout("pr-actions",
             button("기한 수정", () => editAssignment(report)),
             ...(report.excluded ? [button("배정 복원",()=>editAssignment(report,false))] : !report.has_work ? [button("배정 제외",()=>editAssignment(report,true))] : [])) : "—"]));
-      assignmentPanel.append(assignmentEditor); content.append(assignmentPanel);
+      assignmentPanel.append(assignmentEditor,bulkDue(assignments)); content.append(assignmentPanel);
       return content;
     }
 

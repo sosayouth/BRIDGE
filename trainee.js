@@ -336,12 +336,19 @@
   function showWorkList(items, kind, empty, encourageChanges = false) {
     const list = items.filter(kind);
     if (!list.length) return panel(el("p", empty, "pr-muted"));
-    const cards = list.map(item => workCard(item));
-    if (encourageChanges) {
-      const firstChange = list.findIndex(item => item.status === "changes");
-      if (firstChange !== -1) cards.splice(firstChange + 1, 0, encouragementNote("feedback"));
-    }
-    return panel(...cards);
+    const selector=ui.select([["","전체 상태"],["missing","미작성"],["draft","임시저장"],["submitted","검토 대기"],["changes","보완 요청"],["reviewed","검토 완료"]],"");
+    const search=ui.input("search","");search.placeholder="일지 날짜 또는 보고서 이름";
+    const results=layout("");const count=el("p",null,"pr-muted");count.setAttribute("role","status");
+    const draw=()=>{
+      const term=search.value.trim().normalize().toLowerCase();
+      const matching=list.filter(item=>(!selector.value||item.status===selector.value)&&(!term||[item.day,item.title].some(x=>String(x||"").normalize().toLowerCase().includes(term))));
+      const cards=matching.map(item=>workCard(item));
+      if(encourageChanges){const firstChange=matching.findIndex(item=>item.status==="changes");if(firstChange!==-1)cards.splice(firstChange+1,0,encouragementNote("feedback"));}
+      count.textContent=matching.length+"건 / "+list.length+"건";
+      results.replaceChildren(...(cards.length?cards:[el("p","조회 조건에 해당하는 문서가 없습니다.","pr-muted")]));
+    };
+    selector.addEventListener("change",draw);search.addEventListener("input",draw);draw();
+    return panel(layout("pr-grid",ui.field("문서 검색",search),ui.field("제출 상태",selector)),count,results);
   }
 
   function sharedPosts(){

@@ -117,3 +117,20 @@ test("staff edit offers optional existing display name and saves atomically with
   assert.match(sql,/revoke execute on function public\.manage_staff_with_name\(uuid,text,text,text,text\) from public,anon,authenticated,service_role/);
   assert.match(sql,/security invoker set search_path='' /);
 });
+
+
+test("phase 1/2 usability keeps scoped APIs, adds controls and uses server defaults",()=>{
+  const admin=read("admin.js"),review=read("practicum-review.js"),ui=read("practicum-ui.js"),trainee=read("trainee.js"),sql=read("backend/bridge_usability_phase12.sql");
+  assert.match(admin,/bridge_staff_email_status/);assert.match(admin,/이름·이메일 검색/);assert.match(admin,/bridge_staff_export_log/);
+  assert.match(admin,/initialTab:"individual",initialLearner:p.id/);
+  assert.match(review,/실습생 개인 관리/);assert.match(review,/이전 문서/);assert.match(review,/다음 문서/);
+  assert.match(review,/bridge_bulk_reviewers/);assert.match(review,/bridge_bulk_report_due/);assert.match(review,/bridge_clone_cohort/);assert.match(review,/bridge_print_defaults/);
+  assert.match(ui,/normalizePrintSettings\(defaults\?\.\[kind\]\)/);
+  assert.match(trainee,/문서 검색/);
+  assert.match(sql,/enable row level security/);
+  assert.match(sql,/private\.practicum_assign_reviewer_checked/);
+  assert.match(sql,/public\.practicum_report_assignment_edit/);
+  assert.match(sql,/a\.person_id is null and not a\.excluded/);
+  assert.match(sql,/not cancelled/);
+  assert.doesNotMatch(sql,/insert into (?:auth\.users|public\.people|private\.practicum_members|private\.practicum_work|private\.practicum_attendance)\b/i);
+});
