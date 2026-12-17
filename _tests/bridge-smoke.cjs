@@ -936,7 +936,7 @@ test("MOU university list contains seven institutions sorted by oldest agreement
   const keys = rows.map(r => r[2].match(/\d+/g).map(Number).reduce((n,x,i)=>n+x*[10000,100,1][i],0));
   assert.deepEqual(keys, [...keys].sort((a,b)=>a-b));
   assert.match(source, /업무협약\(MOU\) 체결 대학 \$\{partnerUniversities.length\}곳/);
-  assert.match(read("index.html"), /portal-entry\.js\?v=4"/);
+  assert.match(read("index.html"), /portal-entry\.js\?v=5"/);
 });
 
 test("advance diaries keep ownership, allow draft creation, and prevent premature official submission",()=>{
