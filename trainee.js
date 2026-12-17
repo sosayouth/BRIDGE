@@ -243,6 +243,8 @@
         item.status === "draft" && writable ? "이어서 작성" : item.work_id ? "보기" :
         item.day && item.day > state.progress.today ? "미리 작성" : "작성";
       actions.append(button(label, event => run(() => open(item), event.currentTarget), !item.work_id));
+      if(writable && item.work_id && ["submitted","reviewed"].includes(item.status))
+        actions.append(button("수정", event => run(() => open(item, undefined, true), event.currentTarget), true));
     }
     card.append(detail, actions);
     if (item.day) card.dataset.diaryDay = item.day;
@@ -433,7 +435,7 @@
     show(title, nav, ...views[page]());
   }
 
-  async function open(row, attendanceTimes) {
+  async function open(row, attendanceTimes, revise=false) {
     const person = state.person;
     const request = {};
     state.openRequest = request;
@@ -441,11 +443,11 @@
       p_person: person.id, p_day: row.day, p_assignment: row.assignment_id
     });
     if (state.openRequest !== request || state.person !== person) return;
-    drawWork(work, attendanceTimes);
+    drawWork(work, attendanceTimes, revise);
     main.focus();
   }
 
-  function drawWork(work, attendanceTimes) {
+  function drawWork(work, attendanceTimes, revise=false) {
     const back = button("목록으로", event => run(() => leaveEditor(async () => {
       await refresh();
       state.editor = null;
@@ -456,17 +458,20 @@
     const header = panel(head, context);
     if (work.instructions) header.append(el("p", work.instructions, "pr-note pr-safe-text"));
     const versions = versionList(state.db, work, notice, state.person);
-    if (!work.can_write) {
+    const revising=revise && work.can_revise===true;
+    if (!work.can_write && !revising) {
+      if(work.can_revise===true)header.append(button("수정",()=>{drawWork(work,attendanceTimes,true);main.focus();},true),
+        el("p","기존 제출본은 보존됩니다. 수정본을 다시 제출하면 지도자 검토 대기로 전환됩니다.","pr-note"));
       state.editor = null;
       const record = work.day && attendance?.studentPanel({ db: state.db, person: state.person.id, day: work.day });
       show(header, ...(record ? [record] : []), panel(versions));
       return;
     }
-    const editable = editor(work, attendanceTimes);
+    const editable = editor(work, attendanceTimes, revising);
     show(header, editable, ...(work.versions.length ? [panel(versions)] : []));
   }
 
-  function editor(work, attendanceTimes) {
+  function editor(work, attendanceTimes, revising=false) {
     const db = state.db;
     let revision = work.revision;
     let attachment = work.attachment_key ? { key: work.attachment_key, name: work.attachment_name } : null;
@@ -708,7 +713,8 @@
         if(stopped||!form.isConnected)return;
         const current=await rpc(db,"item",{p_work:work.id});
         if(stopped||!form.isConnected)return;
-        const recovery=draftRecovery(current,{id:work.id,revision,body:localSnapshot(),
+        const recoverable=revising && current?.can_revise===true && current.version===work.version ? {...current,can_write:true} : current;
+        const recovery=draftRecovery(recoverable,{id:work.id,revision,body:localSnapshot(),
           attachmentKey:attachment?.key??null,attachmentName:attachment?.name??null});
         if(submittedAck){
           if(hasSubmittedVersion(current)){openServer(current);return;}
@@ -726,14 +732,14 @@
           openServer(current);
           return;
         }
-        if(recovery.kind==="retry"){
+        if(recovery.kind==="retry" && current.version===work.version){
           savePaused=false;
           checkServer.hidden=true;
           reloadServer.hidden=true;
           status.textContent="최신 서버 개정번호가 일치합니다. 입력 내용을 확인한 뒤 임시저장 또는 제출을 선택하세요.";
           return;
         }
-        if(recovery.kind==="saved"){
+        if(recovery.kind==="saved" && current.version===work.version){
           revision=current.revision;
           saved=changed;
           savePaused=false;
@@ -761,7 +767,7 @@
     const manualSave = button("임시저장", event => run(() => save(), event.currentTarget));
     const advanceDiary = Boolean(work.day && work.day > state.progress.today);
     if (advanceDiary) inputs.append(el("p", "사전 작성 가능 · 임시저장 후 해당 실습일에 제출할 수 있습니다.", "pr-note"));
-    const submit = el("button", advanceDiary ? "실습일에 제출 가능" : work.status === "changes" ? "다시 제출" : "제출하기", "pr-btn pr-primary");
+    const submit = el("button", advanceDiary ? "실습일에 제출 가능" : work.version > 0 ? "다시 제출" : "제출하기", "pr-btn pr-primary");
     submit.disabled = advanceDiary;
     submit.type = "submit";
     inputs.append(layout("pr-row", manualSave, submit));
@@ -787,7 +793,7 @@
           return;
         }
       }
-      if (!window.confirm("현재 내용을 제출하시겠습니까? 지도자가 이 제출본을 확인할 수 있습니다.")) return;
+      if (!window.confirm(work.version > 0 ? "수정본을 다시 제출하시겠습니까? 기존 제출본과 검토 의견은 보존되고 새 제출본은 검토 대기로 전환됩니다." : "현재 내용을 제출하시겠습니까? 지도자가 이 제출본을 확인할 수 있습니다.")) return;
       run(async () => {
         submitting = true;
         inputs.disabled = true;
@@ -846,7 +852,8 @@
       dirty: () => uploading || submitting || savePaused || changed !== saved,
       stop
     };
-    return panel(el("h2", work.status === "changes" ? "내용 고쳐 쓰기" : "본문 작성"), hint,
+    return panel(el("h2", revising ? "제출본 수정" : work.status === "changes" ? "내용 고쳐 쓰기" : "본문 작성"),
+      ...(revising ? [el("p","수정 중에는 기존 제출본과 검토 상태가 유지됩니다. 임시저장으로 이어서 수정하고, 다시 제출하면 새 버전으로 검토를 받습니다.","pr-note")] : []), hint,
       ...(attendanceRecord ? [attendanceRecord] : []), form);
   }
 
@@ -874,7 +881,7 @@
   async function showObserverPreview(target) {
     let mountDemo;
     try {
-      ({ mountDemo } = await import("./practicum-demo.js?v=5"));
+      ({ mountDemo } = await import("./practicum-demo.js?v=6"));
     } catch {
       target.replaceChildren(panel(el("p", "연습 화면을 불러오지 못했습니다. 새로고침 후 다시 열어 주세요.", "pr-note")));
       return;

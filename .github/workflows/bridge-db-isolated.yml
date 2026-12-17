@@ -83,3 +83,11 @@ jobs:
           docker cp backend/eorapshow_bridge_admin_trash.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_bridge_admin_trash.sql"
           docker cp backend/eorapshow_bridge_review_correction.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_bridge_review_correction.sql"
           docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_shared_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/shared-posts-test.sql
+
+      - name: Verify trainee resubmission and immutable versions
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$FIXTURE_CONTAINER" createdb -U postgres bridge_resub_fixture
+          docker cp backend/eorapshow_bridge_trainee_resubmission.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_bridge_trainee_resubmission.sql"
+          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_resub_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/trainee-resubmission-test.sql
