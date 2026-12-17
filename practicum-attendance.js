@@ -5,6 +5,7 @@
   const reader = window.EorapAttendanceReader;
   const tagFromUrl = new URLSearchParams(location.search).get("attendance");
   let tag = reader ? reader.parseTag(location.href) : null;
+  let promptedTag = null;
   const adjustmentLabels = { pending: "수정 요청", approved: "수정 승인", rejected: "수정 반려" };
 
   async function run(task, control, notice) {
@@ -92,7 +93,8 @@
     const title = todayView ? "오늘 입실·퇴실" : "입실·퇴실 기록";
     const notice = el("p");
     const body = el("div");
-    card.append(el(todayView ? "h2" : "h3", title), body, notice);
+    const heading = el(todayView ? "h2" : "h3", title);
+    card.append(heading, body, notice);
     const footer = renderFooter ? el("div") : null;
     if (footer) card.append(footer);
     notice.hidden = true;
@@ -111,7 +113,8 @@
       const alreadyLinked = reader.isLinked(person);
       reader.open({
         person, day: status.day, kind, resume, arrivalTag: status.can_check ? tag : null,
-        save: readTag => rpc(db, "attendance_stamp", {
+        arrivalInstitution: status.tag_institution, testMode: status.test_mode === true,
+        save: readTag => rpc(db, status.test_mode ? "attendance_test_stamp" : "attendance_stamp", {
           p_person: person, p_tag: readTag, p_day: status.day, p_kind: kind
         }),
         onSaved(recorded) {
@@ -127,7 +130,7 @@
           }
           draw(recorded);
           const time = kind === "in" ? recorded.entry.start_time : recorded.entry.end_time;
-          message(notice, time + (kind === "in" ? " 입실 완료" : " 퇴실 완료") +
+          message(notice, (status.test_mode ? "점검 기록 · " : "") + time + (kind === "in" ? " 입실 완료" : " 퇴실 완료") +
             (!alreadyLinked && reader.isLinked(person) ? " · 이 휴대전화 브라우저 연결 완료" : ""));
         },
         onExternal: () => refresh().catch(error => message(notice, error.message, true))
@@ -135,8 +138,9 @@
     }
 
     function draw(status) {
+      heading.textContent = status.test_mode ? "점검용 입실·퇴실" : title;
       if (footer) {
-        const content = renderFooter(status);
+        const content = status.test_mode ? null : renderFooter(status);
         footer.replaceChildren(...(content ? [content] : []));
       }
       card.hidden = !todayView && !status.configured;
@@ -156,8 +160,15 @@
         layout("pr-stat", el("span", "입실"), el("strong", row.start_time || "미기록"), ...(row.checkin_institution ? [el("small", row.checkin_institution)] : [])),
         layout("pr-stat", el("span", "퇴실"), el("strong", row.end_time || "미기록"), ...(row.checkout_institution ? [el("small", row.checkout_institution)] : [])));
       const actions = layout("pr-row pr-attendance-actions");
-      body.replaceChildren(el("p", status.day + " · 예정 " + status.starts + "–" + status.ends +
+      body.replaceChildren(el("p", status.test_mode ? status.day + " · 점검 전용 (실제 실습일과 관계없음)" : status.day + " · 예정 " + status.starts + "–" + status.ends +
         " · 기본 휴게 " + status.break_minutes + "분", "pr-muted"), marks, actions);
+      if (status.test_mode) body.append(el("p", "점검 기록은 실제 출결, 실습일지 및 이수시간에 반영되지 않습니다.", "pr-note"),
+        button("점검 기록 초기화", event => run(async () => {
+          const cleared = await rpc(db, "attendance_test_reset", {p_person: person});
+          tag = null; promptedTag = null;
+          const url = new URL(location.href); url.searchParams.delete("attendance"); history.replaceState(history.state, "", url);
+          draw(cleared); message(notice, "점검 기록을 초기화했습니다. NFC·QR을 다시 읽어 주세요.");
+        }, event.currentTarget, notice)));
 
       if (todayView) {
         for (const [kind, label] of [["in", "입실하기"], ["out", "퇴실하기"]]) {
@@ -178,7 +189,7 @@
           body.append(el("p", "차수의 입실 사용 여부를 시설 담당자에게 확인해 주세요.", "pr-muted"));
         }
       }
-      if (row.start_time && row.end_time) {
+      if (row.start_time && row.end_time && !status.test_mode) {
         if (openDiary) actions.append(button("오늘 실습일지 열기", event =>
           openDiary(event, { day: status.day, start: row.start_time, end: row.end_time })));
         if (importTimes) actions.append(button("입실·퇴실 기록 불러오기", () => {
@@ -186,17 +197,31 @@
           message(notice, "입실·퇴실 시각을 일지에 입력했습니다. 실제 휴게시간을 확인해 주세요.");
         }, true));
       }
-      body.append(...correctionForm({
+      if (!status.test_mode) body.append(...correctionForm({
         db, person, day: status.day, row, staff: false, canEdit: status.can_request,
         onSaved(entry, text) { draw({ ...status, entry }); message(notice, text); }
       }));
     }
 
     async function refresh() {
-      const status = await getStatus(db, person, day);
+      let status = await getStatus(db, person, day);
+      if (todayView && !status.can_record && !status.entry?.start_time) {
+        const test = await rpc(db,"attendance_test_status",{p_person:person,p_tag:tag}).catch(()=>null);
+        if (test?.test_mode === true) status = test;
+      }
       draw(status);
-      const intent = todayView && tag && status.can_check && reader?.pending(person, status.day);
-      if (intent && card.isConnected && canRecord(status, intent.kind)) scan(status, intent.kind, intent);
+      if (!todayView || !tag || !status.can_check || !card.isConnected) return;
+      const intent = reader?.pending(person, status.day);
+      if (intent && canRecord(status, intent.kind)) {
+        promptedTag = tag;
+        scan(status, intent.kind, intent);
+      } else {
+        const kind = status.entry.start_time ? "out" : "in";
+        if (promptedTag !== tag && canRecord(status, kind)) {
+          promptedTag = tag;
+          scan(status, kind);
+        }
+      }
     }
     refresh().catch(error => {
       if (!tagFromUrl && !card.isConnected) return;

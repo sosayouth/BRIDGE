@@ -77,7 +77,7 @@ test("remembered browser connection is a convenience hint, never inferred from a
 
 test("trainee page references hardened reader script revision",()=>{
   const html=fs.readFileSync(path.resolve(__dirname,"..","trainee.html"),"utf8");
-  assert.match(html,/practicum-attendance-reader\.js\?v=4/);
+  assert.match(html,/practicum-attendance-reader\.js\?v=5/);
 });
 
 
@@ -103,4 +103,27 @@ test("normal session shows disabled entry and exit until tag authentication", as
   assert.equal(off.hidden,false);
   assert.ok(all(off).find(x=>x.text==="오늘은 등록된 실습일이 아닙니다."));
   assert.equal(all(off).find(x=>x.text==="입실하기").disabled,true);
+});
+
+test("registered tag automatically opens exactly the appropriate confirmation and only test RPC is used in test mode",async()=>{
+  const source=fs.readFileSync(path.resolve(__dirname,"..","practicum-attendance.js"),"utf8");
+  async function exercise(start,end,testMode){
+    const make=(tag,text)=>({tag,text,children:[],classList:{add(){}},append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},isConnected:true});
+    const calls=[],prompt=[];
+    const entry={start_time:start,end_time:end,history:[]};
+    const good={configured:true,available:true,enabled:true,scheduled_day:true,can_record:true,can_check:true,matched_tag:true,day:"2026-12-17",tag_institution:"Fixture institute",entry,test_mode:testMode};
+    const normal=testMode?{...good,test_mode:false,available:false,can_record:false,can_check:false,entry:{start_time:null,end_time:null,history:[]}}:good;
+    const window={EorapPracticum:{el:make,layout:(c,...x)=>Object.assign(make("div"),{children:x}),button:(text,handler)=>Object.assign(make("button",text),{handler}),panel:()=>make("section"),message(){},rpc:async(db,name,args)=>{calls.push(name);return name==="attendance_status"?normal:good}},EorapAttendanceReader:{parseTag:()=>tag,pending:()=>null,isLinked:()=>false,open:x=>prompt.push(x)}};
+    vm.runInNewContext(source,{window,location:{href:base+"?attendance="+tag,search:"?attendance="+tag},URLSearchParams,URL});
+    window.EorapPracticumAttendance.studentPanel({db:{},person:"fixture",todayView:true});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(prompt.length,end?0:1);
+    assert.equal(calls.some(x=>x.endsWith("_stamp")),false,"tag must not automatically save");
+    if(!end){assert.equal(prompt[0].kind,start?"out":"in");assert.equal(prompt[0].arrivalTag,tag);assert.equal(prompt[0].testMode,testMode);await prompt[0].save(tag);assert.equal(calls.at(-1),testMode?"attendance_test_stamp":"attendance_stamp");}
+  }
+  await exercise(null,null,false);
+  await exercise("09:00",null,false);
+  await exercise("09:00","18:00",false);
+  await exercise(null,null,true);
+  await exercise("09:00:00",null,true);
 });

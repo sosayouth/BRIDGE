@@ -78,14 +78,14 @@
       el("p", "개인 휴대전화에서 로그인한 뒤 NFC 또는 QR을 읽어 첫 기록을 저장하세요. 이후 이 브라우저에 연결 상태가 표시됩니다."), details);
   }
 
-  function open({ person, day, kind, arrivalTag = null, resume = null, save, onSaved, onExternal }) {
+  function open({ person, day, kind, arrivalTag = null, arrivalInstitution = null, testMode = false, resume = null, save, onSaved, onExternal }) {
     if (activeDialog?.open) return;
     const action = kind === "in" ? "입실하기" : "퇴실하기";
     const dialog = el("dialog", null, "pr-attendance-reader");
-    const heading = el("h2", action);
+    const heading = el("h2", (testMode ? "점검용 " : "") + (arrivalTag ? (kind === "in" ? "입실 확인" : "퇴실 확인") : action));
     heading.id = "pr-attendance-reader-title-" + ++dialogNumber;
     dialog.setAttribute("aria-labelledby", heading.id);
-    const instruction = el("p", "안내데스크에 부착된 NFC 태그나 고정 QR을 읽어 주세요.");
+    const instruction = el("p", arrivalTag ? (arrivalInstitution ? "인증 기관: " + arrivalInstitution + " · " : "") + day + " · 기록을 확인해 주세요." : "안내데스크에 부착된 NFC 태그나 고정 QR을 읽어 주세요.");
     const notice = el("p");
     notice.hidden = true;
     const video = el("video", null, "pr-attendance-camera");
@@ -95,8 +95,8 @@
     const back = button("오늘 입실·퇴실로 돌아가기", () => dialog.close());
     const nfcButton = button("NFC 읽기", readNfc, true);
     const qrButton = button("QR 읽기", readQr);
-    const arrival = arrivalTag ? button("읽은 태그로 기록", () => record(arrivalTag), true) : null;
-    const choices = [nfcButton, qrButton, ...(arrival ? [arrival] : [])];
+    const arrival = arrivalTag ? button(kind === "in" ? "입실 확인" : "퇴실 확인", () => record(arrivalTag), true) : null;
+    const choices = arrival ? [arrival] : [nfcButton, qrButton];
     const intent = resume || { id: crypto.randomUUID(), person, day, kind, expires: 0 };
     let mode;
     let stream;
@@ -104,7 +104,7 @@
     let waitTimer;
     let saving = false;
 
-    dialog.append(heading, phoneSetup(person), instruction, layout("pr-row pr-attendance-methods", ...choices),
+    dialog.append(heading, ...(arrivalTag ? [] : [phoneSetup(person)]), instruction, ...(testMode ? [el("p", "점검용 기록입니다. 실제 출결에는 반영되지 않습니다.", "pr-note")] : []), layout("pr-row pr-attendance-methods", ...choices),
       video, notice, layout("pr-row", back));
     document.body.append(dialog);
     activeDialog = dialog;
