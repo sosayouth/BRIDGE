@@ -92,7 +92,7 @@ export function createDemo(today, diaryMinutes) {
   function save({ p_work: id, p_revision: revision, p_body: body, p_submit: submit }) {
     const work = lookup(id);
     if (!writable(work) || work.revision !== revision) throw new Error("목록을 다시 열어 최신 연습 기록을 확인해 주세요.");
-    if (submit && work.fields.some(field => !body[field.key]?.trim())) throw new Error("필수 항목을 작성해 주세요.");
+    if (submit && work.fields.some(field => field.required && !body[field.key]?.trim())) throw new Error("필수 항목을 작성해 주세요.");
     const savedAt = new Date().toISOString();
     work.draft = structuredClone(body);
     work.revision += 1;
