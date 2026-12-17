@@ -81,4 +81,5 @@ jobs:
           docker cp backend/eorapshow_practicum_shared_posts.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_practicum_shared_posts.sql"
           docker cp backend/eorapshow_practicum_global_notices.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_practicum_global_notices.sql"
           docker cp backend/eorapshow_bridge_admin_trash.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_bridge_admin_trash.sql"
+          docker cp backend/eorapshow_bridge_review_correction.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_bridge_review_correction.sql"
           docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_shared_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/shared-posts-test.sql

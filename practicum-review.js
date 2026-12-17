@@ -580,6 +580,32 @@
         layout("pr-row", badge(item.status), el("span", "제출기한 " + dateLabel(item.due_at), "pr-muted")));
       body.replaceChildren(overview, panel(versionList(db, item, notice, cohort, state.board.can_manage)));
       overview.querySelector("button").focus();
+      const correctionHistory=panel(el("h3","검토 정정 이력"));
+      const currentReview=item.versions.find(v=>v.number===item.version);
+      if(item.status==="reviewed"&&currentReview?.reviewed_at){
+        overview.append(button("검토 재개·정정",event=>run(async()=>{
+          const reason=window.prompt("검토 재개 사유 (500자 이내). 기존 결과와 제출 원본은 정정 이력으로 보존됩니다.");
+          if(!reason?.trim())return;
+          if(reason.trim().length>500)throw new Error("정정 사유는 500자 이내로 입력해 주세요.");
+          if(!window.confirm("검토 완료를 검토 대기로 되돌리고 다시 검토하시겠습니까?"))return;
+          const result=await db.rpc("bridge_review_reopen",{p_work:item.id,p_version:item.version,p_expected:currentReview.reviewed_at,p_reason:reason.trim()});
+          if(result.error)throw result.error;
+          await fetchBoard();say("검토 대기로 되돌렸습니다. 다시 열어 검토 결과를 저장하세요.");
+        },event.currentTarget)));
+      }
+      try{
+        const result=await db.rpc("bridge_review_history",{p_work:item.id});
+        if(!result.error&&Array.isArray(result.data)&&result.data.length&&overview.isConnected){
+          for(const row of result.data){
+            const prior=row.previous_review||{};
+            correctionHistory.append(panel(el("strong",row.version+"차 제출 · "+dateLabel(row.corrected_at)),
+              el("p","이전 결과: "+((prior.outcome==="reviewed"?"검토 완료":prior.outcome==="changes"?"보완 요청":prior.outcome)||"—")),
+              el("p",prior.feedback||"의견 없음"),el("p","정정 사유: "+row.reason)));
+          }
+          body.append(correctionHistory);
+        }
+      }catch{/* 기존 검토 화면은 이력 조회 일시 실패에도 유지 */}
+      if(!overview.isConnected)return;
       if (!item.can_review) return;
       body.append(panel(el("h3","검토 업무 안내"),el("p","검토 완료는 현재 제출본에 대한 확인이며 실습 수료 확정을 의미하지 않습니다. 보완 요청에는 구체적인 수정사항을 입력해야 합니다. 검토 중 재제출이나 담당자 변경이 발생하면 최신 제출본을 확인하세요.","pr-muted")));
       const outcome = select([["reviewed", "검토 완료"], ["changes", "보완 요청"]]);
@@ -1174,7 +1200,12 @@
       if (days.length) {
         const detail = el("details", null, "pr-detail");
         detail.append(el("summary", "등록한 실습일 " + days.length + "개"),
-          table(["실습일", "일지 마감", "상태"], days, day => [day.day, dateLabel(day.due_at), day.cancelled ? "취소" : "등록"]));
+          table(["실습일", "일지 마감", "상태", "관리"], days, day => [day.day, dateLabel(day.due_at), day.cancelled ? "취소" : "등록",
+            button(day.cancelled?"복원":"취소",event=>run(async()=>{
+              if(!window.confirm(day.day+" 실습일을 "+(day.cancelled?"복원":"취소")+"하시겠습니까?"))return;
+              await rpc(db,"set_days",{p_cohort:cohort.id,p_dates:[day.day],p_time:null,p_cancel:!day.cancelled});
+              await fetchBoard();say(day.cancelled?"실습일을 복원했습니다.":"실습일을 취소했습니다.");
+            },event.currentTarget))]));
         content.append(panel(detail));
       }
       return content;

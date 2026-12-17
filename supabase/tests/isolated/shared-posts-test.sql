@@ -155,3 +155,40 @@ reset role;
 do $$ begin
  if (select count(*) from private.practicum_shared_posts)<>3 or (select count(*) from private.bridge_shared_attachment_history)<>1 then raise exception 'original rows lost';end if;
 end $$;
+
+-- Reopening a reviewed work preserves prior outcome in the scoped audit history.
+alter table public.people add column status text default 'in_progress';
+alter table private.practicum_members add column cohort_id uuid;
+create table public.cohorts(id uuid primary key,institution_id text,start_date date,end_date date);
+create table private.practicum_work(id uuid primary key,person_id uuid,practice_date date,status text,submitted_version int,revision int,updated_at timestamptz);
+create table private.practicum_reviews(work_id uuid,version int,reviewer_id uuid,outcome text,feedback text,reviewed_at timestamptz,primary key(work_id,version));
+create table private.practicum_days(cohort_id uuid,practice_date date,due_at timestamptz,cancelled boolean default false,primary key(cohort_id,practice_date));
+create table private.practicum_diary_deadlines(cohort_id uuid,delay_days int,cutoff time);
+create table private.practicum_attendance(cohort_id uuid,practice_date date);
+create table private.practicum_attendance_corrections(cohort_id uuid,practice_date date);
+create function private.practicum_reviewer(p uuid) returns boolean language sql stable as $$select auth.uid()='00000000-0000-0000-0000-000000000001' and p='00000000-0000-0000-0000-000000000002'$$;
+insert into public.cohorts values('00000000-0000-0000-0000-000000000020','a','2027-01-01','2027-01-31');
+insert into private.practicum_work values('00000000-0000-0000-0000-000000000021','00000000-0000-0000-0000-000000000002',null,'reviewed',1,2,now());
+insert into private.practicum_reviews values('00000000-0000-0000-0000-000000000021',1,'00000000-0000-0000-0000-000000000001','reviewed','prior feedback','2027-01-01 00:00:00+00');
+insert into private.practicum_days values('00000000-0000-0000-0000-000000000020','2027-01-02',now(),false),('00000000-0000-0000-0000-000000000020','2027-01-03',now(),false);
+insert into private.practicum_attendance values('00000000-0000-0000-0000-000000000020','2027-01-02');
+\ir eorapshow_bridge_review_correction.sql
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',false);
+do $$ begin
+ begin perform public.bridge_review_reopen('00000000-0000-0000-0000-000000000021',1,'2027-01-01 00:00:00+00','fixture');raise exception 'trainee reopened';exception when insufficient_privilege then null;end;
+ begin perform public.bridge_review_history('00000000-0000-0000-0000-000000000021');raise exception 'trainee read history';exception when insufficient_privilege then null;end;
+end $$;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000001',false);
+do $$ begin
+ perform public.bridge_review_reopen('00000000-0000-0000-0000-000000000021',1,'2027-01-01 00:00:00+00','fixture');
+ if public.bridge_review_history('00000000-0000-0000-0000-000000000021')->0->'previous_review'->>'feedback'<>'prior feedback' then raise exception 'prior review lost';end if;
+ begin perform private.practicum_set_days('00000000-0000-0000-0000-000000000020',array['2027-01-02'::date],null,true);raise exception 'attendance day cancelled';exception when raise_exception then if sqlerrm='attendance day cancelled' then raise;end if;end;
+ perform private.practicum_set_days('00000000-0000-0000-0000-000000000020',array['2027-01-03'::date],null,true);
+ perform private.practicum_set_days('00000000-0000-0000-0000-000000000020',array['2027-01-03'::date],null,false);
+end $$;
+reset role;
+do $$ begin
+ if (select status from private.practicum_work where id='00000000-0000-0000-0000-000000000021')<>'submitted' or (select submitted_version from private.practicum_work where id='00000000-0000-0000-0000-000000000021')<>1 or (select count(*) from private.bridge_review_reopen_history)<>1 then raise exception 'review reopen preservation failure'; end if;
+ if exists(select 1 from private.practicum_days where cancelled) then raise exception 'cancelled date not restored';end if;
+end $$;
