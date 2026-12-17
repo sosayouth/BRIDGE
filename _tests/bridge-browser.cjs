@@ -181,6 +181,28 @@ test("mobile browser loads guide routes and completes the demo and observer filt
     await clickText("인쇄 / PDF 저장");
     assert.match(await js("window.printed"), /담당.*부장.*센터장/);
 
+    // Student-initiated edits of both reviewed and pending versions.
+    await clickText("실습생");
+    await clickText("내 실습일지");
+    await visible("수정");
+    await js("Array.from(document.querySelectorAll('.bridge-work-card')).find(c=>c.innerText.includes('검토 완료')).querySelectorAll('button')[1].click()");
+    await visible("제출본 수정");
+    await js("const area=document.querySelector('form textarea');area.value='수정한 실습 목표';area.dispatchEvent(new Event('input',{bubbles:true}));");
+    await clickText("다시 제출");
+    await visible("제출 및 검토 이력");
+    await visible("수정한 실습 목표");
+    await clickText("목록으로");
+    await clickText("내 보고서");
+    await clickText("이어서 작성");
+    await clickText("제출하기");
+    await visible("제출 및 검토 이력");
+    await clickText("수정");
+    await visible("제출본 수정");
+    await js("document.querySelector('form textarea').value='수정한 기관 운영 개요';document.querySelector('form textarea').dispatchEvent(new Event('input',{bubbles:true}));");
+    await clickText("다시 제출");
+    await visible("제출 2차");
+    await visible("수정한 기관 운영 개요");
+
     await navigate("/admin.html?mode=observer");
     await visible("검증 기관 둘");
     await js("const institution=document.querySelector('.pr-overview-filters select'); institution.value='two';" +
