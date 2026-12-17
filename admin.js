@@ -96,6 +96,7 @@
       state.tab=state.manualEditor?"manual":"summary";
       state.manualChapterId=decodeURIComponent(location.hash.split("=")[1]||"");
     }
+    if(location.hash==="#shared"&&canManage())state.tab="shared";
     state.filter=isGlobal()?"all":state.profile.institution_id;
     if(!state.filter)throw Error("소속기관이 지정되지 않았습니다. 관리자가 계정 설정을 확인해야 합니다.");
     show("app"); buildNavigation(); await load();
@@ -162,6 +163,7 @@
   function buildNavigation(){
     $("role-info").textContent=(roles[state.profile.role]||"")+" · "+(isGlobal()?"전체기관":centerName(state.profile.institution_id))+" · 서버 저장";
     const operations=[["summary","운영 홈"],["cohorts","실습 운영"],["people","기관별 명단"]];
+    if(canManage())operations.push(["shared","공지·자료실 관리"]);
     if(isGlobal()&&state.profile.status==="active")operations.push(["foundation-overview","재단 종합 운영현황"]);
     operations.push(["monthly","월별 실습 실적"],["instructors","강의 담당자"]);
     const system=[];
@@ -203,6 +205,7 @@
       if(state.tab==="foundation-overview"){
         const region=el("div");box.append(region);foundationOverviewView(region);return;
       }
+      if(state.tab==="shared"){await sharedPostsView(box);return;}
       if(state.tab==="staff"){await staffView(box);return;}
       if(state.tab==="security"){await securityView(box);return;}
       if(state.tab==="audit"){await auditView(box);return;}
@@ -228,6 +231,47 @@
         }
       }
     }catch(e){message("자료를 불러오지 못했습니다: "+e.message,true);}
+  }
+  async function sharedPostsView(box){
+    if(!canManage())throw Error("기관관리자 권한이 필요합니다.");
+    const org=state.filter,db=state.db;
+    box.append(el("h2","실습생 공유 공지·자료실"),el("p","게시 상태인 자료만 해당 기관 실습생 공간에 표시됩니다. 기존 브라우저 자료는 자동 공개하지 않습니다.","note"));
+    if(org==="all"){box.append(el("p","상단에서 자료를 등록할 기관을 선택해 주세요."));return;}
+    const result=await db.rpc("practicum_shared_list",{p_org:org,p_person:null});
+    if(result.error)throw result.error;
+    if(state.tab!=="shared"||state.filter!==org||state.db!==db)return;
+    const editor=el("div");
+    function edit(row){
+      const form=el("form",undefined,"card"), fTitle=field("제목","text",row?.title,"title"), fBody=field("내용","textarea",row?.body,"body",false);
+      fTitle.querySelector("input").maxLength=120;fBody.querySelector("textarea").maxLength=10000;
+      const kind=selectField("구분","kind",[["notice","공지"],["resource","자료"]],row?.kind||"notice");
+      const published=selectField("공유 상태","published",[["false","비공개"],["true","실습생에게 게시"]],String(row?.published||false));
+      const file=el("input");file.type="file";file.accept=".pdf,.png,.jpg,.jpeg,.txt";file.name="attachment";
+      const fileLabel=el("label",undefined,"field");fileLabel.append(el("span","첨부 (PDF·PNG·JPG·TXT, 최대 2MB)"),file);
+      const submit=el("button","저장","btn primary");submit.type="submit";
+      form.append(el("h3",row?"게시글 수정":"새 공지·자료 등록"),kind,fTitle,fBody,fileLabel,el("p",row?.file_name?"현재 첨부: "+row.file_name+" (새 파일 선택 시 교체)":"개인정보가 포함된 자료는 게시하지 마세요.","muted"),published,submit,button("취소",()=>editor.replaceChildren()));
+      form.onsubmit=async event=>{
+        event.preventDefault();submit.disabled=true;
+        try{
+          if(state.tab!=="shared"||state.filter!==org||state.db!==db)throw Error("기관을 다시 선택해 주세요.");
+          let attachment=file.files[0],data=null,type=null;
+          if(attachment){
+            if(attachment.size>2097152||attachment.size===0)throw Error("첨부파일은 2MB 이하로 선택해 주세요.");
+            const ext=attachment.name.split(".").pop().toLowerCase();
+            type=({pdf:"application/pdf",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",txt:"text/plain"})[ext];
+            if(!type)throw Error("지원되는 첨부 형식을 선택해 주세요.");
+            data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=reject;reader.readAsDataURL(attachment);});
+          }
+          if(formValue(form,"published")==="true"&&!window.confirm("선택 기관의 실습생에게 게시하시겠습니까?"))return;
+          const response=await db.rpc("practicum_shared_save",{p_org:org,p_id:row?.id??null,p_kind:formValue(form,"kind"),p_title:formValue(form,"title"),p_body:formValue(form,"body"),p_published:formValue(form,"published")==="true",p_file_name:attachment?.name??null,p_file_type:type,p_file_data:data,p_expected:row?.updated_at??null});
+          if(response.error)throw response.error;
+          await load();message("공유 설정을 저장했습니다.");
+        }catch(e){message("저장 실패: "+(e.message||"다시 시도해 주세요."),true);}finally{submit.disabled=false;}
+      };
+      editor.replaceChildren(form);fTitle.querySelector("input").focus();
+    }
+    box.append(button("공지·자료 등록",()=>edit(null),"btn primary"),editor);
+    table(box,["구분","제목","첨부","공유 상태","관리"],result.data||[],row=>[row.kind==="notice"?"공지":"자료",row.title,row.file_name||"—",row.published?"게시 중":"비공개",button("수정·게시 설정",()=>edit(row))]);
   }
   function table(box,headers,records,makeCells){
     const wrap=el("div",undefined,"card scroll"),t=el("table"),thead=el("thead"),tr=el("tr"),body=el("tbody");
