@@ -343,7 +343,7 @@
   }
 
   function sharedPosts(){
-    const region=panel(el("h2","내 실습기관 공지·자료실"),el("p","기관관리자가 게시한 자료만 열람할 수 있습니다.","pr-muted"));
+    const region=panel(el("h2","내 실습기관 공지·자료실"),el("p","소속 기관 자료와 전체 기관 공지를 열람할 수 있습니다.","pr-muted"));
     if(state.previewBox){region.append(el("p","실제 기관 공지·자료는 로그인 후 확인할 수 있습니다."));return region;}
     const person=state.person,db=state.db,list=layout("");
     region.append(list);
@@ -357,7 +357,7 @@
         for(const post of posts){
           const details=el("details",null,"pr-detail");
           const body=el("p",post.body);body.style.whiteSpace="pre-wrap";body.style.overflowWrap="anywhere";
-          details.append(el("summary",(post.kind==="notice"?"[공지] ":"[자료] ")+post.title),el("p",dateLabel(post.created_at),"pr-muted"),body);
+          details.append(el("summary",(post.audience_all?"[전체 기관 공지] ":post.kind==="notice"?"[공지] ":"[자료] ")+post.title),el("p",dateLabel(post.created_at),"pr-muted"),body);
           if(post.file_name){
             const preview=layout("");
             details.append(button("첨부 열람 · "+post.file_name,event=>run(async()=>{

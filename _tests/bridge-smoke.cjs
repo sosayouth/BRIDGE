@@ -1112,3 +1112,11 @@ test("multiple reviewers count workload per assigned guide but retain cohort tot
   assert.match(admin,/if\(canManage\(\)\)operations.push\(\["shared","공지·자료실 관리"\]\)/);
   assert.match(guide,/admin\.html#shared/);
  });
+
+ test("global notices are visibly distinguished and require global administration",()=>{
+ const admin=read("admin.js"),trainee=read("trainee.js");
+ assert.match(admin,/\["foundation-overview","종합 현황"\]/);
+ assert.match(admin,/if\(all&&!isGlobal\(\)\)/);
+ assert.match(admin,/전체 기관 공지 등록/);
+ assert.match(trainee,/post\.audience_all\?"\[전체 기관 공지\] "/);
+ });
