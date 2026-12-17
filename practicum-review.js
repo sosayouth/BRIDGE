@@ -247,7 +247,7 @@
     function printDefaults(){
       const section=panel(el("h3","기관 출력 기본설정"),el("p","같은 기관의 관리자에게 적용됩니다. 제출 내용이나 결재 권한에는 영향을 주지 않습니다.","pr-muted"));
       if(!state.printReady){section.append(el("p","출력 설정을 조회하지 못했습니다.","pr-alert"),button("다시 불러오기",event=>run(fetchBoard,event.currentTarget)));return section;}
-      const settings=ui.printOptionsPanel(["diary","report"],state.printDefaults);
+      const settings=ui.printOptionsPanel(["diary","report"],state.printDefaults,true);
       settings.element.open=true;
       section.append(settings.element,button("기관 기본값 저장",event=>run(async()=>{
         const payload={diary:settings.get("diary"),report:settings.get("report")};

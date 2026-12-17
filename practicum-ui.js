@@ -449,11 +449,11 @@
       showReportFeedback: settings.showReportFeedback !== false
     };
   }
-  function printOptionsPanel(kinds = ["diary", "report"], defaults = null) {
+  function printOptionsPanel(kinds = ["diary", "report"], defaults = null, editingDefaults = false) {
     const controls = new Map();
     const detail = el("details", null, "pr-detail pr-card");
     detail.append(el("summary", "출력 설정 (관리자)"),
-      el("p", "기관 기본값을 불러오며 여기서 변경한 값은 이번 출력에만 적용합니다. 기존 제출 기록은 변경되지 않습니다.", "pr-muted"));
+      el("p", editingDefaults ? "저장한 설정은 같은 기관의 향후 출력 기본값으로 적용됩니다. 기존 제출 기록은 변경되지 않습니다." : "기관 기본값을 불러오며 여기서 변경한 값은 이번 출력에만 적용합니다. 기존 제출 기록은 변경되지 않습니다.", "pr-muted"));
     const checkboxField = (label, control) => {
       const wrapper = el("label", null, "pr-row");
       wrapper.append(control, el("span", label));

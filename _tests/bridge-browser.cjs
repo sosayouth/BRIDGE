@@ -252,6 +252,7 @@ test("mobile browser loads guide routes and completes the demo and observer filt
       const db={rpc:async(name,args)=>{
         window.phase4ReadCalls.push(name);
         if(name==="practicum_board")return {data:board};
+        if(name==="bridge_print_defaults"){if(args.p_settings!==null||args.p_expected!==null)throw Error("Unexpected print settings write");return {data:{settings:null,revision:null}};}
         if(name==="practicum_attendance_report")return args.p_person==="synthetic-a"?
           {data:report}:{data:null,error:{message:"조회 오류"}};
         if(name==="practicum_closeout_list")return {data:null,error:{code:"PGRST202"}};
@@ -307,7 +308,7 @@ test("mobile browser loads guide routes and completes the demo and observer filt
     await waitFor(()=>js("window.printed?.includes('기록 보완 필요')"),"failed check print");
     assert.equal((await js("window.printed")).includes("조회 자료 추가 경고 없음"),false);
     await js("window.dispatchEvent(new Event('afterprint'))");
-    assert.equal(await js("window.phase4ReadCalls.filter(n=>!['practicum_board','practicum_attendance_report','practicum_closeout_list'].includes(n)).length"),0);
+    assert.equal(await js("window.phase4ReadCalls.filter(n=>!['practicum_board','practicum_attendance_report','practicum_closeout_list','bridge_print_defaults'].includes(n)).length"),0);
     assert.equal(await js("document.documentElement.scrollWidth > innerWidth"),false);
     // Account state workflow: only a disposable, in-memory RPC fixture; no hosted data.
     await js(`(() => {
@@ -320,6 +321,7 @@ test("mobile browser loads guide routes and completes the demo and observer filt
       let loseRestoreResponse=true;
       const db={rpc:async(name,args)=>{
         if(name==="practicum_board")return {data:JSON.parse(JSON.stringify(board))};
+        if(name==="bridge_print_defaults"){if(args.p_settings!==null||args.p_expected!==null)throw Error("Unexpected print settings write");return {data:{settings:null,revision:null}};}
         const entry=roster.find(r=>r.id===args.p_person);
         if(!entry)throw Error("Unknown synthetic account");
         window.accountChanges.push({name,person:args.p_person});
