@@ -297,7 +297,7 @@ test("trainee theme preserves navigation, attendance gating, progress and report
     practicum_attendance_test_status:null,
     practicum_shared_list:[{title:"가상 공지",body:"검증용 공지",kind:"notice",audience_all:true,created_at:today}]
   };
-  await page.route("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@**",route=>route.fulfill({
+  await page.route("**/fixture-sdk.js",route=>route.fulfill({
     contentType:"application/javascript",
     body:`window.supabase={createClient:()=>({auth:{onAuthStateChange(){},getUser:async()=>({data:{user:{id:"u"}}})},rpc:async(name)=>{window.__themeCalls=(window.__themeCalls||[]).concat(name);const mock=${JSON.stringify(fixture)};return {data:mock[name]??null,error:null}}})}`
   }));
