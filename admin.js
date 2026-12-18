@@ -812,14 +812,15 @@
     } else toolbar(box,"실습 운영",()=>openEditor("cohorts"));
     box.lastElementChild.append(button("강의 담당자 관리",async()=>{state.tab="instructors";await load();}));
     table(box,["기관","연도","차수","시작일","종료일","관리"],state.rows,c=>{
-      const settings=canEdit()?actions(()=>openEditor("cohorts",c)):"조회 전용";
+      const settings=canEdit()?el("div",undefined,"row"):"조회 전용";
       if(canManage()&&practicum){
         const open=initialTab=>practicum.mount({db:state.db,box,cohort:c,onBack:load,centers,initialTab});
-        settings.append(button("실습 준비",()=>open("prepare")),button("개인 관리",()=>open("individual")),button("실습 마감 확인",()=>open("closeout")),button("설정 복제",()=>open("clone")));
+        settings.append(button("준비",()=>open("prepare")),button("실습생",()=>open("individual")),button("마감",()=>open("closeout")),button("복사",()=>open("clone")));
       }
-      if(canEdit()&&practicum)settings.append(button("일지·보고서 검토",()=>{
+      if(canEdit()&&practicum)settings.append(button("서류검토",()=>{
         practicum.mount({db:state.db,box,cohort:c,onBack:load,centers});
       }));
+      if(canEdit())settings.append(button("수정",()=>openEditor("cohorts",c)));
       if(canDeleteCohort(c)){
         const remove=button("삭제",event=>deleteCohort(c,event.currentTarget),"btn danger");
         remove.setAttribute("aria-label",c.name+" 차수 삭제");
