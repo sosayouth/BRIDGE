@@ -52,7 +52,7 @@
     const retry = document.createElement("button");
     retry.className = "btn";
     retry.type = "button";
-    retry.textContent = "접근 권한 다시 확인";
+    retry.textContent = guestMode ? "게스트 권한 다시 확인" : "직원 권한 다시 확인";
     retry.addEventListener("click", openGuide, { once:true });
     status.replaceChildren(guestMode ? "게스트 로그인 후 직원·기관 안내서를 둘러볼 수 있습니다. " : "직원·기관 공간은 승인된 직원만 접속할 수 있습니다. 실습생은 실습생 공간을 이용해 주세요. 직원은 로그인 후 상단의 안내서 보기를 선택하세요. ",login," ",retry);
   }
