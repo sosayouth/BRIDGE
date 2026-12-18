@@ -698,9 +698,10 @@
       }
     });
     if (additional) inputs.append(additional);
-    if (!work.day && !state.previewBox) {
+    if (!work.day && (!state.previewBox||state.guest)) {
       const upload = input("file");
       upload.accept = ".pdf,application/pdf";
+      if(state.guest)upload.disabled=true;
       function renderAttachment() {
         const current = attachment;
         attachmentBox.replaceChildren();
@@ -835,11 +836,17 @@
     const submit = el("button", advanceDiary ? "실습일에 제출 가능" : work.version > 0 ? "다시 제출" : "제출하기", "pr-btn pr-primary");
     submit.disabled = advanceDiary;
     submit.type = "submit";
+    if(state.guest){
+      for(const control of controls.values()){control.readOnly=true;}
+      if(attendanceRecord)attendanceRecord.querySelectorAll("button").forEach(control=>control.disabled=true);
+      manualSave.disabled=true;submit.disabled=true;
+      status.textContent="게스트는 작성 양식을 열람할 수 있지만 저장·제출할 수 없습니다.";
+    }
     inputs.append(layout("pr-row", manualSave, submit));
     form.append(inputs, status, layout("pr-row",checkServer,reloadServer));
     form.addEventListener("submit", event => {
       event.preventDefault();
-      if (submitting || uploading || leaving || checking) return;
+      if (state.guest || submitting || uploading || leaving || checking) return;
       if (advanceDiary) { message(notice,"해당 실습일 전에는 임시저장만 가능합니다.",true); return; }
       if (savePaused) { message(notice,"서버 저장 상태를 먼저 확인해 주세요.",true); checkServer.focus(); return; }
       if (!attachment) {
