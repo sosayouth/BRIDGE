@@ -162,16 +162,17 @@
   }
   function buildNavigation(){
     $("role-info").textContent=(roles[state.profile.role]||"")+" · "+(isGlobal()?"전체기관":centerName(state.profile.institution_id))+" · 서버 저장";
-    const operations=[["summary","운영 홈"],["cohorts","실습 운영"],["people","기관별 명단"]];
-    if(canManage())operations.push(["shared","공지·자료실 관리"]);
-    if(canManage())operations.push(["surveys","교육·설문·평가"]);
-    if(isGlobal()&&state.profile.status==="active")operations.push(["foundation-overview","종합 현황"]);
-    operations.push(["monthly","월별 실습 실적"],["instructors","강의 담당자"]);
-    const system=[["suggestions","BRIDGE에 보태기"]];
+    const operations=[["summary","홈"],["cohorts","운영"],["people","명단"]];
+    if(canManage())operations.push(["shared","공지"]);
+    if(canManage())operations.push(["surveys","설문"]);
+    if(isGlobal()&&state.profile.status==="active")operations.push(["foundation-overview","현황"]);
+    operations.push(["monthly","실적"]);
+    const system=[["suggestions","보태기"]];
     if(state.manualEditor)system.push(["manual","매뉴얼 편집"]);
     if(canManage())system.push(["staff","직원 계정 관리"],["trash","휴지통·복원"]);
     if(canSeeAudit())system.push(["audit","변경 기록"]);
     if(state.profile?.role==="super_admin")system.push(["security","계정 보안 점검"]);
+    const selectedTab=state.tab==="instructors"?"cohorts":state.tab;
     const menu=$("tabs"),ui=window.EorapPracticum;
     menu.classList.add("bridge-grouped-nav");
     menu.replaceChildren();
@@ -179,8 +180,8 @@
       if(!tabs.length)continue;
       const controls=tabs.map(([key,label])=>{
         const b=button(label,async()=>{state.tab=key;await load();});
-        b.dataset.bridgeTask=key;b.setAttribute("aria-selected",String(state.tab===key));
-        if(state.tab===key)b.setAttribute("aria-current","page");
+        b.dataset.bridgeTask=key;b.setAttribute("aria-selected",String(selectedTab===key));
+        if(selectedTab===key)b.setAttribute("aria-current","page");
         ui?.decorateMenu?.(b,key);return b;
       });
       if(ui?.menuGroup)menu.append(ui.menuGroup(group,controls));else menu.append(...controls);
@@ -809,6 +810,7 @@
       },"btn primary"));
       box.append(top);
     } else toolbar(box,"실습 운영",()=>openEditor("cohorts"));
+    box.lastElementChild.append(button("강의 담당자 관리",async()=>{state.tab="instructors";await load();}));
     table(box,["기관","연도","차수","시작일","종료일","관리"],state.rows,c=>{
       const settings=canEdit()?actions(()=>openEditor("cohorts",c)):"조회 전용";
       if(canManage()&&practicum){
@@ -1441,6 +1443,7 @@
 
   async function instructorView(box){
     toolbar(box,"강의 담당자",()=>instructorEditor());
+    box.lastElementChild.append(button("운영으로 돌아가기",async()=>{state.tab="cohorts";await load();}));
     const note=el("div",undefined,"card");
     note.append(
       el("h2","담당자 추천 기준"),

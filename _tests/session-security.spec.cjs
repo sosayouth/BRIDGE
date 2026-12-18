@@ -682,7 +682,16 @@ test("foundation report prints aggregate scope and partial warning without indiv
     localStorage.setItem("fixture-foundation-overview","1");
   });
   await page.goto("/admin.html");
-  await page.getByRole("button",{name:"종합 현황",exact:true}).click();
+  const nav=page.locator("#tabs");
+  await expect(nav.getByRole("group",{name:"실습 운영"}).getByRole("button")).toHaveText(["홈","운영","명단","공지","설문","현황","실적"]);
+  await expect(nav.getByRole("button",{name:"보태기",exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"운영",exact:true}).click();
+  await page.getByRole("button",{name:"강의 담당자 관리",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"강의 담당자",exact:true})).toBeVisible();
+  await expect(nav.getByRole("button",{name:"운영",exact:true})).toHaveAttribute("aria-current","page");
+  await page.getByRole("button",{name:"운영으로 돌아가기",exact:true}).click();
+  await expect(page.getByRole("button",{name:"강의 담당자 관리",exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"현황",exact:true}).click();
   await page.getByLabel("실습 연도",{exact:true}).fill("2026");
   await page.getByRole("button",{name:"선택 연도 운영현황 조회",exact:true}).click();
   await expect(page.getByText("조회 성공 1 / 2차수",{exact:false}).first()).toBeVisible();
