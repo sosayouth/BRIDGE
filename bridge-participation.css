@@ -10,3 +10,18 @@
 .bridge-part-card [hidden]{display:none!important}
 [data-bridge-surface=trainee] .bridge-part-card{border-left:4px solid #7952ad}
 @media print{.bridge-part{display:none}}
+
+/* Survey builder: shared student preview and real response controls. */
+.bridge-part-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.bridge-part-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bridge-part-actions .pr-btn{margin:0}
+.bridge-part-option{display:flex;align-items:center;gap:8px}
+.bridge-part-option input{flex:1;min-width:0}
+.bridge-part-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.bridge-part-count{font-weight:700;color:#48635b}
+.bridge-part-question{display:grid;gap:7px;padding:14px 0;border-bottom:1px solid #e0e8e5;min-width:0}
+.bridge-part-section{background:#eef3f0;border-left:4px solid #628477;border-radius:9px;padding:12px;display:grid;gap:5px}
+.bridge-part-choices{display:grid;gap:7px}
+.bridge-part-choices .pr-field{display:flex;flex-direction:row-reverse;justify-content:flex-end;align-items:center;gap:9px}
+.bridge-part [hidden]{display:none!important}
+@media(max-width:640px){.bridge-part-settings{grid-template-columns:1fr}.bridge-part-toolbar{align-items:flex-start}.bridge-part-card{padding:12px}}
