@@ -91,3 +91,20 @@ test("multi institution and cohort targeting is submitted with selected checkbox
  label(root,"기관 A").checked=true;label(root,"기관 B").checked=true;label(root,"기관 A · 1차").checked=true;label(root,"기관 B · 2차").checked=true;
  await btn(root,"초안 저장").click();assert.ok(payload);assert.equal(JSON.stringify(payload.target_institutions),'["a","b"]');assert.equal(JSON.stringify(payload.target_cohorts),'["c1","c2"]');
 });
+
+test("phase5 group analysis uses valid question response denominators and cohort labels",async()=>{
+ let blob;const q={id:"q",type:"rank",label:"선호",options:["A","B"],rank_max:2};
+ const survey={id:"s",title:"조사",status:"closed",institution_id:"sosa",questions:[q]};
+ const result={count:3,total:3,stats:[],responses:[{institution:"sosa",cohort:"c1",answers:{q:["A","B"]}},{institution:"sosa",cohort:"c1",answers:{}},{institution:"sosa",cohort:"c2",answers:{q:["B","A"]}}]};
+ const db={rpc:async(fn,{p_action})=>({data:p_action==="staff_list"?[survey]:result})};const root=context(db,b=>blob=b).staffSurvey(db,"sosa",[{id:"c1",name:"1차"},{id:"c2",name:"2차"}]);await flush();await btn(root,"결과 조회·새로고침").click();label(root,"비교 기준").change("cohort");assert.ok(nodes(root,n=>n.tag==="td"&&n.textContent==="1차").length);await btn(root,"그룹 비교 Excel 저장").click();const bytes=Buffer.from(await blob.arrayBuffer());assert.ok(bytes.includes(Buffer.from("1차")));assert.ok(bytes.includes(Buffer.from("<v>100</v>")));
+});
+test("phase5 compare identical questions only and show percentage point differences",async()=>{
+ let blob;const q={id:"q",type:"single",label:"만족",options:["예","아니오"]};const surveys=[{id:"a",title:"사전",status:"closed",institution_id:"sosa",created_at:"2026-01-01",questions:[q]},{id:"b",title:"사후",status:"closed",institution_id:"sosa",created_at:"2026-02-01",questions:[{...q,id:"q2"}]}];
+ const db={rpc:async(fn,{p_action,p_data})=>p_action==="staff_list"?{data:surveys}:{data:{count:10,total:10,stats:[{id:p_data.id==="a"?"q":"q2",answered:10,counts:[{option:"예",count:p_data.id==="a"?5:8},{option:"아니오",count:p_data.id==="a"?5:2}]}]}}};
+ const root=context(db,b=>blob=b).staffSurvey(db,"sosa",[]);await flush();label(root,"기준 설문").value="a";label(root,"비교 설문").value="b";await btn(root,"설문 비교 분석").click();assert.ok(nodes(root,n=>n.textContent==="+30%p").length);await btn(root,"설문 비교 Excel 저장").click();assert.ok(Buffer.from(await blob.arrayBuffer()).includes(Buffer.from("+30%p")));surveyChange();
+ function surveyChange(){assert.ok(nodes(root,n=>n.textContent==="2026").length);}
+});
+test("phase5 report escapes user content and omits personal response data",async()=>{
+ let blob;const q={id:"q",type:"text",label:"의견"};const survey={id:"s",title:"<script>test</script>",status:"closed",institution_id:"sosa",questions:[q]};const result={count:1,total:1,stats:[{id:"q",answered:1}],responses:[{name:"PRIVATE_PERSON",answers:{q:"PRIVATE_ANSWER"}}]};
+ const db={rpc:async(fn,{p_action})=>({data:p_action==="staff_list"?[survey]:result})};const root=context(db,b=>blob=b).staffSurvey(db,"sosa",[]);await flush();await btn(root,"결과 조회·새로고침").click();label(root,"결과 해석 및 개선·환류 계획").value="<img onerror=alert(1)>";await btn(root,"인쇄용 보고서(HTML) 저장").click();const html=await blob.text();assert.ok(html.includes("&lt;script&gt;"));assert.ok(html.includes("&lt;img"));assert.ok(!html.includes("PRIVATE_PERSON"));assert.ok(!html.includes("PRIVATE_ANSWER"));
+});
