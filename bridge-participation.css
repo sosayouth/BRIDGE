@@ -1,0 +1,12 @@
+.bridge-part{display:grid;gap:12px;min-width:0}
+.bridge-part-stack{display:grid;gap:12px;min-width:0}
+.bridge-part-card{border:1px solid #cbdad5;border-radius:16px;background:#fff;padding:16px;display:grid;gap:10px;min-width:0;overflow-wrap:anywhere}
+.bridge-part-card h2,.bridge-part-card h3,.bridge-part-card h4,.bridge-part-card p{margin:0}
+.bridge-part-card input:not([type=checkbox]),.bridge-part-card textarea,.bridge-part-card select{width:100%;max-width:100%;min-width:0}
+.bridge-part-card .pr-field{display:grid;gap:5px}
+.bridge-part-card .pr-btn{justify-self:start}
+.bridge-part-status{color:#304e68;white-space:pre-wrap;overflow-wrap:anywhere}
+.bridge-part-text{white-space:pre-wrap}
+.bridge-part-card [hidden]{display:none!important}
+[data-bridge-surface=trainee] .bridge-part-card{border-left:4px solid #7952ad}
+@media print{.bridge-part{display:none}}

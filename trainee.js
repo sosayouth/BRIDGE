@@ -10,7 +10,7 @@
   const controls = $("trainee-session");
   const main = $("trainee-main");
   const config = window.EORAPSHOW_CONFIG;
-  const pages = [["today", "오늘의 실습"], ["diaries", "내 실습일지"], ["reports", "내 보고서"], ["feedback", "지도자 의견"], ["shared", "공지·자료실"]];
+  const pages = [["today", "오늘의 실습"], ["diaries", "내 실습일지"], ["reports", "내 보고서"], ["feedback", "지도자 의견"], ["shared", "공지·자료실"], ["surveys", "교육·설문·평가"], ["suggestions", "BRIDGE에 보태기"]];
   const encouragement = {
     welcome: "진로가 아직 선명하지 않아도 괜찮아요. 이번 실습에서 내가 궁금해하는 일부터 하나씩 살펴봐요.",
     attendance: "오늘 만나는 청소년의 말이나 행동 중 마음에 남는 장면이 있다면, 잠시 기억해 두어도 좋아요.",
@@ -480,17 +480,22 @@
     const views = {
       today: () => {
         const today = layout("", ...showToday(progress.items));
+        const quick=panel(el("h2","함께 만들어 가는 실습"),el("p","OT 질문·교육 신청·평가에 참여해 보세요."),button("교육·설문 참여하기",()=>{state.page="surveys";render();main.focus();},true));
+        today.insertBefore(quick,today.children[1]||null);
         today.id = "trainee-today";
         return [today];
       },
       diaries: () => [showWorkList(progress.items, i => i.day, "등록된 실습일이 없습니다.")],
       reports: () => [showWorkList(progress.items, i => !i.day, "배정된 보고서가 없습니다.")],
       shared: () => [sharedPosts()],
+      surveys: () => [state.previewBox?panel(el("p","실제 설문은 로그인 후 참여할 수 있어요.")):window.BridgeParticipation.studentSurvey(state.db,person.id)],
+      suggestions: () => [state.previewBox?panel(el("p","실제 의견은 로그인 후 보낼 수 있어요.")):window.BridgeParticipation.suggestions(state.db,person.id)],
       feedback: () => [showWorkList(progress.items, i => i.status === "changes" || i.status === "reviewed" ||
         (i.status === "submitted" && i.version > 1), "받은 검토 의견이 없습니다.", true)]
     };
     const prompts = { diaries:"diary", reports:"report", feedback:"feedback", shared:"shared" };
     const prompt = page === "today" ? dailyMessage(progress.today) :
+      ["surveys","suggestions"].includes(page) ? encouragementNote("shared","여러분의 의견은 더 나은 실습을 만드는 데 도움이 됩니다.") :
       page === "shared" ? encouragementNote("shared", "새로운 질문과 배움을 위한 자료를 살펴보세요.") : encouragementNote(prompts[page]);
     show(title, nav, prompt, ...views[page]());
   }
@@ -1036,3 +1041,4 @@
     message(notice, errorText(error), true);
   });
 })();
+
