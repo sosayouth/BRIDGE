@@ -1,0 +1,95 @@
+/* BRIDGE trainee-only theme. Screen presentation; printed documents remain unchanged. */
+@media screen {
+  body[data-bridge-surface="trainee"] {
+    --learner-ink:#26394b;
+    --learner-muted:#42596a;
+    --learner-border:#dce5ed;
+    --learner-green:#286952;
+  }
+  body[data-bridge-surface="trainee"] .pr-header {
+    background:#ffffff;
+    border-bottom:1px solid #e3e9ed;
+  }
+  body[data-bridge-surface="trainee"] .pr-shell { max-width:1120px; }
+  body[data-bridge-surface="trainee"] .bridge-learner-title {
+    position:relative;
+    isolation:isolate;
+    overflow:hidden;
+    padding:clamp(20px,4vw,34px);
+    background:linear-gradient(115deg,#e7f0ff 0%,#eff8f3 100%);
+    border:1px solid #d6e5eb;
+    border-radius:26px;
+    box-shadow:0 4px 16px #34576c0b;
+  }
+  body[data-bridge-surface="trainee"] .bridge-learner-title > * { position:relative;z-index:1; }
+  body[data-bridge-surface="trainee"] .bridge-learner-title h1 { font-size:clamp(1.45rem,3vw,2rem); }
+  body[data-bridge-surface="trainee"] .bridge-learner-title .learner-greeting {
+    color:#285e54;font-size:clamp(1.05rem,2.4vw,1.35rem);font-weight:750;line-height:1.45;
+  }
+  body[data-bridge-surface="trainee"] .bridge-learner-title .pr-muted { color:var(--learner-muted);overflow-wrap:anywhere; }
+  body[data-bridge-surface="trainee"] .pr-nav { grid-template-columns:repeat(5,minmax(0,1fr));padding:0;gap:10px;margin:16px 0; }
+  body[data-bridge-surface="trainee"] [data-bridge-task="diaries"] { --menu-accent:#385da1;--menu-bg:#e7efff; }
+  body[data-bridge-surface="trainee"] [data-bridge-task="shared"] { --menu-accent:#77601e;--menu-bg:#fff2d9; }
+  body[data-bridge-surface="trainee"] .pr-nav > .pr-btn[data-bridge-task] {
+    min-height:96px;flex-direction:column;align-items:flex-start;justify-content:center;gap:8px;
+    padding:14px;border:1px solid #d8e1eb;border-radius:20px;font-size:1rem;line-height:1.4;
+  }
+  body[data-bridge-surface="trainee"] .pr-nav > .pr-btn[data-bridge-task] .bridge-menu-icon {
+    width:29px;height:29px;flex:0 0 29px;
+  }
+  body[data-bridge-surface="trainee"] .pr-nav > .pr-btn[aria-current="page"] { box-shadow:0 3px 9px #33536a22; }
+  body[data-bridge-surface="trainee"] .learner-icon {
+    display:inline-grid;place-items:center;flex:0 0 auto;width:38px;height:38px;
+    border-radius:12px;background:#e7efff;color:#385da1;
+  }
+  body[data-bridge-surface="trainee"] .learner-icon .bridge-menu-icon { width:22px;height:22px; }
+  body[data-bridge-surface="trainee"] .pr-nav .learner-icon { width:29px;height:29px;background:transparent;color:inherit; }
+  body[data-bridge-surface="trainee"] .pr-panel { border-radius:22px;border-color:var(--learner-border);box-shadow:0 3px 12px #26394b08; }
+  body[data-bridge-surface="trainee"] .pr-start { border-top:4px solid #8ba9d4; }
+  body[data-bridge-surface="trainee"] .pr-btn { border-radius:12px;min-height:44px; }
+  body[data-bridge-surface="trainee"] .pr-field :is(input,select,textarea) { border-radius:12px; }
+  body[data-bridge-surface="trainee"] .learner-message {
+    display:grid;grid-template-columns:40px minmax(0,1fr);grid-template-rows:auto auto;align-items:center;
+    gap:2px 12px;padding:16px 18px;margin:0 0 16px;
+    background:#fff4dc;color:#59471d;border:1px solid #eddeb9;border-radius:18px;
+    font-size:1rem;line-height:1.65;overflow-wrap:anywhere;
+  }
+  body[data-bridge-surface="trainee"] .learner-message .learner-icon {
+    grid-row:1/3;width:40px;height:40px;background:#f5e4b5;color:#76561b;
+  }
+  body[data-bridge-surface="trainee"] .learner-message-label { color:#76561b;font-size:.85rem;font-weight:750; }
+  body[data-bridge-surface="trainee"] .learner-message-text { font-weight:650; }
+  body[data-bridge-surface="trainee"] .pr-panel .learner-message { margin:12px 0; }
+  body[data-bridge-surface="trainee"] .pr-panel .learner-message:last-child { margin-bottom:0; }
+  body[data-bridge-surface="trainee"] .bridge-work-card {
+    border-radius:16px;border-inline-start-width:1px;padding:14px;background:#fff;gap:12px;
+  }
+  body[data-bridge-surface="trainee"] .learner-work-detail {
+    display:grid;grid-template-columns:40px minmax(0,1fr);gap:2px 11px;align-items:center;
+  }
+  body[data-bridge-surface="trainee"] .learner-work-detail .learner-icon { grid-row:1/3; }
+  body[data-bridge-surface="trainee"] [data-bridge-tone="purple"] .learner-work-detail .learner-icon { background:#f0e7fa;color:#65469f; }
+  body[data-bridge-surface="trainee"] .learner-work-detail > :not(.learner-icon) { min-width:0;overflow-wrap:anywhere; }
+  body[data-bridge-surface="trainee"] .pr-time-meter { height:1.1rem;border-radius:999px;accent-color:#368365;overflow:hidden; }
+  body[data-bridge-surface="trainee"] .pr-stat { border-radius:16px; }
+  body[data-bridge-surface="trainee"] .pr-attendance-card { border-top:4px solid #85b7a7; }
+  body[data-bridge-surface="trainee"] .pr-attendance-card .pr-row > button { min-height:44px; }
+  body[data-bridge-surface="trainee"] :focus-visible { outline:3px solid #825912;outline-offset:3px; }
+}
+@media screen and (max-width:740px) {
+  body[data-bridge-surface="trainee"] .pr-nav { grid-template-columns:repeat(2,minmax(0,1fr));gap:8px; }
+  body[data-bridge-surface="trainee"] .pr-nav > .pr-btn[data-bridge-task] { min-height:78px;padding:12px;flex-direction:row;align-items:center;justify-content:flex-start;font-size:.94rem; }
+  body[data-bridge-surface="trainee"] .pr-nav > .pr-btn[data-bridge-task]:last-child:nth-child(odd) { grid-column:1/-1; }
+}
+@media screen and (max-width:420px) {
+  body[data-bridge-surface="trainee"] .pr-shell { padding-inline:12px; }
+  body[data-bridge-surface="trainee"] .pr-nav > .pr-btn[data-bridge-task] { min-height:64px;gap:6px;padding:10px;font-size:.9rem; }
+  body[data-bridge-surface="trainee"] .pr-nav > .pr-btn[data-bridge-task] .bridge-menu-icon { width:23px;height:23px;flex-basis:23px; }
+  body[data-bridge-surface="trainee"] .pr-nav .learner-icon { width:23px;height:23px; }
+  body[data-bridge-surface="trainee"] .learner-message { padding:13px;gap:2px 9px;grid-template-columns:34px minmax(0,1fr); }
+  body[data-bridge-surface="trainee"] .learner-message .learner-icon { width:34px;height:34px; }
+  body[data-bridge-surface="trainee"] .bridge-work-card > .pr-row { justify-content:flex-start; }
+}
+@media print {
+  .learner-message,.learner-greeting,.learner-icon { display:none!important; }
+}

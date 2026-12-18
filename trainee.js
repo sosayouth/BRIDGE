@@ -19,7 +19,35 @@
     feedback: "지금 이해한 부분부터 한 가지씩 다듬어도 괜찮아요. 막히는 곳은 지도자와 함께 이야기해 봐요.",
     time: "청소년을 만나면서 나에 대해 새롭게 알게 된 것이 있나요? 실습이 끝난 뒤에도 더 알아보고 싶은 일 하나를 떠올려 보세요."
   };
-  const encouragementNote = key => el("p", encouragement[key], "pr-encouragement");
+  // Decorative icons and messages only: no changes to account, attendance or submission rules.
+  const dailyMessages = [
+    "작은 경험도 소중해요. 오늘 발견한 나만의 배움을 기억해 보세요.",
+    "처음부터 잘할 필요는 없어요. 시작하는 용기면 충분합니다.",
+    "질문하고 관찰하는 시간도 소중한 배움이에요.",
+    "완벽한 하루가 아니어도 괜찮아요. 오늘 배운 하나가 내일의 나를 만듭니다.",
+    "청소년의 이야기에 귀 기울이는 순간, 새로운 시선이 자라납니다.",
+    "지금까지의 경험도, 앞으로의 가능성도 당신의 소중한 자산입니다.",
+    "나만의 속도로 한 걸음씩 걸어가도 괜찮아요."
+  ];
+  function learnerIcon(key) {
+    const icon = el("span", null, "learner-icon");
+    icon.setAttribute("aria-hidden", "true");
+    ui.decorateMenu?.(icon, key);
+    delete icon.dataset.bridgeTask;
+    return icon;
+  }
+  const messageLabels = { welcome:"실습의 첫걸음", attendance:"오늘의 현장", diary:"기록의 시작", report:"생각을 정리하는 시간", feedback:"함께 성장하는 시간", time:"나의 성장", shared:"배움의 연결", daily:"오늘의 성장 메시지" };
+  const messageIcons = { welcome:"manual", attendance:"today", diary:"diaries", report:"reports", feedback:"feedback", time:"foundation-overview", shared:"archive", daily:"manual" };
+  function encouragementNote(key, text = encouragement[key]) {
+    const note = el("p", null, "pr-encouragement learner-message");
+    note.append(learnerIcon(messageIcons[key]), el("strong", messageLabels[key], "learner-message-label"), el("span", text, "learner-message-text"));
+    return note;
+  }
+  function dailyMessage(today) {
+    const day = Date.parse(today + "T00:00:00Z");
+    const index = Number.isFinite(day) ? Math.floor(day / 86400000) : 0;
+    return encouragementNote("daily", dailyMessages[((index % dailyMessages.length) + dailyMessages.length) % dailyMessages.length]);
+  }
   const state = { db: null, memberships: [], person: null, progress: null, page: "today", editor: null, openRequest: null, previewBox: null };
   const show = (...children) => {
     const target = state.previewBox || box;
@@ -246,6 +274,8 @@
       if(writable && item.work_id && ["submitted","reviewed"].includes(item.status))
         actions.append(button("수정", event => run(() => open(item, undefined, true), event.currentTarget), true));
     }
+    detail.classList.add("learner-work-detail");
+    detail.prepend(learnerIcon(item.day ? "diaries" : "reports"));
     card.append(detail, actions);
     if (item.day) card.dataset.diaryDay = item.day;
     return card;
@@ -424,12 +454,18 @@
       }, page === key);
       tab.dataset.bridgeTask = key;
       ui.decorateMenu?.(tab,key);
+      if (key === "shared") tab.prepend(learnerIcon("archive"));
       if (page === key) tab.setAttribute("aria-current", "page");
       nav.append(tab);
     });
     const title = layout("bridge-learner-title", el("h1", pages.find(([key]) => key === page)[1]),
       el("p", [person.name, person.institution, person.cohort].join(" · "), "pr-muted"));
     title.dataset.bridgeTask = page;
+    if (page === "today") {
+      const identity = title.querySelector("p");
+      const greeting = el("p", "오늘도 한 걸음, 성장하는 하루", "learner-greeting");
+      title.insertBefore(greeting, identity);
+    }
     if (state.memberships.length > 1) {
       const group = select(state.memberships.map(m => [m.id, m.institution + " · " + m.cohort]), person.id);
       group.addEventListener("change", () => run(async () => {
@@ -453,7 +489,10 @@
       feedback: () => [showWorkList(progress.items, i => i.status === "changes" || i.status === "reviewed" ||
         (i.status === "submitted" && i.version > 1), "받은 검토 의견이 없습니다.", true)]
     };
-    show(title, nav, ...views[page]());
+    const prompts = { diaries:"diary", reports:"report", feedback:"feedback", shared:"shared" };
+    const prompt = page === "today" ? dailyMessage(progress.today) :
+      page === "shared" ? encouragementNote("shared", "새로운 질문과 배움을 위한 자료를 살펴보세요.") : encouragementNote(prompts[page]);
+    show(title, nav, prompt, ...views[page]());
   }
 
   async function open(row, attendanceTimes, revise=false) {
