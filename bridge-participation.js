@@ -20,30 +20,32 @@
   function asyncRegion(work){const root=layout("bridge-part");const status=errorLine();root.append(status);status.textContent="불러오는 중…";queueMicrotask(async()=>{try{await work(root,status);status.textContent="";}catch(e){status.textContent=e?.message||"조회하지 못했습니다.";}});return root;}
   function questionControl(q,val,disabled=false){
     if(q.type==="section")return {node:layout("bridge-part-section",el("h3",q.label),...(q.description?[el("p",q.description,"bridge-part-text")]:[])),read:null};
-    let controls,read;
+    let controls,read,lock;
     if(q.type==="text"||q.type==="short"){
-      const t=q.type==="short"?input("text",val||""):txt(val||"");t.maxLength=q.type==="short"?300:2000;t.disabled=disabled;controls=t;read=()=>t.value.trim();
+      const t=q.type==="short"?input("text",val||""):txt(val||"");t.maxLength=q.type==="short"?300:2000;t.disabled=disabled;controls=t;read=()=>t.value.trim();lock=(value=true)=>{t.disabled=value;};
     }else if(q.type==="multi"){
       const checks=q.options.map(opt=>{const c=check(Array.isArray(val)&&val.includes(opt));c.disabled=disabled;return [opt,c];});
-      controls=layout("bridge-part-choices",...checks.map(([opt,c])=>field(opt,c)));read=()=>checks.filter(([,c])=>c.checked).map(([opt])=>opt);
+      controls=layout("bridge-part-choices",...checks.map(([opt,c])=>field(opt,c)));read=()=>checks.filter(([,c])=>c.checked).map(([opt])=>opt);lock=(value=true)=>checks.forEach(([,c])=>{c.disabled=value;});
     }else if(q.type==="rank"){
       const opts=[["","선택 안 함"],...q.options.map(x=>[x,x])];
       const selects=Array.from({length:Math.min(q.rank_max||3,q.options.length)},(_,i)=>{const c=select(opts,val?.[i]||"");c.disabled=disabled;return c;});
-      controls=layout("bridge-part-stack",...selects.map((c,i)=>field((i+1)+"순위",c)));read=()=>selects.map(c=>c.value).filter(Boolean);
+      controls=layout("bridge-part-stack",...selects.map((c,i)=>field((i+1)+"순위",c)));read=()=>{const values=selects.map(c=>c.value);let last=values.length-1;while(last>=0&&!values[last])last--;if(values.slice(0,last+1).some(v=>!v))throw Error("순위는 1순위부터 빈칸 없이 선택해 주세요: "+q.label);return values.slice(0,last+1);};lock=(value=true)=>selects.forEach(c=>{c.disabled=value;});
     }else if(q.type==="scale"){
       const max=q.scale_max||5;const c=select([["","선택하세요"],...Array.from({length:max},(_,i)=>[String(i+1),String(i+1)+"점"+(i===0?" ("+(q.min_label||"전혀 그렇지 않다")+")":i===max-1?" ("+(q.max_label||"매우 그렇다")+")":"")])],val==null?"":String(val));c.disabled=disabled;
-      controls=c;read=()=>c.value?Number(c.value):null;
+      controls=c;read=()=>c.value?Number(c.value):null;lock=(value=true)=>{c.disabled=value;};
     }else{
-      const c=select([["","선택하세요"],...(q.options||[]).map(x=>[x,x])],val==null?"":String(val));c.disabled=disabled;controls=c;read=()=>c.value||null;
+      const c=select([["","선택하세요"],...(q.options||[]).map(x=>[x,x])],val==null?"":String(val));c.disabled=disabled;controls=c;read=()=>c.value||null;lock=(value=true)=>{c.disabled=value;};
     }
     if(controls.matches?.("input,textarea,select"))controls.setAttribute("aria-label",q.label);
-    return {node:layout("bridge-part-question",el("h4",q.label+(q.required?" *":"")),...(q.description?[el("p",q.description,"bridge-part-text")]:[]),controls),read};
+    return {node:layout("bridge-part-question",el("h4",q.label+(q.required?" *":"")),...(q.description?[el("p",q.description,"bridge-part-text")]:[]),controls),read,lock};
   }
   function studentSurvey(db,person){return asyncRegion(async(root,status)=>{
     const rows=await call(db,"student_list",{person})||[];
     if(!rows.length){root.append(card(el("h2","아직 참여할 설문이 없어요"),el("p","교육 신청이나 평가가 열리면 이곳에서 참여할 수 있어요.")));return;}
-    for(const s of rows){
-      const headline=el("p",labels(kinds,s.kind)+" · "+(s.answered?"응답 완료":s.available?"참여 가능":"참여 기간 아님"));
+    const ordered=[...rows].sort((a,b)=>Number(b.available&&!b.answered)-Number(a.available&&!a.answered));
+    const progress=el("p","");const refreshProgress=()=>{progress.textContent="참여 가능 "+rows.filter(s=>s.available&&!s.answered).length+"건 · 응답 완료 "+rows.filter(s=>s.answered).length+"건 · 전체 "+rows.length+"건";};refreshProgress();root.append(progress);
+    for(const s of ordered){
+      const headline=el("p",labels(kinds,s.kind)+" · "+(s.answered?"응답 완료":s.available?"참여 가능":s.status==="closed"?"종료":"참여 기간 아님"));
       const section=card(el("h2",s.title),headline,el("p","마감: "+date(s.closes_at)));
       if(s.description)section.append(el("p",s.description,"bridge-part-text"));
       if(s.allow_revision===false)section.append(el("p","이 설문은 제출 후 응답 수정이 제한됩니다."));
@@ -51,14 +53,15 @@
       const fields=[];
       for(const q of s.questions){
         const control=questionControl(q,s.answers?.[q.id],!s.available);
-        section.append(control.node);if(control.read)fields.push([q,control.read]);
+        section.append(control.node);if(control.read)fields.push([q,control.read,control.lock]);
       }
       const info=errorLine();section.append(info);
-      if(s.available)section.append(action(info,s.answered?"응답 수정":"응답 제출",async()=>{
+      if(s.available){const submit=action(info,s.answered?"응답 수정":"응답 제출",async()=>{
         const answers=Object.fromEntries(fields.map(([q,read])=>[q.id,read()]));
         for(const [q] of fields){const val=answers[q.id];if(q.required&&(val==null||val===""||(Array.isArray(val)&&!val.length)))throw Error("필수 문항: "+q.label);if(q.type==="rank"&&new Set(val).size!==val.length)throw Error("순위는 중복 없이 선택해 주세요: "+q.label);}
-        await call(db,"submit",{person,id:s.id,answers});s.answered=true;info.textContent="응답을 저장했어요. 참여해 주셔서 고마워요!";headline.textContent=labels(kinds,s.kind)+" · 응답 완료";
-      },true));
+        fields.forEach(([, ,lock])=>lock?.(true));try{await call(db,"submit",{person,id:s.id,answers});}catch(e){fields.forEach(([, ,lock])=>lock?.(false));throw e;}s.answered=true;info.textContent="응답을 저장했어요. 참여해 주셔서 고마워요!";headline.textContent=labels(kinds,s.kind)+" · 응답 완료";refreshProgress();
+        if(s.allow_revision===false){s.available=false;fields.forEach(([, ,lock])=>lock?.());submit.remove();info.textContent="응답을 저장했어요. 제출 후 응답은 수정할 수 없습니다.";}else{fields.forEach(([, ,lock])=>lock?.(false));submit.textContent="응답 수정";}
+      },true);section.append(submit);}
       root.append(section);
     }
   });}
@@ -396,7 +399,7 @@
       }
       if(!list.children.length)list.append(el("p","조건에 맞는 설문이 없습니다."));
     }
-    async function reload(){editor.replaceChildren();const rows=await call(db,"staff_list")||[];data=rows.filter(s=>org==="all"?s.institution_id==null:s.institution_id===org);analytics.replaceChildren(analyticsPanel(db,org==="all"?rows:data));draw();}
+    async function reload(){editor.replaceChildren();const rows=await call(db,"staff_list")||[];data=rows.filter(s=>org==="all"?s.institution_id==null:s.institution_id===org);const details=el("details");details.append(el("summary","종합 평가·누적 분석 열기"),analyticsPanel(db,org==="all"?rows:data));analytics.replaceChildren(details);draw();}
     search.addEventListener("input",draw);filter.addEventListener("change",draw);queueMicrotask(()=>reload().catch(e=>status.textContent=e.message));return root;
   }
   function suggestions(db,person,manage=false){
