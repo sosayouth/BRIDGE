@@ -349,8 +349,8 @@
       if(keywords.size)root.append(el("p","반복 키워드: "+[...keywords].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([k,v])=>k+" "+v+"회").join(" · ")));
       const missing=[["이름","기관"],...(r.missing||[]).map(e=>[e.name,e.institution])];
       const detail=el("details");detail.append(el("summary","미응답자 ("+(r.missing||[]).length+"명)"),...(r.missing||[]).map(e=>el("p",e.name+" · "+e.institution)));root.append(detail);
-      sheets.push({name:"응답",rows:raw},{name:"미응답",rows:missing});
-      root.append(button("응답 CSV 저장",()=>csv("BRIDGE_설문응답",raw)));
+      sheets.unshift({name:"응답 목록",rows:raw});sheets.push({name:"미응답",rows:missing});
+      root.append(layout("bridge-part-actions",button("응답 CSV 저장",()=>csv("BRIDGE_설문응답",raw)),button("응답 목록 Excel 저장",()=>xlsx("BRIDGE_설문응답목록",[{name:"응답 목록",rows:raw}]),true)));
       const assignment=allocationPanel(s,r);if(assignment)root.append(assignment);
     }
     root.append(button("설문 결과 Excel 저장",()=>xlsx("BRIDGE_설문결과",sheets),true));
