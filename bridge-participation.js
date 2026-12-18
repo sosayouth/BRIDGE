@@ -23,7 +23,7 @@
     if(!rows.length){root.append(card(el("h2","아직 참여할 설문이 없어요"),el("p","교육 신청이나 평가가 열리면 이곳에서 참여할 수 있어요.")));return;}
     for(const s of rows){
       const section=card(el("h2",s.title),el("p",labels(kinds,s.kind)+" · "+(s.answered?"응답 완료":s.available?"참여 가능":"참여 기간 아님")),el("p","마감: "+date(s.closes_at)));
-      if(s.anonymous)section.append(el("p","관리자는 개인별 답변을 볼 수 없으며, 종료 후 5명 이상 참여한 경우 집계만 확인합니다."));
+      if(s.anonymous)section.append(el("p","종료 후 5명 이상 참여하면 관리자는 응답자 정보 없이 문항별 결과와 자유 응답을 확인합니다. 이름, 연락처 등 본인이나 타인을 알아볼 수 있는 정보는 적지 마세요."));
       const fields=[];
       for(const q of s.questions){
         const val=s.answers?.[q.id];let controls,read;
@@ -68,7 +68,7 @@
     const reset=()=>{entries=[];questions.replaceChildren();preset(kind.value).forEach(add);anonymous.checked=["mid","final"].includes(kind.value);title.value=labels(kinds,kind.value);};
     if(existing)s.questions.forEach(add);else reset();
     const status=errorLine();
-    const form=card(el("h2",existing?"설문 수정":"새 설문 만들기"),field("설문 유형",kind),button("유형별 기본 문항 불러오기",()=>{if(confirm("현재 문항을 기본 문항으로 바꿀까요?"))reset();}),field("설문 제목",title),field("대상 차수",scope),field("익명 집계 (선택형·척도만 가능)",anonymous),field("공개 시작 (한국시간)",opens),field("마감 (한국시간)",closes),questions,button("문항 추가",()=>add()),status,
+    const form=card(el("h2",existing?"설문 수정":"새 설문 만들기"),field("설문 유형",kind),button("유형별 기본 문항 불러오기",()=>{if(confirm("현재 문항을 기본 문항으로 바꿀까요?"))reset();}),field("설문 제목",title),field("대상 차수",scope),field("익명 설문 (자유 응답 포함)",anonymous),field("공개 시작 (한국시간)",opens),field("마감 (한국시간)",closes),questions,button("문항 추가",()=>add()),status,
       action(status,"초안 저장",async()=>{await call(db,"save_survey",{id:s.id||null,institution:org,cohort:scope.value||null,title:title.value,kind:kind.value,anonymous:anonymous.checked,opens:iso(opens.value),closes:iso(closes.value),questions:entries.map((e,i)=>({id:"q"+(i+1),...e.read()}))});await reload();},true));
     root.replaceChildren(form);
   }
@@ -80,13 +80,19 @@
     root.replaceChildren(el("h3","응답 현황"),el("p","응답 "+r.count+" / 대상 "+r.total+"명"));
     if(r.suppressed){root.append(el("p","익명 설문은 종료 후 5명 이상 응답한 경우에만 결과를 표시합니다."));return;}
     const rows=[["문항","선택","응답 수","1순위","평균"]];
+    const anonymousTexts=[["문항","자유 응답"]];
     for(const q of r.stats||[]){
       const block=card(el("h4",q.label));
+      if(s.anonymous&&q.type==="text"){
+        block.append(el("p","자유 응답 "+(q.texts||[]).length+"건"));
+        for(const val of q.texts||[]){block.append(el("p",val,"bridge-part-text"));anonymousTexts.push([q.label,val]);}
+      }
       if(q.average!=null)block.append(el("p","평균 "+q.average+" / 5점"));
       for(const c of q.counts||[]){block.append(el("p",c.option+" · "+c.count+"명"+(q.type==="rank"?" (1순위 "+c.first+"명)":"")));rows.push([q.label,c.option,c.count,q.type==="rank"?c.first:"",q.average]);}
       root.append(block);
     }
     root.append(button("집계 CSV 저장",()=>csv("BRIDGE_설문집계",rows)));
+    if(s.anonymous&&anonymousTexts.length>1)root.append(button("익명 자유 응답 CSV 저장",()=>csv("BRIDGE_익명자유응답",anonymousTexts)));
     if(!s.anonymous){
       const raw=[["이름","기관","제출 시각",...s.questions.map(q=>q.label)]];
       const keywords=new Map();
@@ -103,7 +109,7 @@
     const root=layout("bridge-part");const status=errorLine(),editor=layout("bridge-part-stack"),list=layout("bridge-part-stack");root.append(el("h2","교육·설문·평가"),el("p","조회 기관에 설문을 생성합니다. 전체 기관 선택 시 모든 기관에 적용됩니다."),button("새 설문 만들기",()=>surveyEditor(editor,db,org,cohorts,reload),true),status,editor,list);
     async function reload(){editor.replaceChildren();list.replaceChildren();const rows=await call(db,"staff_list")||[];
       for(const s of rows.filter(s=>org==="all"?s.institution_id==null:s.institution_id===org)){
-        const result=layout("bridge-part-stack");const info=errorLine();const c=card(el("h3",s.title),el("p",labels(kinds,s.kind)+" · "+({draft:"초안",published:"게시",closed:"종료"}[s.status])+" · "+(s.anonymous?"익명 집계":"기명 응답")),el("p","마감: "+date(s.closes_at)),info);
+        const result=layout("bridge-part-stack");const info=errorLine();const c=card(el("h3",s.title),el("p",labels(kinds,s.kind)+" · "+({draft:"초안",published:"게시",closed:"종료"}[s.status])+" · "+(s.anonymous?"익명 설문":"기명 응답")),el("p","마감: "+date(s.closes_at)),info);
         if(s.status==="draft")c.append(button("수정",()=>surveyEditor(editor,db,org,cohorts,reload,s)),action(info,"게시",async()=>{if(confirm("실습생에게 이 설문을 게시할까요?")){await call(db,"publish",{id:s.id});await reload();}},true));
         if(s.status==="published")c.append(action(info,"종료",async()=>{if(confirm("응답 기간을 종료할까요?")){await call(db,"close",{id:s.id});await reload();}}));
         c.append(action(info,"결과 조회·새로고침",async()=>renderResults(result,s,await call(db,"results",{id:s.id}))),result);list.append(c);

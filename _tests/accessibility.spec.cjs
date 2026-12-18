@@ -341,3 +341,19 @@ test("trainee theme preserves navigation, attendance gating, progress and report
   expect(calls.every(name=>Object.hasOwn(fixture,name))).toBe(true);
 });
 
+
+test("anonymous survey displays per-question free text without identity",async({page})=>{
+  await page.route("https://*.supabase.co/**",route=>route.abort());
+  await page.goto("/trainee.html",{waitUntil:"domcontentloaded"});
+  await page.evaluate(()=>{
+    const survey={id:"qa",title:"익명 자유 응답 검증",kind:"ot",anonymous:true,status:"closed",institution_id:null,questions:[{id:"q1",type:"text",label:"궁금한 점"}]};
+    const db={rpc:async(name,args)=>({data:args.p_action==="staff_list"?[survey]:{count:5,total:5,stats:[{id:"q1",label:"궁금한 점",type:"text",texts:["가상 의견", "가상 질문"]}],responses:[]},error:null})};
+    const fixture=document.createElement("section");fixture.id="anonymous-free-text-fixture";fixture.append(window.BridgeParticipation.staffSurvey(db,"all",[]));document.body.append(fixture);
+  });
+  const fixture=page.locator("#anonymous-free-text-fixture");
+  await fixture.getByRole("button",{name:"결과 조회·새로고침"}).click();
+  await expect(fixture.getByText("가상 의견",{exact:true})).toBeVisible();
+  await expect(fixture.getByText("자유 응답 2건",{exact:true})).toBeVisible();
+  await expect(fixture.getByRole("button",{name:"익명 자유 응답 CSV 저장"})).toBeVisible();
+  await expect(fixture.getByRole("button",{name:"응답 CSV 저장",exact:true})).toHaveCount(0);
+});

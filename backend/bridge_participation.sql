@@ -28,8 +28,12 @@ alter table private.bridge_suggestions enable row level security;
 revoke all on private.bridge_surveys,private.bridge_survey_responses,private.bridge_suggestions from public,anon,authenticated;
 create index bridge_suggestions_actor_idx on private.bridge_suggestions(actor_id);
 create index bridge_suggestions_org_idx on private.bridge_suggestions(institution_id);
-create or replace function private.bridge_participation(p_action text,p_data jsonb)
-returns jsonb language plpgsql security definer set search_path='' as $$
+CREATE OR REPLACE FUNCTION private.bridge_participation(p_action text, p_data jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 declare
  actor uuid:=auth.uid(); role_name text:=private.current_role(); org text:=private.current_institution();
  person uuid:=nullif(p_data->>'person','')::uuid; member public.people%rowtype;
@@ -96,7 +100,6 @@ begin
   for q in select * from jsonb_array_elements(qs) loop
    typ:=q->>'type';
    if coalesce(q->>'id','') !~ '^[a-zA-Z0-9_-]{1,32}$' or length(trim(coalesce(q->>'label',''))) not between 1 and 200 or typ is null or typ not in ('text','scale','single','rank') or jsonb_typeof(q->'required') is distinct from 'boolean' then raise exception '문항 형식을 확인해 주세요.'; end if;
-   if anon_mode and typ='text' then raise exception '익명 설문은 척도 또는 선택형 문항만 지원합니다.'; end if;
    if typ in ('single','rank') then
     if jsonb_typeof(q->'options') is distinct from 'array' then raise exception '선택지를 입력해 주세요.'; end if;
     if jsonb_array_length(q->'options') not between 2 and 30 or (select count(distinct x) from jsonb_array_elements(q->'options') x)<>jsonb_array_length(q->'options') then raise exception '선택지는 중복 없이 2~30개입니다.'; end if;
@@ -134,7 +137,13 @@ begin
   for q in select * from jsonb_array_elements(s.questions) loop
    keyname:=q->>'id'; typ:=q->>'type';
    stat:=jsonb_build_object('id',keyname,'label',q->>'label','type',typ);
-   if typ='scale' then
+   if typ='text' and s.anonymous then
+    -- Per-question, alphabetically ordered text: no person, timestamp, or cross-question row association.
+    select coalesce(jsonb_agg(v order by v),'[]'::jsonb) into counts
+    from (select r.answers->>keyname as v from private.bridge_survey_responses r
+      where r.survey_id=sid and jsonb_typeof(r.answers->keyname)='string' and length(trim(r.answers->>keyname))>0) t;
+    stat:=stat||jsonb_build_object('texts',counts);
+   elsif typ='scale' then
     select round(avg((answers->>keyname)::numeric),2) into avgscore from private.bridge_survey_responses where survey_id=sid and answers->keyname in ('1','2','3','4','5');
     stat:=stat||jsonb_build_object('average',avgscore);
     select coalesce(jsonb_agg(jsonb_build_object('option',v,'count',(select count(*) from private.bridge_survey_responses r where r.survey_id=sid and r.answers->>keyname=v::text)) order by v),'[]') into counts from generate_series(1,5) v;
@@ -167,7 +176,8 @@ begin
   return jsonb_build_object('ok',true);
  end if;
  raise exception '지원하지 않는 기능입니다.';
-end $$;
+end $function$
+;
 revoke all on function private.bridge_participation(text,jsonb) from public,anon,authenticated;
 grant execute on function private.bridge_participation(text,jsonb) to authenticated;
 create or replace function public.bridge_participation(p_action text,p_data jsonb default '{}'::jsonb)
