@@ -133,6 +133,17 @@
     const esc=v=>{let t=String(v??"");if(/^[=+\-@\t\r\n]/.test(t))t="'"+t;return '"'+t.replaceAll('"','""')+'"';};
     const url=URL.createObjectURL(new Blob(["\ufeff"+rows.map(row=>row.map(esc).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));const a=el("a");a.href=url;a.download=name+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
+  function responseCsvRows(s,responses){
+    const qs=s.questions.filter(q=>q.type!=="section");
+    const columns=qs.flatMap(q=>q.type==="rank"
+      ?Array.from({length:Math.min(q.rank_max||3,(q.options||[]).length)},(_,i)=>({
+        header:(qs.length===1?"":q.label+" - ")+(i+1)+"순위",
+        read:answers=>Array.isArray(answers?.[q.id])?answers[q.id][i]??"":""
+      }))
+      :[{header:q.label,read:answers=>Array.isArray(answers?.[q.id])?answers[q.id].join(" → "):answers?.[q.id]??""}]);
+    return [["이름","기관","제출 시각",...columns.map(c=>c.header)],
+      ...responses.map(entry=>[entry.name,entry.institution,entry.submitted_at,...columns.map(c=>c.read(entry.answers))])];
+  }
   function renderResults(root,s,r){
     root.replaceChildren(el("h3","응답 현황"),el("p","응답 "+r.count+" / 대상 "+r.total+"명"));
     if(r.suppressed){root.append(el("p","익명 설문은 종료 후 5명 이상 응답한 경우에만 결과를 표시합니다."));return;}
@@ -151,12 +162,12 @@
     root.append(button("집계 CSV 저장",()=>csv("BRIDGE_설문집계",rows)));
     if(s.anonymous&&anonymousTexts.length>1)root.append(button("익명 자유 응답 CSV 저장",()=>csv("BRIDGE_익명자유응답",anonymousTexts)));
     if(!s.anonymous){
-      const raw=[["이름","기관","제출 시각",...s.questions.filter(q=>q.type!=="section").map(q=>q.label)]];
+      const raw=responseCsvRows(s,r.responses||[]);
       const keywords=new Map();
       for(const entry of r.responses||[]){
         const c=card(el("h4",entry.name||"이름 미확인"));
         for(const q of s.questions.filter(q=>q.type!=="section")){const val=entry.answers?.[q.id];c.append(el("p",q.label+": "+(Array.isArray(val)?val.join(" → "):val??"미응답")));if(["text","short"].includes(q.type))for(const word of String(val||"").match(/[가-힣]{2,}|[a-zA-Z]{3,}/g)||[])keywords.set(word,(keywords.get(word)||0)+1);}
-        root.append(c);raw.push([entry.name,entry.institution,entry.submitted_at,...s.questions.filter(q=>q.type!=="section").map(q=>Array.isArray(entry.answers?.[q.id])?entry.answers[q.id].join(" → "):entry.answers?.[q.id])]);
+        root.append(c);
       }
       if(keywords.size)root.prepend(el("p","반복 키워드: "+[...keywords].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([k,v])=>k+" "+v+"회").join(" · ")));
       root.append(button("응답 CSV 저장",()=>csv("BRIDGE_설문응답",raw)));
