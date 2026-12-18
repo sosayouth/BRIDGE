@@ -163,7 +163,8 @@
   function buildNavigation(){
     $("role-info").textContent=(roles[state.profile.role]||"")+" · "+(isGlobal()?"전체기관":centerName(state.profile.institution_id))+" · 서버 저장";
     const operations=[["summary","운영 홈"],["cohorts","실습 운영"],["people","기관별 명단"]];
-    if(canManage())operations.push(["shared","공지·자료실 관리"],["surveys","교육·설문·평가"]);
+    if(canManage())operations.push(["shared","공지·자료실 관리"]);
+    if(canManage())operations.push(["surveys","교육·설문·평가"]);
     if(isGlobal()&&state.profile.status==="active")operations.push(["foundation-overview","종합 현황"]);
     operations.push(["monthly","월별 실습 실적"],["instructors","강의 담당자"]);
     const system=[["suggestions","BRIDGE에 보태기"]];
