@@ -999,9 +999,10 @@
           if(!session.active())return;
           const target=el("div"),link=el("a","기관관리자 공간 둘러보기","pr-btn");
           link.href="./admin.html?mode=observer&guest=1";
+          const guideLink=el("a","직원·기관 안내서 둘러보기","pr-btn");guideLink.href="./?guest=1#home";
           content.replaceChildren(panel(layout("pr-row pr-between",
             el("p","게스트 체험 · 조회 전용 · 예시 자료","pr-muted"),
-            layout("pr-row",link,button("로그아웃",session.logout)))),target);
+            layout("pr-row",guideLink,link,button("로그아웃",session.logout)))),target);
           Object.assign(state,{guest:true,db:guest.db,person:guest.person,memberships:[guest.person],progress:guest.progress,previewBox:target,page:"today"});
           render();
         }

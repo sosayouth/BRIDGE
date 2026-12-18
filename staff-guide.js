@@ -2,12 +2,30 @@ const DATA = window.EORAPSHOW_GUIDE_DATA;
 delete window.EORAPSHOW_GUIDE_DATA;
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const KEY='bwyf-practice-v1';
+const GUIDE_GUEST=window.EORAPSHOW_GUIDE_GUEST===true;
 const initial=()=>({schema:1,posts:[{id:'welcome',title:'어랍쇼 이용 안내',category:'공지',author:'어랍쇼',body:'서식 자료실에서 필요한 서식을 찾고, 매뉴얼 검색에서 운영 기준과 실무 사례를 확인하세요.\n\n게시글 초안·첨부파일·즐겨찾기는 현재 브라우저에만 저장됩니다. 기관 공동 기록은 실습 관리에서 작성해 주세요.\n자료·백업 관리에서 JSON 백업 파일을 내려받을 수 있습니다.',pinned:true,date:'2026-10-15',views:0,files:[]}],favorites:[],customFiles:{}});
-let state;try{state=JSON.parse(localStorage.getItem(KEY))||initial()}catch{state=initial()}
+let state;try{state=GUIDE_GUEST?initial():JSON.parse(localStorage.getItem(KEY))||initial()}catch{state=initial()}
+if(GUIDE_GUEST){state.posts[0].body='현장실습 운영 기준과 서식, 교육자료를 열람할 수 있습니다. 게스트는 등록·수정·삭제할 수 없습니다.';}
 if(!state||state.schema!==1||!Array.isArray(state.posts)||!Array.isArray(state.favorites)||!state.customFiles)state=initial();
 let page='home',query='',filter='전체',pageNo=1,currentManual=null,editId=null,toastTimer;
 const formData=DATA.forms; const sections=DATA.sections;
-function persist(next=state){try{localStorage.setItem(KEY,JSON.stringify(next));state=next;return true}catch{toast('저장 공간이 부족하거나 저장이 제한되어 있습니다. 첨부를 줄이거나 백업 후 정리해 주세요.');return false}}
+function persist(next=state){if(GUIDE_GUEST){toast('게스트는 조회 전용입니다.');return false}try{localStorage.setItem(KEY,JSON.stringify(next));state=next;return true}catch{toast('저장 공간이 부족하거나 저장이 제한되어 있습니다. 첨부를 줄이거나 백업 후 정리해 주세요.');return false}}
+
+// Guest mode never reads or writes the staff browser's local records.
+const guestMutation = '[data-fav],[data-edit],[data-delete],[data-center-delete],[data-check],#newPost,#editCenterIntro,#newCenterEntry,#backup,#restoreBtn,#registerHwpx,#updateManual,#hwpxFile,#manualFile,#formSelect';
+function applyGuestRestrictions(root){
+  if(!GUIDE_GUEST||!root)return;
+  root.querySelectorAll(guestMutation).forEach(node=>{node.disabled=true;node.title='게스트는 조회 전용입니다.';});
+  root.querySelectorAll('a[href^="./admin.html"]').forEach(a=>{a.href='./admin.html?mode=observer&guest=1';});
+}
+if(GUIDE_GUEST){
+  document.addEventListener('click',e=>{
+    const node=e.target.closest(guestMutation);
+    if(node){e.preventDefault();e.stopImmediatePropagation();toast('게스트는 조회 전용입니다.');}
+  },true);
+  document.addEventListener('submit',e=>{e.preventDefault();e.stopImmediatePropagation();},true);
+}
+
 function toast(t){$('#toast').textContent=t;$('#toast').classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.add('hidden'),4000)}
 function download(name,content,type){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([content],{type}));a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function binary64(s){return Uint8Array.from(atob(s),c=>c.charCodeAt(0))}
@@ -343,12 +361,12 @@ function settings(){return head('DATA MANAGEMENT','자료·백업 관리','이 �
 <section class="setting"><h2>공동 운영 자료</h2>
 <p>실습생 계정, 출석, 실습일지, 보고서 및 제출 첨부파일의 백업은 운영 담당자가 Supabase에서 관리합니다.</p>
 <a class="btn" href="./admin.html">실습 관리</a></section>`}
-function render(){if(page!=='admin')adminUnlocked=false;let centerMenu=$('#center-subnav'),centerButton=document.querySelector('button[data-nav="centers"]'),centerOpen=page==='centers';centerMenu?.classList.toggle('open',centerOpen);centerButton?.setAttribute('aria-expanded',String(centerOpen));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.nav===page||(page==='centers'&&centerTab!=='overview'&&b.dataset.center===currentCenter)));$('#main').dataset.bridgePage=page;$('#main').innerHTML=({home,workflow,practice,agreements,official,forms,manual,centers:centerView,board,saved,settings,admin:adminView}[page]||home)()+footer();bindSearch();bindAdmin()}
+function render(){if(page!=='admin')adminUnlocked=false;let centerMenu=$('#center-subnav'),centerButton=document.querySelector('button[data-nav="centers"]'),centerOpen=page==='centers';centerMenu?.classList.toggle('open',centerOpen);centerButton?.setAttribute('aria-expanded',String(centerOpen));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.nav===page||(page==='centers'&&centerTab!=='overview'&&b.dataset.center===currentCenter)));$('#main').dataset.bridgePage=page;$('#main').innerHTML=({home,workflow,practice,agreements,official,forms,manual,centers:centerView,board,saved,settings,admin:adminView}[page]||home)()+footer();bindSearch();bindAdmin();applyGuestRestrictions($('#main'))}
 function navigate(p){if(page==='admin'&&p!=='admin'){adminUnlocked=false;$('#modal').close()}if(p==='centers')centerTab='overview';page=p;query='';filter='전체';pageNo=1;currentManual=null;location.hash=p;render();window.scrollTo(0,0)}
 function bindSearch(){let input=$('#search');if(input){input.addEventListener('keydown',e=>{if(e.key==='Enter')doSearch()});$('#searchBtn').onclick=doSearch}}
 function doSearch(){query=$('#search').value.trim();pageNo=1;if(page==='home'){page='manual';filter='전체';location.hash='manual'}render()}
 function askConfirm(message){return new Promise(resolve=>{let d=$("#confirmModal");d.innerHTML=`<h2>확인</h2><p>${esc(message)}</p><div class="row"><button class="btn primary" id="confirmYes">확인</button><button class="btn" id="confirmNo">취소</button></div>`;let done=v=>{d.close();resolve(v)};$("#confirmYes").onclick=()=>done(true);$("#confirmNo").onclick=()=>done(false);d.oncancel=e=>{e.preventDefault();done(false)};d.showModal()})}
-function showDialog(html){$('#modal').innerHTML=html;$('#modal').showModal()}
+function showDialog(html){$('#modal').innerHTML=html;applyGuestRestrictions($('#modal'));$('#modal').showModal()}
 function dialogHead(title){return `<div class="dialoghead"><h2>${esc(title)}</h2><button class="close" data-close aria-label="닫기">×</button></div>`}
 function openForm(id){let f=formData.find(f=>f.id===id);showDialog(dialogHead(f.title)+`<p class="hint">서식 ${f.id} · 아래는 검색·열람용 텍스트입니다. 표와 인쇄 레이아웃은 원본 문서 또는 HWPX에서 확인하세요.</p><div class="prose">${esc(f.text)}</div><div class="row" style="margin-top:20px"><a class="btn" href="${f.url}" target="_blank" rel="noopener">원본 서식 ↗</a><button class="btn primary" data-download="${id}" ${state.customFiles[id]||f.asset?'':'disabled'}>HWPX 다운로드</button></div>`)}
 function downloadForm(id) {
@@ -366,7 +384,7 @@ function downloadForm(id) {
   link.download = name;
   link.click();
 }
-function openPost(id){let p=state.posts.find(x=>x.id===id);if(!p)return;let n=structuredClone(state);n.posts.find(x=>x.id===id).views++;persist(n);p=state.posts.find(x=>x.id===id);showDialog(dialogHead(p.title)+`<span class="badge">${esc(p.category)}</span><div class="postmeta">${esc(p.author)} · ${esc(p.date)} · 열람 ${p.views}회</div><div class="prose">${esc(p.body)}</div><div class="filelist">${(p.files||[]).map((f,i)=>`<button class="btn" data-attachment="${id}" data-index="${i}">↓ ${esc(f.name)}</button>`).join('')}</div><div class="row"><button class="btn" data-edit="${id}">수정</button><button class="btn danger" data-delete="${id}">삭제</button><button class="btn" id="print">인쇄</button></div>`)}
+function openPost(id){let p=state.posts.find(x=>x.id===id);if(!p)return;let n=structuredClone(state);n.posts.find(x=>x.id===id).views++;if(!GUIDE_GUEST)persist(n);p=state.posts.find(x=>x.id===id);showDialog(dialogHead(p.title)+`<span class="badge">${esc(p.category)}</span><div class="postmeta">${esc(p.author)} · ${esc(p.date)} · 열람 ${p.views}회</div><div class="prose">${esc(p.body)}</div><div class="filelist">${(p.files||[]).map((f,i)=>`<button class="btn" data-attachment="${id}" data-index="${i}">↓ ${esc(f.name)}</button>`).join('')}</div><div class="row"><button class="btn" data-edit="${id}">수정</button><button class="btn danger" data-delete="${id}">삭제</button><button class="btn" id="print">인쇄</button></div>`)}
 function editor(id=null){editId=id;let p=state.posts.find(x=>x.id===id)||{title:'',body:'',author:'',category:'공지',files:[]};showDialog(dialogHead(id?'게시글 수정':'새 게시글')+`<form id="postForm"><div class="row"><div class="field half"><label for="category">분류</label><select id="category">${['공지','자료','질문','운영 사례'].map(x=>`<option ${x===p.category?'selected':''}>${x}</option>`).join('')}</select></div><div class="field half"><label for="author">작성자</label><input id="author" required maxlength="40" value="${esc(p.author)}"></div></div><div class="field"><label for="title">제목</label><input id="title" required maxlength="120" value="${esc(p.title)}"></div><div class="field"><label for="body">내용</label><textarea id="body" required maxlength="30000">${esc(p.body)}</textarea></div><label><input type="checkbox" id="pinned" ${p.pinned?'checked':''}> 상단 공지로 고정</label><div class="field"><label for="attachments">첨부파일 추가 (합계 최대 2MB, 최대 3개)</label><input type="file" id="attachments" multiple accept=".pdf,.hwpx,.hwp,.docx,.xlsx,.png,.jpg,.jpeg,.txt,.zip"></div><p class="hint">${p.files.length?`기존 첨부 ${p.files.length}개 유지 · <label><input type="checkbox" id="removeFiles"> 기존 첨부 삭제</label>`:'첨부가 없어도 등록할 수 있습니다.'}</p><div class="row"><button class="btn primary" type="submit">저장하기</button><button class="btn" type="button" data-close>취소</button></div><p id="formError" role="alert" style="color:#a73e3e"></p></form>`);$('#postForm').onsubmit=savePost}
 const readBase64=file=>new Promise((resolve,reject)=>{let r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=reject;r.readAsDataURL(file)});
 async function savePost(e){e.preventDefault();let old=state.posts.find(x=>x.id===editId),files=$('#removeFiles')?.checked?[]:[...(old?.files||[])],chosen=[...$('#attachments').files],allowed=/\.(pdf|hwpx|hwp|docx|xlsx|png|jpe?g|txt|zip)$/i;if(files.length+chosen.length>3)return $('#formError').textContent='첨부는 최대 3개까지 등록해 주세요.';if(chosen.some(f=>!allowed.test(f.name)))return $('#formError').textContent='지원하는 파일 형식을 선택해 주세요.';if(files.reduce((n,f)=>n+f.size,0)+chosen.reduce((n,f)=>n+f.size,0)>2*1024*1024)return $('#formError').textContent='첨부파일 합계는 2MB 이하로 선택해 주세요.';let title=$('#title').value.trim(),body=$('#body').value.trim(),author=$('#author').value.trim();if(!title||!body||!author)return $('#formError').textContent='제목, 내용, 작성자를 입력해 주세요.';let btn=e.submitter;btn.disabled=true;try{for(let f of chosen)files.push({name:f.name,size:f.size,type:f.type,data:await readBase64(f)});let p={id:editId||crypto.randomUUID(),title,body,author,category:$('#category').value,pinned:$('#pinned').checked,date:old?.date||new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date()),views:old?.views||0,files};let n=structuredClone(state);n.posts=editId?n.posts.map(x=>x.id===editId?p:x):[p,...n.posts];if(persist(n)){$('#modal').close();render();toast('게시글을 저장했습니다.')}}catch{$('#formError').textContent='파일을 읽지 못했습니다. 다시 선택해 주세요.'}finally{btn.disabled=false}}

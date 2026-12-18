@@ -1750,13 +1750,15 @@
       const guestSwitch=el("a","실습생 공간 둘러보기","btn");
       guestSwitch.href="./trainee.html?mode=observer&guest=1";
       guestSwitch.hidden=true;
-      $("logout").before(guestSwitch);
+      const guideSwitch=el("a","직원·기관 안내서 둘러보기","btn");
+      guideSwitch.href="./?guest=1#home";guideSwitch.hidden=true;
+      $("logout").before(guestSwitch,guideSwitch);
       function clearGuest(){
         if(!state.guest)return;
         state.guest=false;state.db=null;state.profile=null;state.user=null;
         state.rows=[];state.cohorts=[];state.institutions=[];
         $("content").replaceChildren();$("tabs").replaceChildren();
-        $("identity").textContent="";$("logout").classList.add("hidden");guestSwitch.hidden=true;
+        $("identity").textContent="";$("logout").classList.add("hidden");guestSwitch.hidden=true;guideSwitch.hidden=true;
         const dialog=$("editor");if(dialog.open)dialog.close();$("editor-form").replaceChildren();
         document.querySelectorAll(".pr-print-only").forEach(n=>n.remove());
         show("observer");
@@ -1770,7 +1772,7 @@
           Object.assign(state,{db:guest.db,user:{id:guest.profile.user_id},profile:guest.profile,
             institutions:[guest.org],filter:guest.org.id,tab:"summary",guest:true,manualEditor:false});
           $("identity").textContent="게스트 체험 · 기관관리자";
-          $("logout").classList.remove("hidden");guestSwitch.hidden=false;
+          $("logout").classList.remove("hidden");guestSwitch.hidden=false;guideSwitch.hidden=false;
           $("logout").onclick=session.logout;
           $("center-filter").onchange=async e=>{state.filter=e.target.value;await load();};
           $("close-editor").onclick=()=>$("editor").close();

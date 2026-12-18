@@ -397,3 +397,49 @@ window.supabase={createClient(){return {auth:{getSession:async()=>({data:{sessio
   }
   expect(errors).toEqual([]);
 });
+
+test("guest guide uses existing guide with published material and isolated read-only browser state",async({page})=>{
+  await page.addInitScript(()=>{
+    if(location.pathname!=="/"&&!location.pathname.endsWith("/index.html"))return;
+    localStorage.setItem("bwyf-practice-v1",JSON.stringify({schema:1,posts:[{id:"private",title:"직원 브라우저 전용 기록"}],favorites:[],customFiles:{}}));
+    window.supabase={createClient:(_,__,options)=>{
+      window.__guideKey=options.auth.storageKey;
+      return {auth:{getUser:async()=>({data:{user:{id:"guest"}}}),onAuthStateChange(){}},
+        rpc:async(name)=>({data:name==="practicum_observer_access"?{login_id:"guest"}:null,error:null})};
+    }};
+  });
+  await page.route("https://*.supabase.co/**",route=>route.abort());
+  await page.goto("/?guest=1#home");
+  await expect(page.getByText("게스트 체험 · 조회 전용",{exact:true})).toBeVisible();
+  await expect(page.locator(".bridge-stage-card")).toHaveCount(6);
+  const nav=page.getByRole("navigation",{name:"주 메뉴"});
+  for(const key of ["practice","agreements","forms","board","centers","saved","workflow","official","settings","admin"]){
+    await nav.locator('button[data-nav="'+key+'"]').click();
+    await expect(page.locator("#main")).not.toBeEmpty();
+  }
+  await nav.locator('button[data-nav="forms"]').click();
+  await page.locator("[data-form]").first().click();
+  await expect(page.locator("#modal")).toBeVisible();
+  await page.locator("#modal [data-close]").click();
+  await nav.locator('button[data-nav="board"]').click();
+  await expect(page.locator("#newPost")).toBeDisabled();
+  await expect(page.getByText("직원 브라우저 전용 기록")).toHaveCount(0);
+  await nav.locator('button[data-nav="settings"]').click();
+  await expect(page.locator("#restoreBtn")).toBeDisabled();
+  await expect(page.locator("#updateManual")).toBeDisabled();
+  await nav.locator('button[data-nav="manual"]').click();
+  await expect(page.locator("[data-manual]").first()).toBeVisible();
+  await page.locator("[data-manual]").first().click();
+  await expect(page.locator(".manual-article")).toBeVisible();
+  await expect(page.locator(".manual-editor-link")).toHaveCount(0);
+  expect(await page.evaluate(()=>window.__guideKey)).toBe("eorapshow-observer-session");
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem("bwyf-practice-v1")).posts[0].id)).toBe("private");
+});
+test("guest guide rejects a session without current guest access",async({page})=>{
+  await page.addInitScript(()=>{
+    window.supabase={createClient:()=>({auth:{getUser:async()=>({data:{user:{id:"expired"}}}),onAuthStateChange(){}},rpc:async()=>({data:null,error:null})})};
+  });
+  await page.goto("/?guest=1#home");
+  await expect(page.getByRole("link",{name:"게스트 로그인",exact:true})).toBeVisible();
+  await expect(page.locator("#staff-guide")).toBeHidden();
+});

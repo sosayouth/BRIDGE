@@ -134,7 +134,7 @@
 
   const linkForEditor = () => {
     const tools = document.querySelector(".article-tools");
-    if (!tools || tools.querySelector(".manual-editor-link")) return;
+    if (window.EORAPSHOW_GUIDE_GUEST || !tools || tools.querySelector(".manual-editor-link")) return;
     const link = document.createElement("a");
     link.className = "btn manual-editor-link";
     link.href = "./admin.html#manual=" + encodeURIComponent(currentManual || "");
