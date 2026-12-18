@@ -230,7 +230,83 @@
     }
     return card(el("h3","프로그램 배정"),el("p","순위 우선으로 정원 내 배정합니다. 동일 순위의 경우 응답 제출 순서가 우선하며, 담당자가 수동으로 조정할 수 있습니다. 배정안은 현재 화면에서만 유지되므로 다운로드하세요."),field("배정 기준 문항",question),caps,button("배정안 생성",generate,true),status,output);
   }
-  function renderResults(root,s,r){
+
+  function tableView(rows){
+    const box=layout("bridge-part-table-wrap"),table=el("table",null,"bridge-part-table"),head=el("thead"),body=el("tbody");
+    rows.forEach((row,i)=>{const tr=el("tr");row.forEach(v=>tr.append(el(i===0?"th":"td",String(v??"—"))));(i===0?head:body).append(tr);});
+    table.append(head,body);box.append(table);return box;
+  }
+  const finiteRate=(n,d)=>d>0?percent(n,d):null;
+  const difference=(a,b)=>a==null||b==null?null:Math.round((b-a)*100)/100;
+  const formatDelta=(v,unit)=>v==null?"—":(v>0?"+":"")+v+unit;
+  const surveyYear=s=>s.created_at?new Intl.DateTimeFormat("en",{year:"numeric",timeZone:"Asia/Seoul"}).format(new Date(s.created_at)):"미지정";
+  const questionSignature=q=>JSON.stringify([q.label?.trim(),q.type,q.description||"",q.type==="scale"?[q.scale_max||5,q.min_label||"",q.max_label||""]:q.type==="rank"?[q.rank_max||3,[...(q.options||[])].sort()]:[...(q.options||[])].sort()]);
+  const comparable=q=>["single","multi","rank","scale"].includes(q.type);
+  function statRows(q,stat){
+    if(!stat)return [];
+    const denom=stat.answered??0;
+    if(q.type==="scale")return [{key:"평균 ("+(q.scale_max||5)+"점 척도)",n:denom,value:stat.average??null,unit:"점"}];
+    return (stat.counts||[]).flatMap(c=>q.type==="rank"?(c.rank_counts||[c.first||0]).map((n,i)=>({key:String(c.option)+" · "+(i+1)+"순위",n:denom,value:finiteRate(n,denom),unit:"%"})):[{key:String(c.option),n:denom,value:finiteRate(c.count,denom),unit:"%"}]);
+  }
+  function groupPanel(s,r,cohorts,institutions){
+    if(s.anonymous)return null;
+    const qs=s.questions.filter(comparable);if(!qs.length)return null;
+    const question=select(qs.map(q=>[q.id,q.label]),qs[0].id),dimension=select([["institution","기관별"],["cohort","차수별"]],"institution"),output=layout("bridge-part-stack");
+    const root=card(el("h3","기관·차수별 문항 분석"),el("p","제출 시점의 소속 기준입니다. 비율 분모는 그룹 내 해당 문항의 유효 응답자이며, 미응답자는 제외합니다."),layout("bridge-part-settings",field("비교 기준",dimension),field("분석 문항",question)),output);
+    function draw(){
+      output.replaceChildren();const q=qs.find(q=>q.id===question.value),dim=dimension.value;const groups=new Map();
+      for(const entry of r.responses||[]){const id=entry[dim]||"미지정";if(!groups.has(id))groups.set(id,[]);groups.get(id).push(entry);}
+      const rows=[["그룹","제출자 수","문항 응답자 수","항목","선택 수","선택 비율 (%)","평균 (점)"]];
+      for(const [id,entries] of groups){const n=dim==="institution"?institutions.find(x=>x.id===id):cohorts.find(x=>x.id===id);const group=n?.name||id;
+        const values=entries.map(e=>e.answers?.[q.id]).filter(v=>v!=null&&v!==""&&(!Array.isArray(v)||v.length));
+        if(q.type==="scale"){const valid=values.filter(v=>typeof v==="number"&&Number.isFinite(v)&&v>=1&&v<=(q.scale_max||5));rows.push([group,entries.length,valid.length,"평균","",null,valid.length?Math.round(valid.reduce((a,b)=>a+b,0)/valid.length*100)/100:null]);}
+        else for(const opt of q.options||[]){const ranks=q.type==="rank"?Math.min(q.rank_max||3,q.options.length):1;for(let pos=0;pos<ranks;pos++){const count=values.filter(v=>q.type==="rank"?Array.isArray(v)&&v[pos]===opt:Array.isArray(v)?v.includes(opt):v===opt).length;rows.push([group,entries.length,values.length,opt+(q.type==="rank"?" · "+(pos+1)+"순위":""),count,finiteRate(count,values.length),""]);}}
+      }
+      if(rows.length===1){output.append(el("p","비교할 응답이 없습니다."));return;}
+      output.append(tableView(rows),button("그룹 비교 Excel 저장",()=>xlsx("BRIDGE_기관차수별분석",[{name:"문항 비교",rows}])));
+    }
+    dimension.addEventListener("change",draw);question.addEventListener("change",draw);draw();return root;
+  }
+  function reportPanel(s,r){
+    const meta=[["항목","내용"],["설문명",s.title],["설문 구분",labels(kinds,s.kind)],["응답 방식",s.anonymous?"익명":"기명"],["설문 상태",s.status==="closed"?"종료":"진행 중"],["작성 시각",date(new Date().toISOString())],["대상",r.total||0],["응답",r.count||0],["응답률 (%)",finiteRate(r.count||0,r.total||0)],["개인정보","개별 응답·자유 서술 내용 제외"]];
+    const rows=[["문항","문항 응답수","항목","수치","단위"]];
+    for(const q of s.questions.filter(q=>q.type!=="section")){const stat=(r.stats||[]).find(x=>x.id===q.id);if(!stat)continue;const entries=statRows(q,stat);if(entries.length)entries.forEach(e=>rows.push([q.label,e.n,e.key,e.value,e.unit]));else rows.push([q.label,stat.answered??0,"자유 응답 건수",stat.answered??0,"건"]);}
+    const note=txt("",3000);note.placeholder="담당자의 분석 및 개선·환류 계획을 작성하세요.";
+    function htmlReport(){
+      const t=rows=>"<table><thead><tr>"+rows[0].map(v=>"<th>"+xml(v)+"</th>").join("")+"</tr></thead><tbody>"+rows.slice(1).map(row=>"<tr>"+row.map(v=>"<td>"+xml(v??"—")+"</td>").join("")+"</tr>").join("")+"</tbody></table>";
+      const html='<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>BRIDGE 설문 평가 결과보고서</title><style>@page{size:A4;margin:16mm}body{font-family:system-ui,sans-serif;color:#182c36;max-width:880px;margin:24px auto;padding:8px}h1{border-bottom:3px solid #456b89;padding-bottom:10px}table{width:100%;border-collapse:collapse;font-size:12px;margin:12px 0 24px}th,td{border:1px solid #c6d2de;padding:7px;text-align:left;overflow-wrap:anywhere}th{background:#edf3f8}tr{break-inside:avoid}thead{display:table-header-group}p{white-space:pre-wrap;overflow-wrap:anywhere} @media print{body{margin:0;padding:0}}</style></head><body><h1>설문·평가 결과보고서</h1><h2>1. 조사 개요</h2>'+t(meta)+'<h2>2. 문항별 분석</h2>'+t(rows)+'<p>선택 비율은 문항별 유효 응답자 기준이며, 복수 응답 비율의 합은 100%를 초과할 수 있습니다.</p><h2>3. 결과 해석 및 개선·환류 계획</h2><p>'+xml(note.value.trim()||"담당자 작성 필요")+'</p></body></html>';
+      const url=URL.createObjectURL(new Blob([html],{type:"text/html;charset=utf-8"})),a=el("a");a.href=url;a.download="BRIDGE_설문평가결과보고서.html";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }
+    return card(el("h3","평가 결과보고서"),el("p","조사 개요와 집계 결과를 자동 구성합니다. 개인 응답 및 자유서술 원문은 포함하지 않습니다. 담당자 의견은 다운로드 시에만 반영됩니다."),field("결과 해석 및 개선·환류 계획",note),layout("bridge-part-actions",button("보고서 Excel 저장",()=>xlsx("BRIDGE_평가결과보고서",[{name:"조사 개요",rows:meta},{name:"문항 분석",rows},{name:"개선 및 환류",rows:[["결과 해석 및 개선·환류 계획"],[note.value.trim()||"담당자 작성 필요"]]}])),button("인쇄용 보고서(HTML) 저장",htmlReport)));
+  }
+  function analyticsPanel(db,surveys){
+    const all=surveys.filter(s=>!s.is_template&&!s.deleted_at&&s.status!=="draft");
+    const closed=all.filter(s=>s.status==="closed");
+    const years=[...new Set(all.map(surveyYear))].sort().reverse();
+    const year=select([["all","전체 연도"],...years.map(y=>[y,y])],"all"),overview=layout("bridge-part-stack"),output=layout("bridge-part-stack"),status=errorLine();
+    const opts=[["","선택"],...closed.map(s=>[s.id,s.title+" ("+surveyYear(s)+")"])];
+    const before=select(opts,""),after=select(opts,"");
+    const root=card(el("h3","설문 평가·누적 분석"),el("p","연도는 설문 생성일 기준입니다. 응답 건수는 설문별 합계로, 같은 실습생이 여러 번 포함될 수 있습니다."),field("조회 연도",year),overview,el("h4","사전·사후 / 차수 간 설문 비교"),el("p","종료된 설문의 문항명, 설명, 유형, 선택지·척도가 동일한 문항만 비교합니다. 개인별 변화가 아닌 집단 간 응답 차이입니다."),layout("bridge-part-settings",field("기준 설문",before),field("비교 설문",after)),status,action(status,"설문 비교 분석",async()=>{
+      status.textContent="";output.replaceChildren();const a=closed.find(s=>s.id===before.value),b=closed.find(s=>s.id===after.value);if(!a||!b||a.id===b.id){status.textContent="서로 다른 종료 설문 2건을 선택하세요.";return;}
+      const [ar,br]=await Promise.all([call(db,"results",{id:a.id}),call(db,"results",{id:b.id})]);
+      if(ar.suppressed||br.suppressed){status.textContent="익명 보호 기준을 충족하지 않는 설문은 비교할 수 없습니다.";return;}
+      const rows=[["문항","항목","기준 응답수","기준 값","비교 응답수","비교 값","차이"]];
+      for(const q of a.questions.filter(comparable)){const sig=questionSignature(q),matches=b.questions.filter(x=>questionSignature(x)===sig);if(matches.length!==1||a.questions.filter(x=>questionSignature(x)===sig).length!==1)continue;
+        const left=statRows(q,(ar.stats||[]).find(x=>x.id===q.id)),right=statRows(matches[0],(br.stats||[]).find(x=>x.id===matches[0].id));
+        for(const l of left){const rr=right.find(v=>v.key===l.key);if(!rr)continue;rows.push([q.label,l.key,l.n,l.value==null?"—":l.value+l.unit,rr.n,rr.value==null?"—":rr.value+rr.unit,formatDelta(difference(l.value,rr.value),l.unit==="%"?"%p":"점")]);}
+      }
+      if(rows.length===1){output.append(el("p","비교 가능한 동일 문항이 없습니다."));return;}
+      output.append(el("p",a.title+" → "+b.title),tableView(rows),button("설문 비교 Excel 저장",()=>xlsx("BRIDGE_설문비교",[{name:"비교 개요",rows:[["구분","설문"],["기준",a.title],["비교",b.title],["해석","집단 평균 비교, 개인별 변화 아님"]]},{name:"비교 분석",rows}])));
+    },true),output);
+    function draw(){overview.replaceChildren();const picked=all.filter(s=>year.value==="all"||surveyYear(s)===year.value),rows=[["연도","설문 수","대상 건수","응답 건수","응답률 (%)"]];
+      for(const y of [...new Set(picked.map(surveyYear))].sort()){const group=picked.filter(s=>surveyYear(s)===y),total=group.reduce((t,s)=>t+Number(s.target_count||0),0),count=group.reduce((t,s)=>t+Number(s.response_count||0),0);rows.push([y,group.length,total,count,finiteRate(count,total)]);}
+      if(rows.length===1){overview.append(el("p","조회할 설문이 없습니다."));return;}
+      const detail=[["연도","설문명","설문 상태","대상","응답","응답률 (%)"],...picked.map(s=>[surveyYear(s),s.title,s.status==="closed"?"종료":"게시",s.target_count||0,s.response_count||0,finiteRate(s.response_count||0,s.target_count||0)])];
+      overview.append(tableView(rows),tableView(detail),button("누적 통계 Excel 저장",()=>xlsx("BRIDGE_누적설문통계",[{name:"연도별 통계",rows},{name:"설문별 통계",rows:detail}])));
+    }
+    year.addEventListener("change",draw);draw();return root;
+  }
+  function renderResults(root,s,r,cohorts=[],institutions=[]){
     root.replaceChildren(el("h3","응답 현황"),surveyMetrics(r.count||0,r.total||0));
     if(r.suppressed){root.append(el("p","익명 설문은 종료 후 5명 이상 응답한 경우에만 문항별 결과를 표시합니다."));return;}
     const maxRank=Math.max(0,...(r.stats||[]).map(q=>q.rank_max||0));
@@ -275,14 +351,16 @@
       const assignment=allocationPanel(s,r);if(assignment)root.append(assignment);
     }
     root.append(button("설문 결과 Excel 저장",()=>xlsx("BRIDGE_설문결과",sheets),true));
+    const groups=groupPanel(s,r,cohorts,institutions);if(groups)root.append(groups);
+    root.append(reportPanel(s,r));
   }
   function staffSurvey(db,org,cohorts,institutions=[]){
-    const root=layout("bridge-part"),status=errorLine(),editor=layout("bridge-part-stack"),list=layout("bridge-part-stack");
+    const root=layout("bridge-part"),status=errorLine(),editor=layout("bridge-part-stack"),list=layout("bridge-part-stack"),analytics=layout("bridge-part-stack");
     const search=input("search",""),filter=select([["all","전체 (보관·휴지통 제외)"],["draft","초안"],["published","게시"],["closed","종료"],["templates","템플릿"],["archive","보관함"],["trash","휴지통"]],"all");search.placeholder="설문 제목 검색";
     let data=[];
     const begin=(s,copy=false)=>{if(editor.children.length&&!confirm("현재 편집을 닫고 새 화면을 열까요? 저장하지 않은 내용은 사라집니다."))return;surveyEditor(editor,db,org,cohorts,reload,copy?null:s,copy?s:null,institutions);editor.scrollIntoView({block:"start",behavior:"smooth"});};
     const targetName=s=>{const orgText=s.institution_id?institutions.find(i=>i.id===s.institution_id)?.name||s.institution_id:s.target_institutions?.length?s.target_institutions.map(id=>institutions.find(i=>i.id===id)?.name||id).join(", "):"전체 기관";const ids=s.target_cohorts?.length?s.target_cohorts:s.cohort_id?[s.cohort_id]:[];return orgText+" · "+(ids.length?ids.map(id=>cohorts.find(c=>c.id===id)?.name||id).join(", "):"전체 차수");};
-    root.append(el("h2","교육·설문·평가"),el("p",org==="all"?"전체 또는 선택한 여러 기관·차수에 설문을 배포합니다.":"현재 기관의 전체 또는 선택한 여러 차수에 배포합니다."),button("새 설문 만들기",()=>begin(null),true),status,editor,layout("bridge-part-settings",field("제목 검색",search),field("상태",filter)),list);
+    root.append(el("h2","교육·설문·평가"),el("p",org==="all"?"전체 또는 선택한 여러 기관·차수에 설문을 배포합니다.":"현재 기관의 전체 또는 선택한 여러 차수에 배포합니다."),button("새 설문 만들기",()=>begin(null),true),status,editor,layout("bridge-part-settings",field("제목 검색",search),field("상태",filter)),analytics,list);
     function draw(){
       list.replaceChildren();
       const selected=filter.value,keyword=search.value.trim().toLowerCase();
@@ -311,14 +389,14 @@
             if(!template&&s.status==="draft")buttons.append(run("게시","publish","실습생에게 이 설문을 게시할까요?",true));
             if(!template&&s.status==="published")buttons.append(run("종료","close","응답 기간을 종료할까요?"));
             if(!template&&s.status==="closed")buttons.append(s.archived_at?run("보관 해제","unarchive","보관을 해제할까요?"):run("보관","archive","종료된 설문을 보관할까요?"));
-            if(!template)buttons.append(action(info,"결과 조회·새로고침",async()=>renderResults(result,s,await call(db,"results",{id:s.id}))));
+            if(!template)buttons.append(action(info,"결과 조회·새로고침",async()=>renderResults(result,s,await call(db,"results",{id:s.id}),cohorts,institutions)));
           }
           c.append(buttons,result);list.append(c);
         }
       }
       if(!list.children.length)list.append(el("p","조건에 맞는 설문이 없습니다."));
     }
-    async function reload(){editor.replaceChildren();const rows=await call(db,"staff_list")||[];data=rows.filter(s=>org==="all"?s.institution_id==null:s.institution_id===org);draw();}
+    async function reload(){editor.replaceChildren();const rows=await call(db,"staff_list")||[];data=rows.filter(s=>org==="all"?s.institution_id==null:s.institution_id===org);analytics.replaceChildren(analyticsPanel(db,org==="all"?rows:data));draw();}
     search.addEventListener("input",draw);filter.addEventListener("change",draw);queueMicrotask(()=>reload().catch(e=>status.textContent=e.message));return root;
   }
   function suggestions(db,person,manage=false){
