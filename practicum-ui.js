@@ -53,6 +53,8 @@
     archive:"M3 4h18v5H3z M5 9v12h14V9 M9 13h6",
     today:"M4 5h16v16H4z M4 9h16 M8 2v6 M16 2v6 M9 13h6v5H9z",
     diaries:"M5 3h15v18H5z M3 7h4 M3 12h4 M3 17h4 M10 8h6 M10 12h6",
+    surveys:"M4 3h16v18H4z M8 7h8 M8 12h8 M8 17h5",
+    suggestions:"M3 4h18v13H10l-5 4v-4H3z M12 7v7 M8.5 10.5h7",
     feedback:"M3 4h18v13H10l-5 4v-4H3z M7 9h10 M7 13h7"
   };
   function decorateMenu(control, key) {
@@ -753,3 +755,4 @@
   }
   window.EorapPracticum = { csvText, exportCohortCsv, operationDefaults, managerTasks, exportDate, labels, el, layout, button, decorateMenu, menuGroup, field, input, select, badge, panel, message, rpc, failureInfo, draftRecovery, reviewRecovery, loadQrCode, dateLabel, download, versionList, formatMinutes, diaryMinutes, printOptionsPanel, normalizePrintSettings, printDocument, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks, reviewQueue, cohortOverview, foundationOverview, aggregateCohort };
 })();
+

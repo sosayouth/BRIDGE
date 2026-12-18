@@ -163,10 +163,10 @@
   function buildNavigation(){
     $("role-info").textContent=(roles[state.profile.role]||"")+" · "+(isGlobal()?"전체기관":centerName(state.profile.institution_id))+" · 서버 저장";
     const operations=[["summary","운영 홈"],["cohorts","실습 운영"],["people","기관별 명단"]];
-    if(canManage())operations.push(["shared","공지·자료실 관리"]);
+    if(canManage())operations.push(["shared","공지·자료실 관리"],["surveys","교육·설문·평가"]);
     if(isGlobal()&&state.profile.status==="active")operations.push(["foundation-overview","종합 현황"]);
     operations.push(["monthly","월별 실습 실적"],["instructors","강의 담당자"]);
-    const system=[];
+    const system=[["suggestions","BRIDGE에 보태기"]];
     if(state.manualEditor)system.push(["manual","매뉴얼 편집"]);
     if(canManage())system.push(["staff","직원 계정 관리"],["trash","휴지통·복원"]);
     if(canSeeAudit())system.push(["audit","변경 기록"]);
@@ -205,6 +205,8 @@
       if(state.tab==="foundation-overview"){
         const region=el("div");box.append(region);foundationOverviewView(region);return;
       }
+      if(state.tab==="surveys"){const org=state.filter;const cohorts=org==="all"?[]:await query("cohorts","id,name,institution_id,created_at");if(state.tab==="surveys"&&state.filter===org)box.append(window.BridgeParticipation.staffSurvey(state.db,org,cohorts));return;}
+      if(state.tab==="suggestions"){box.append(window.BridgeParticipation.suggestions(state.db,null,canManage()));return;}
       if(state.tab==="shared"){await sharedPostsView(box);return;}
       if(state.tab==="staff"){await staffView(box);return;}
       if(state.tab==="trash"){await trashView(box);return;}
@@ -1830,3 +1832,4 @@
   }
   document.addEventListener("DOMContentLoaded",init);
 })();
+

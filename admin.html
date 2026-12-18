@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>어랍쇼 | 실습 관리</title>
+  <title>BRIDGE | 실습 관리</title>
   <style>
     :root{--green:#176456;--ink:#26333d;--muted:#5d6a72;--line:#dce5df;--bg:#f5f7f5;--bad:#a63838}
     *{box-sizing:border-box}body{margin:0;font:16px/1.55 "Malgun Gothic","맑은 고딕",sans-serif;background:var(--bg);color:var(--ink)}
@@ -48,26 +48,28 @@
   <script defer src="dompurify.min.js?v=1.4"></script>
   <script defer src="manual-layout.js?v=1.5"></script>
   <link rel="stylesheet" href="practicum.css?v=12">
-  <script defer src="practicum-ui.js?v=16"></script>
+  <script defer src="practicum-ui.js?v=17"></script>
   <script defer src="practicum-observer.js?v=4"></script>
   <script defer src="practicum-attendance-audit.js?v=2"></script>
   <script defer src="practicum-attendance.js?v=10"></script>
   <script defer src="practicum-roster.js?v=4"></script>
   <script defer src="practicum-closeout.js?v=2"></script>
   <script defer src="practicum-review.js?v=34"></script>
-  <script defer src="admin.js?v=1.35"></script>
+  <link rel="stylesheet" href="bridge-participation.css?v=1">
+  <script defer src="bridge-participation.js?v=1"></script>
+  <script defer src="admin.js?v=1.36"></script>
 <link rel="stylesheet" href="bridge-design.css?v=4">
 <link rel="icon" type="image/png" sizes="64x64" href="./favicon.png?v=2">
 </head>
 <body data-bridge-surface="admin">
-  <header><div class="head"><a class="brand" href="./index.html">어랍쇼<small>청소년기관 현장실습 · 공동운영</small></a>
+  <header><div class="head"><a class="brand" href="./index.html">BRIDGE<small>청소년기관 현장실습 · 공동운영</small></a>
     <div class="row"><a class="btn" href="./index.html#home">안내서 보기</a><span id="identity" class="muted"></span><button id="logout" class="btn hidden" type="button">로그아웃</button></div>
   </div></header>
   <main class="shell">
     <div id="message" class="hidden" role="status"></div>
     <section id="setup" class="card auth hidden"><h1>운영 설정 중</h1><p>담당자 관리 서버 연결이 아직 설정되지 않았습니다. 운영자에게 문의해 주세요.</p></section>
     <section id="login" class="card auth hidden" aria-labelledby="login-title">
-      <span class="bridge-kicker">어랍쇼 BRIDGE · 기관 담당자</span><h1 id="login-title">담당자 로그인</h1><p class="muted">@bwyf.or.kr 기관 업무용 이메일로 로그인합니다. 신규 계정은 이메일 확인 후 관리자 승인이 필요합니다.</p>
+      <span class="bridge-kicker">BRIDGE · 기관 담당자</span><h1 id="login-title">담당자 로그인</h1><p class="muted">@bwyf.or.kr 기관 업무용 이메일로 로그인합니다. 신규 계정은 이메일 확인 후 관리자 승인이 필요합니다.</p>
       <form id="login-form">
         <label class="field"><span>업무용 이메일</span><input id="email" type="email" autocomplete="username" required maxlength="254"></label>
         <label class="field"><span>비밀번호</span><input id="password" type="password" autocomplete="current-password" required minlength="6"></label>
@@ -94,4 +96,5 @@
   <dialog id="editor" aria-labelledby="editor-title"><div class="toolbar"><h2 id="editor-title"></h2><button class="btn" type="button" id="close-editor">닫기</button></div><form id="editor-form"></form></dialog>
 </body>
 </html>
+
 

@@ -295,6 +295,7 @@ test("trainee theme preserves navigation, attendance gating, progress and report
     practicum_student:{today,can_write:true,target_minutes:7800,items},
     practicum_attendance_status:{day:today,scheduled_day:false,configured:true,available:false,can_record:false},
     practicum_attendance_test_status:null,
+    bridge_participation:[],
     practicum_shared_list:[{title:"가상 공지",body:"검증용 공지",kind:"notice",audience_all:true,created_at:today}]
   };
   await page.route("**/fixture-sdk.js",route=>route.fulfill({
@@ -307,14 +308,14 @@ test("trainee theme preserves navigation, attendance gating, progress and report
   await page.goto("/trainee.html",{waitUntil:"domcontentloaded"});
   await expect(page.getByRole("heading",{name:"오늘의 실습",exact:true})).toBeVisible();
   await expect(page.getByRole("heading",{name:"오늘 입실·퇴실",exact:true})).toBeVisible();
-  await expect(page.locator(".pr-nav svg")).toHaveCount(5);
+  await expect(page.locator(".pr-nav svg")).toHaveCount(7);
   await expect(page.getByRole("button",{name:"입실하기",exact:true})).toBeDisabled();
   await expect(page.locator("progress")).toHaveAttribute("value","480");
   await expect(page.locator("progress")).toHaveAttribute("max","7800");
   const daily=await page.locator(".learner-message-text").first().innerText();
   for(const width of [320,390,768,1280]){
     await page.setViewportSize({width,height:900});
-    for(const name of ["내 실습일지","내 보고서","지도자 의견","공지·자료실","오늘의 실습"]){
+    for(const name of ["내 실습일지","내 보고서","지도자 의견","공지·자료실","교육·설문·평가","BRIDGE에 보태기","오늘의 실습"]){
       const tab=page.getByRole("button",{name,exact:true});
       await tab.click();
       await expect(page.getByRole("heading",{name,exact:true})).toBeVisible();
@@ -325,6 +326,8 @@ test("trainee theme preserves navigation, attendance gating, progress and report
         await page.getByPlaceholder("일지 날짜 또는 보고서 이름").fill("기관");
         await expect(page.locator(".bridge-work-card")).toHaveCount(1);
       }
+      if(name==="교육·설문·평가")await expect(page.getByText("아직 참여할 설문이 없어요")).toBeVisible();
+      if(name==="BRIDGE에 보태기")await expect(page.getByRole("button",{name:"보내기",exact:true})).toBeVisible();
       if(name==="공지·자료실")await expect(page.getByText("[전체 기관 공지] 가상 공지")).toBeVisible();
     }
     await expect(page.locator(".learner-message-text").first()).toHaveText(daily);
@@ -337,3 +340,4 @@ test("trainee theme preserves navigation, attendance gating, progress and report
   const calls=await page.evaluate(()=>window.__themeCalls);
   expect(calls.every(name=>Object.hasOwn(fixture,name))).toBe(true);
 });
+
