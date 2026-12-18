@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - backend/eorapshow_practicum_attendance.sql
+      - practicum-attendance.js
+      - practicum-attendance-reader.js
+      - practicum-ui.js
       - scripts/render-attendance-original.cjs
       - supabase/tests/isolated/attendance-nfc-prerequisites.sql
       - supabase/tests/isolated/attendance-nfc-corrections-test.sql
@@ -15,6 +18,9 @@ on:
     branches: [main]
     paths:
       - backend/eorapshow_practicum_attendance.sql
+      - practicum-attendance.js
+      - practicum-attendance-reader.js
+      - practicum-ui.js
       - scripts/render-attendance-original.cjs
       - supabase/tests/isolated/attendance-nfc-prerequisites.sql
       - supabase/tests/isolated/attendance-nfc-corrections-test.sql

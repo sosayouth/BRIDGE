@@ -92,3 +92,11 @@ jobs:
           docker exec "$FIXTURE_CONTAINER" createdb -U postgres bridge_resub_fixture
           docker cp backend/eorapshow_bridge_trainee_resubmission.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/eorapshow_bridge_trainee_resubmission.sql"
           docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_resub_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/trainee-resubmission-test.sql
+
+      - name: Verify institution operating defaults, scoped exports and rollback without hosted data
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$FIXTURE_CONTAINER" createdb -U postgres bridge_operation_fixture
+          docker cp backend/bridge_operation_defaults_and_cohort_export.sql "$FIXTURE_CONTAINER:/tmp/bridge-fixture/bridge_operation_defaults_and_cohort_export.sql"
+          docker exec "$FIXTURE_CONTAINER" psql -X -U postgres -d bridge_operation_fixture -v ON_ERROR_STOP=1 -f /tmp/bridge-fixture/operation-defaults-test.sql
