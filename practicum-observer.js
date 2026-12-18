@@ -16,6 +16,21 @@
     return node;
   }
 
+
+  // Guest reporting uses a fixed example, never calls production observer statistics.
+  function guestOverview(filters) {
+    const now = new Date();
+    const today = new Intl.DateTimeFormat("sv-SE", {timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
+    const institution_options = [{id:"demo-a",name:"가상 청소년기관 A"},{id:"demo-b",name:"가상 청소년기관 B"}];
+    const cohort_options = institution_options.map(i=>({id:i.id+"-cohort",institution_id:i.id,name:"2027년 1차 (예시)"}));
+    const inRange=(!filters.p_from||filters.p_from<=today)&&(!filters.p_to||filters.p_to>=today);
+    const institutions=institution_options.filter(i=>(!filters.p_institution||filters.p_institution===i.id)&&(!filters.p_cohort||filters.p_cohort===i.id+"-cohort")).map(i=>{
+      const n=i.id==="demo-a"?8:5;
+      return {name:i.name,arrivals:inRange?n:0,departures:inRange?n-1:0,corrections_pending:inRange?1:0,diaries_submitted:inRange?n:0,diaries_pending:inRange?2:0,diaries_changes:inRange?1:0,diaries_reviewed:inRange?n-3:0,reports_submitted:inRange?3:0,reports_pending:inRange?1:0,reports_changes:0,reports_reviewed:inRange?2:0};
+    });
+    return {today,as_of:now.toISOString(),institution_options,cohort_options,institutions};
+  }
+
   async function start(root, config, mode, preview) {
     const db = window.supabase.createClient(config.url, config.publishableKey, {
       auth: { storageKey: "eorapshow-observer-session", detectSessionInUrl: false }
@@ -52,11 +67,12 @@
       password.autocomplete = "current-password";
       password.required = true;
       password.maxLength = 72;
-      const submit = el("button", "운영 점검 로그인", "pr-btn pr-primary");
+      const guestEntry = new URLSearchParams(location.search).get("guest") === "1";
+      const submit = el("button", guestEntry?"게스트 로그인":"운영 점검 로그인", "pr-btn pr-primary");
       submit.type = "submit";
       const form = el("form");
       const regular = mode === "dashboard" ? "담당자 로그인" : "실습생 로그인";
-      form.append(field("운영 점검 ID", loginId), field("비밀번호", password),
+      form.append(field(guestEntry?"게스트 ID":"운영 점검 ID", loginId), field("비밀번호", password),
         layout("pr-row", submit, link(regular, pages[mode].url)));
       form.addEventListener("submit", event => {
         event.preventDefault();
@@ -77,7 +93,7 @@
           await connected();
         }, submit);
       });
-      const card = panel(el("h1", "운영 점검 로그인"), el("p", pages[mode].title + " · 조회 전용", "pr-muted"), form);
+      const card = panel(el("h1", guestEntry?"게스트 로그인":"운영 점검 로그인"), el("p", pages[mode].title + " · 조회 전용", "pr-muted"), ...(guestEntry?[el("p","성과보고용 게스트는 실제 기록과 분리된 가상 자료만 열람할 수 있습니다. (2026.12.31.까지)","pr-note")]:[]), form);
       card.classList.add("pr-start");
       view.replaceChildren(card);
     }
@@ -110,8 +126,9 @@
       const content = el("div");
       view.replaceChildren(header, content);
       heading.focus();
+      if (identity.login_id === "guest") content.append(panel(el("p","성과보고용 게스트 · 예시 자료만 사용합니다. 실제 운영 기록은 열람하거나 변경할 수 없습니다.","pr-note")));
       if (mode === "trainee") await preview(content);
-      else await mountOverview(content, db, run);
+      else await mountOverview(content, db, run, identity.login_id === "guest");
     }
 
     function denyAccess() {
@@ -189,7 +206,7 @@
     });
   }
 
-  async function mountOverview(root, db, run) {
+  async function mountOverview(root, db, run, guest = false) {
     const form = el("form", null, "pr-overview-filters");
     const institution = el("select");
     const cohort = el("select");
@@ -241,7 +258,7 @@
       status.textContent = "운영 현황을 불러오고 있습니다.";
       result.setAttribute("aria-busy", "true");
       try {
-        const snapshot = await rpc(db, "observer_overview", filters);
+        const snapshot = guest ? guestOverview(filters) : await rpc(db, "observer_overview", filters);
         if (!snapshot) throw new Error(scopeDenied);
         institutions = snapshot.institution_options;
         cohorts = snapshot.cohort_options;
