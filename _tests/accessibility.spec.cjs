@@ -213,7 +213,8 @@ test("R1 shared visual identity keeps all entry routes, readable hierarchy, and 
   await page.goto("/",{waitUntil:"domcontentloaded"});
   await expect(page.getByRole("link",{name:"실습생으로 접속",exact:true})).toHaveAttribute("href","./trainee.html");
   await expect(page.getByRole("link",{name:"직원·기관으로 접속",exact:true})).toHaveAttribute("href","#home");
-  expect(await page.locator(".bridge-entry-features").count()).toBe(2);
+  await expect(page.getByRole("link",{name:"게스트로 접속",exact:true})).toHaveAttribute("href","./admin.html?mode=observer&guest=1");
+  expect(await page.locator(".bridge-entry-features").count()).toBe(3);
   await page.getByRole("link",{name:"직원·기관으로 접속",exact:true}).click();
   await expect(page.getByRole("navigation",{name:"주 메뉴"})).toBeVisible();
 });
