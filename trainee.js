@@ -383,7 +383,7 @@
 
   function sharedPosts(){
     const region=panel(el("h2","내 실습기관 공지·자료실"),el("p","소속 기관 자료와 전체 기관 공지를 열람할 수 있습니다.","pr-muted"));
-    if(state.previewBox){region.append(el("p","실제 기관 공지·자료는 로그인 후 확인할 수 있습니다."));return region;}
+    if(state.previewBox&&!state.guest){region.append(el("p","실제 기관 공지·자료는 로그인 후 확인할 수 있습니다."));return region;}
     const person=state.person,db=state.db,list=layout("");
     region.append(list);
     async function read(){
@@ -488,8 +488,8 @@
       diaries: () => [showWorkList(progress.items, i => i.day, "등록된 실습일이 없습니다.")],
       reports: () => [showWorkList(progress.items, i => !i.day, "배정된 보고서가 없습니다.")],
       shared: () => [sharedPosts()],
-      surveys: () => [state.previewBox?panel(el("p","실제 설문은 로그인 후 참여할 수 있어요.")):window.BridgeParticipation.studentSurvey(state.db,person.id)],
-      suggestions: () => [state.previewBox?panel(el("p","실제 의견은 로그인 후 보낼 수 있어요.")):window.BridgeParticipation.suggestions(state.db,person.id)],
+      surveys: () => [state.previewBox&&!state.guest?panel(el("p","실제 설문은 로그인 후 참여할 수 있어요.")):window.BridgeParticipation.studentSurvey(state.db,person.id)],
+      suggestions: () => [state.previewBox&&!state.guest?panel(el("p","실제 의견은 로그인 후 보낼 수 있어요.")):window.BridgeParticipation.suggestions(state.db,person.id)],
       feedback: () => [showWorkList(progress.items, i => i.status === "changes" || i.status === "reviewed" ||
         (i.status === "submitted" && i.version > 1), "받은 검토 의견이 없습니다.", true)]
     };
@@ -551,7 +551,7 @@
     let leaving = false;
     let checking = false;
     let queue = Promise.resolve();
-    const status = el("p", state.previewBox ? "입력하면 이 연습 화면에 자동 저장됩니다." : "입력하면 서버에 자동 저장됩니다.", "pr-muted");
+    const status = el("p", state.guest ? "게스트는 예시 자료를 열람할 수 있으며 저장되지 않습니다." : state.previewBox ? "입력하면 이 연습 화면에 자동 저장됩니다." : "입력하면 서버에 자동 저장됩니다.", "pr-muted");
     status.setAttribute("role", "status");
     const form = el("form");
     const inputs = el("fieldset");
@@ -978,7 +978,27 @@
     }
     const observer = window.EorapPracticumObserver;
     if (observer?.enabled()) {
-      await observer.start(box, config, "trainee", showObserverPreview);
+      await observer.start(box, config, "trainee", showObserverPreview, {
+        clear(){
+          if(!state.guest)return;
+          state.editor?.stop();
+          Object.assign(state,{guest:false,db:null,person:null,progress:null,memberships:[],previewBox:null,editor:null,openRequest:null,page:"today"});
+          document.querySelectorAll(".pr-print-only").forEach(n=>n.remove());
+          message(notice,"");
+        },
+        async mount(content,session){
+          const {createGuestClient}=await import("./bridge-guest.mjs?v=1");
+          const guest=await createGuestClient("student");
+          if(!session.active())return;
+          const target=el("div"),link=el("a","기관관리자 공간 둘러보기","pr-btn");
+          link.href="./admin.html?mode=observer&guest=1";
+          content.replaceChildren(panel(layout("pr-row pr-between",
+            el("p","게스트 체험 · 조회 전용 · 예시 자료","pr-muted"),
+            layout("pr-row",link,button("로그아웃",session.logout)))),target);
+          Object.assign(state,{guest:true,db:guest.db,person:guest.person,memberships:[guest.person],progress:guest.progress,previewBox:target,page:"today"});
+          render();
+        }
+      });
       return;
     }
     state.db = window.supabase.createClient(config.url, config.publishableKey, {

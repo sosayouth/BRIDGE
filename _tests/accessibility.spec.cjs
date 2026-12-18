@@ -358,3 +358,42 @@ test("anonymous survey displays per-question free text without identity",async({
   await expect(fixture.getByRole("button",{name:"익명 자유 응답 CSV 저장"})).toBeVisible();
   await expect(fixture.getByRole("button",{name:"응답 CSV 저장",exact:true})).toHaveCount(0);
 });
+
+test("guest uses the actual student and institution manager screens with isolated read-only example data", async ({page})=>{
+  await page.route("**/fixture-sdk.js",route=>route.fulfill({contentType:"application/javascript",body:`
+window.supabase={createClient(){return {auth:{getSession:async()=>({data:{session:{}}}),getUser:async()=>({data:{user:{id:"guest-user"}}}),onAuthStateChange(){}},rpc:async(name)=>name==="practicum_observer_access"?{data:{login_id:"guest",scope_name:"guest example"}}:{error:{message:"unexpected real request"}}}}};
+`}));
+  const errors=[];page.on("pageerror",e=>errors.push(e.message));
+  await page.goto("/admin.html?mode=observer&guest=1");
+  await expect(page.getByRole("navigation",{name:"실습 관리 메뉴"})).toBeVisible();
+  await expect(page.getByText("게스트 조회 전용", {exact:false})).toBeVisible();
+  const mainNav=page.getByRole("navigation",{name:"실습 관리 메뉴"});
+  for(const tab of ["명단","공지","설문","실적","보태기","직원 계정 관리","휴지통·복원","변경 기록","운영"]){
+    await mainNav.getByRole("button",{name:tab,exact:true}).click();
+    await expect(page.locator("#content")).not.toBeEmpty();
+  }
+  await expect(page.getByRole("button",{name:"준비",exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"준비",exact:true}).click();
+  const detail=page.getByRole("navigation",{name:"실습 운영 메뉴"});
+  await expect(detail).toBeVisible();
+  for(const tab of ["차수 운영현황","실습생 개인 관리","입실·퇴실 기록","일지·보고서 검토","실습생 등록·계정","실습일·일지 마감","보고서 양식과 제출기한","기관 출력 설정","기관 운영 기본설정","차수 설정 복제","실습 마감 확인","중단·보관 자료"]){
+    await detail.getByRole("button",{name:tab,exact:true}).click();
+    await expect(detail.getByRole("button",{name:tab,exact:true})).toHaveAttribute("aria-current","page");
+  }
+  const denied=await page.evaluate(async()=>{
+    const {createGuestClient}=await import("/bridge-guest.mjs");
+    const {db}=await createGuestClient("manager");
+    return [(await db.from("people").delete().eq("id","demo-person")).error?.message,
+      (await db.rpc("practicum_save",{})).error?.message,
+      (await db.functions.invoke("practicum-invite")).error?.message];
+  });
+  expect(denied.every(x=>x?.includes("조회 전용"))).toBe(true);
+  await page.getByRole("link",{name:"실습생 공간 둘러보기"}).click();
+  const traineeNav=page.getByRole("navigation",{name:"실습생 메뉴"});
+  await expect(traineeNav).toBeVisible();
+  for(const tab of ["오늘의 실습","내 실습일지","내 보고서","지도자 의견","공지·자료실","교육·설문·평가","BRIDGE에 보태기"]){
+    await traineeNav.getByRole("button",{name:tab,exact:true}).click();
+    await expect(traineeNav.getByRole("button",{name:tab,exact:true})).toHaveAttribute("aria-current","page");
+  }
+  expect(errors).toEqual([]);
+});

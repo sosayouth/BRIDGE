@@ -161,7 +161,7 @@
     }finally{checkingStaffAccess=false;}
   }
   function buildNavigation(){
-    $("role-info").textContent=(roles[state.profile.role]||"")+" · "+(isGlobal()?"전체기관":centerName(state.profile.institution_id))+" · 서버 저장";
+    $("role-info").textContent=(roles[state.profile.role]||"")+" · "+(isGlobal()?"전체기관":centerName(state.profile.institution_id))+(state.guest?" · 게스트 조회 전용 · 예시 자료":" · 서버 저장");
     const operations=[["summary","홈"],["cohorts","운영"],["people","명단"]];
     if(canManage())operations.push(["shared","공지"]);
     if(canManage())operations.push(["surveys","설문"]);
@@ -1747,7 +1747,37 @@
     const observer=window.EorapPracticumObserver;
     if(observer?.enabled()){
       show("observer");
-      await observer.start($("observer"),cfg,"dashboard");
+      const guestSwitch=el("a","실습생 공간 둘러보기","btn");
+      guestSwitch.href="./trainee.html?mode=observer&guest=1";
+      guestSwitch.hidden=true;
+      $("logout").before(guestSwitch);
+      function clearGuest(){
+        if(!state.guest)return;
+        state.guest=false;state.db=null;state.profile=null;state.user=null;
+        state.rows=[];state.cohorts=[];state.institutions=[];
+        $("content").replaceChildren();$("tabs").replaceChildren();
+        $("identity").textContent="";$("logout").classList.add("hidden");guestSwitch.hidden=true;
+        const dialog=$("editor");if(dialog.open)dialog.close();$("editor-form").replaceChildren();
+        document.querySelectorAll(".pr-print-only").forEach(n=>n.remove());
+        show("observer");
+      }
+      await observer.start($("observer"),cfg,"dashboard",null,{
+        clear:clearGuest,
+        async mount(_,session){
+          const {createGuestClient}=await import("./bridge-guest.mjs?v=1");
+          const guest=await createGuestClient("manager");
+          if(!session.active())return;
+          Object.assign(state,{db:guest.db,user:{id:guest.profile.user_id},profile:guest.profile,
+            institutions:[guest.org],filter:guest.org.id,tab:"summary",guest:true,manualEditor:false});
+          $("identity").textContent="게스트 체험 · 기관관리자";
+          $("logout").classList.remove("hidden");guestSwitch.hidden=false;
+          $("logout").onclick=session.logout;
+          $("center-filter").onchange=async e=>{state.filter=e.target.value;await load();};
+          $("close-editor").onclick=()=>$("editor").close();
+          $("export").onclick=()=>message("게스트는 예시 자료를 조회하는 계정입니다. 다운로드는 정식 직원 계정에서 이용해 주세요.",true);
+          show("app");buildNavigation();await load();
+        }
+      });
       return;
     }
     state.db=window.supabase.createClient(cfg.url,cfg.publishableKey);

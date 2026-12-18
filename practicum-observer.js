@@ -31,7 +31,7 @@
     return {today,as_of:now.toISOString(),institution_options,cohort_options,institutions};
   }
 
-  async function start(root, config, mode, preview) {
+  async function start(root, config, mode, preview, guestView) {
     const db = window.supabase.createClient(config.url, config.publishableKey, {
       auth: { storageKey: "eorapshow-observer-session", detectSessionInUrl: false }
     });
@@ -55,6 +55,7 @@
     }
 
     function showLogin() {
+      guestView?.clear?.();
       const loginId = input("text");
       loginId.name = "username";
       loginId.autocomplete = "username";
@@ -93,7 +94,7 @@
           await connected();
         }, submit);
       });
-      const card = panel(el("h1", guestEntry?"게스트 로그인":"운영 점검 로그인"), el("p", pages[mode].title + " · 조회 전용", "pr-muted"), ...(guestEntry?[el("p","성과보고용 게스트는 실제 기록과 분리된 가상 자료만 열람할 수 있습니다. (2026.12.31.까지)","pr-note")]:[]), form);
+      const card = panel(el("h1", guestEntry?"게스트 로그인":"운영 점검 로그인"), el("p", (guestEntry ? (mode==="dashboard"?"기관관리자 공간":"실습생 공간") : pages[mode].title) + " · 조회 전용", "pr-muted"), ...(guestEntry?[el("p","성과보고용 게스트는 실제 기록과 분리된 가상 자료만 열람할 수 있습니다. (2026.12.31.까지)","pr-note")]:[]), form);
       card.classList.add("pr-start");
       view.replaceChildren(card);
     }
@@ -112,6 +113,14 @@
       accessUserId = verified.data.user.id;
       accessIdentity = { login_id: identity.login_id, scope_name: identity.scope_name };
       accessLocked = false;
+      if(identity.login_id==="guest" && guestView){
+        const active = () => epoch === accessEpoch && accessIdentity?.login_id === "guest" && !accessLocked;
+        const logout = () => run(async()=>{const result=await db.auth.signOut({scope:"local"});if(result.error)throw new Error(offline);showLogin();});
+        const content=el("div");
+        view.replaceChildren(content);
+        await guestView.mount(content,{active,logout});
+        return;
+      }
       const heading = el("h1", pages[mode].title);
       heading.tabIndex = -1;
       const other = mode === "dashboard" ? "trainee" : "dashboard";
@@ -143,6 +152,7 @@
 
     function lockAccess() {
       accessLocked = true;
+      guestView?.clear?.();
       const retry = button("권한 다시 확인", () => run(checkObserverAccess, retry));
       view.replaceChildren(panel(
         el("h1", "운영 점검 권한 확인 필요"),
