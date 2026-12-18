@@ -25,3 +25,17 @@
 .bridge-part-choices .pr-field{display:flex;flex-direction:row-reverse;justify-content:flex-end;align-items:center;gap:9px}
 .bridge-part [hidden]{display:none!important}
 @media(max-width:640px){.bridge-part-settings{grid-template-columns:1fr}.bridge-part-toolbar{align-items:flex-start}.bridge-part-card{padding:12px}}
+
+.bridge-part-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.bridge-part-metric{padding:10px;background:#eef3f0;border-radius:10px;display:grid;gap:3px;min-width:0}
+.bridge-part-metric small{color:#4b635c}
+.bridge-part-metric strong{font-size:1.25rem;line-height:1.25}
+.bridge-part-bar-row{display:grid;gap:6px;padding:8px 0}
+.bridge-part-bar-track{height:10px;background:#e7eeea;border-radius:8px;overflow:hidden}
+.bridge-part-bar-fill{height:100%;background:#367d68;border-radius:8px}
+.bridge-part-target{border:1px solid #d2ddd8;border-radius:10px;padding:10px;display:grid;gap:8px;min-width:0}
+.bridge-part-target .bridge-part-choices{max-height:220px;overflow:auto;padding:4px}
+.bridge-part details{border:1px solid #d2ddd8;padding:10px;border-radius:10px}
+.bridge-part summary{cursor:pointer;font-weight:700;margin-bottom:8px}
+.bridge-part-option .pr-btn{flex:0 0 auto}
+@media(max-width:640px){.bridge-part-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.bridge-part-metric strong{font-size:1.15rem}}
