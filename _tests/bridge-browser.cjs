@@ -253,6 +253,7 @@ test("mobile browser loads guide routes and completes the demo and observer filt
         window.phase4ReadCalls.push(name);
         if(name==="practicum_board")return {data:board};
         if(name==="bridge_print_defaults"){if(args.p_settings!==null||args.p_expected!==null)throw Error("Unexpected print settings write");return {data:{settings:null,revision:null}};}
+        if(name==="bridge_operation_defaults"){if(args.p_settings!==null||args.p_expected!==null)throw Error("Unexpected defaults write");return {data:{settings:{starts:"09:00",ends:"18:00",break_minutes:60,delay_days:1,cutoff:"18:00"},revision:"fixture"}};}
         if(name==="practicum_attendance_report")return args.p_person==="synthetic-a"?
           {data:report}:{data:null,error:{message:"조회 오류"}};
         if(name==="practicum_closeout_list")return {data:null,error:{code:"PGRST202"}};
@@ -276,6 +277,13 @@ test("mobile browser loads guide routes and completes the demo and observer filt
     await fixtureVisible("검토대기 보고서");
     await fixtureVisible("재제출 · 2차");
     await fixtureVisible("장기대기");
+    await fixtureVisible("마감·검토 업무 알림");
+    await fixtureClick("72시간 이상 1건");
+    await fixtureVisible("검토대기 보고서");
+    await fixtureVisible("조회 일지·보고서 현황 CSV 저장");
+    await fixtureClick("기관 운영 기본설정");
+    await fixtureVisible("기관에 저장된 공통 기준입니다.");
+    assert.equal(await js("Array.from(document.querySelectorAll(\'#phase4-manager-fixture label\')).find(l=>l.textContent.includes(\'기본 휴게시간\')).querySelector(\'input\').value"),"60");
     await fixtureClick("실습 마감 확인");
     await fixtureVisible("출결·일지·보고서 교차점검");
     await fixtureVisible("전체 2명 · 기록 확인 필요 1명 · 현재 표시 2명");
@@ -308,7 +316,7 @@ test("mobile browser loads guide routes and completes the demo and observer filt
     await waitFor(()=>js("window.printed?.includes('기록 보완 필요')"),"failed check print");
     assert.equal((await js("window.printed")).includes("조회 자료 추가 경고 없음"),false);
     await js("window.dispatchEvent(new Event('afterprint'))");
-    assert.equal(await js("window.phase4ReadCalls.filter(n=>!['practicum_board','practicum_attendance_report','practicum_closeout_list','bridge_print_defaults'].includes(n)).length"),0);
+    assert.equal(await js("window.phase4ReadCalls.filter(n=>!['practicum_board','practicum_attendance_report','practicum_closeout_list','bridge_print_defaults','bridge_operation_defaults'].includes(n)).length"),0);
     assert.equal(await js("document.documentElement.scrollWidth > innerWidth"),false);
     // Account state workflow: only a disposable, in-memory RPC fixture; no hosted data.
     await js(`(() => {

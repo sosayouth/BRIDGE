@@ -712,5 +712,44 @@
     });
     return section;
   }
-  window.EorapPracticum = { labels, el, layout, button, decorateMenu, menuGroup, field, input, select, badge, panel, message, rpc, failureInfo, draftRecovery, reviewRecovery, loadQrCode, dateLabel, download, versionList, formatMinutes, diaryMinutes, printOptionsPanel, normalizePrintSettings, printDocument, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks, reviewQueue, cohortOverview, foundationOverview, aggregateCohort };
+
+  // Spreadsheet-safe CSV: never interpret a user-entered name or title as a formula.
+  function csvText(headers, rows) {
+    const cell=value=>{
+      let text=String(value??"");
+      if (/^[\s\u0000-\u001f\ufeff]*[=+\-@]/u.test(text)||/^[\t\r\n]/.test(text)) text="'"+text;
+      return '"'+text.replaceAll('"','""')+'"';
+    };
+    return "\ufeff"+[headers,...rows].map(row=>row.map(cell).join(",")).join("\r\n");
+  }
+  async function exportCohortCsv(db, cohort, kind, headers, rows, control) {
+    if (!rows.length) throw Error("다운로드할 조회 자료가 없습니다.");
+    if (!["roster","progress","attendance","closeout"].includes(kind)) throw Error("다운로드 종류를 확인하세요.");
+    const text=csvText(["기관","차수",...headers],rows.map(row=>[cohort.institution_id,cohort.name,...row]));
+    const result=await db.rpc("bridge_cohort_export",{p_cohort:cohort.id,p_kind:kind});
+    if(result.error)throw Error("다운로드 권한 또는 변경 기록을 확인하지 못했습니다.");
+    if(!control?.isConnected)return;
+    const blob=new Blob([text],{type:"text/csv;charset=utf-8"});
+    const url=URL.createObjectURL(blob),link=el("a");
+    link.href=url;link.download="BRIDGE-"+kind+"-"+taskCalendar.format(new Date())+".csv";
+    document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  async function operationDefaults(db, cohort, settings=null, expected=null) {
+    const result=await db.rpc("bridge_operation_defaults",{p_cohort:cohort.id,p_settings:settings,p_expected:expected});
+    if(result.error||!result.data)throw Error(result.error?.message||"기관 기본설정을 불러오지 못했습니다.");
+    return result.data;
+  }
+  const exportDate = value => {
+    if(!value)return "";
+    const date=new Date(value);if(!Number.isFinite(date.getTime()))return "확인 필요";
+    return new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(date);
+  };
+  function managerTasks(items,today,now=Date.now()) {
+    const tasks=traineeTasks(items,today,true,now);
+    const review=reviewQueue(items,now);
+    return {overdue:tasks.overdue.map(x=>x.item),soon:[...tasks.today,...tasks.soon].map(x=>x.item),
+      corrections:tasks.corrections.map(x=>x.item),unknown:tasks.unknown.map(x=>x.item),
+      review:review.entries.map(x=>x.item),long:review.entries.filter(x=>x.longWait).map(x=>x.item)};
+  }
+  window.EorapPracticum = { csvText, exportCohortCsv, operationDefaults, managerTasks, exportDate, labels, el, layout, button, decorateMenu, menuGroup, field, input, select, badge, panel, message, rpc, failureInfo, draftRecovery, reviewRecovery, loadQrCode, dateLabel, download, versionList, formatMinutes, diaryMinutes, printOptionsPanel, normalizePrintSettings, printDocument, printBundle, showPrint, practiceStandards, confirmedPractice, plannedPractice, traineeTasks, reviewQueue, cohortOverview, foundationOverview, aggregateCohort };
 })();

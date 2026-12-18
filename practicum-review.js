@@ -143,7 +143,7 @@
     const assignedDiaries = initialTask === "diaries";
     const state = {
       board: null, tab: initialTab, individual: initialLearner, printDefaults: null, printReady: false, learner: "", kind: assignedDiaries ? "diary" : "",
-      filter: assignedDiaries ? "submitted" : "", reviewOnly: assignedDiaries, page: 0,
+      filter: assignedDiaries ? "submitted" : "", reviewOnly: assignedDiaries, taskFilter:"", page: 0,
       link: null, issuingLink: false, changingAccess: false, accessRefreshRequired: false, calendarDates: "", rosterText: "", invitee: "",
       rosterMode: "direct", rosterProfile: null, profileRequest: null, rosterSearch: "", rosterStatus: "", closeoutFilter: "all", closeoutLearner: ""
     };
@@ -176,7 +176,7 @@
         if (attendance) daily.splice(1,0,["attendance","입실·퇴실 기록"]);
         daily.push(["access","실습생 등록·계정"]);
       }
-      const settings = state.board.can_manage ? [["prepare","실습 준비"],["calendar","실습일·일지 마감"],["reports","보고서 양식과 제출기한"],["print","기관 출력 설정"],["clone","차수 설정 복제"]] : [];
+      const settings = state.board.can_manage ? [["prepare","실습 준비"],["calendar","실습일·일지 마감"],["reports","보고서 양식과 제출기한"],["print","기관 출력 설정"],["defaults","기관 운영 기본설정"],["clone","차수 설정 복제"]] : [];
       const closing = state.board.can_manage ? [["closeout","실습 마감 확인"],["archive","중단·보관 자료"]] : [];
       const groups = [["일상 운영",daily],["준비·설정",settings],["종료·보관",closing]];
       const tabs = groups.flatMap(([,items])=>items);
@@ -189,6 +189,7 @@
         const controls=items.map(([key,title])=>{
           const item = button(title, () => {
             state.tab = key;
+            state.taskFilter="";
             state.link = null;
             state.rosterProfile = null;
             state.profileRequest = null;
@@ -203,7 +204,7 @@
         });
         if(ui.menuGroup)nav.append(ui.menuGroup(group,controls));else nav.append(...controls);
       }
-      const view = { overview, individual, progress, prepare, access, calendar, reports, closeout, archive, print: printDefaults, clone: cloneCohort,
+      const view = { overview, individual, progress, prepare, access, calendar, reports, closeout, archive, print: printDefaults, defaults: operationsDefaults, clone: cloneCohort,
         attendance: () => attendance.managerPanel({ db, cohort, table, roster: state.board.roster,
           institution: centers.find(([id]) => id === cohort.institution_id)?.[1], selection: attendanceSelection })
       }[state.tab];
@@ -218,7 +219,7 @@
       chooser.addEventListener("change",()=>{state.individual=chooser.value;render();heading.focus();});
       const records=items.filter(i=>i.person_id===person.id);
       const totals=confirmedPractice(records,today,cohort.target_hours*60);
-      const go=(tab,kind="",filter="")=>{Object.assign(state,{tab,learner:person.id,kind,filter,reviewOnly:false,page:0,invitee:person.id,closeoutLearner:person.id});render();heading.focus();};
+      const go=(tab,kind="",filter="")=>{Object.assign(state,{tab,learner:person.id,kind,filter,taskFilter:"",reviewOnly:false,page:0,invitee:person.id,closeoutLearner:person.id});render();heading.focus();};
       const metrics=[["확인 실습시간",formatMinutes(totals.minutes)+" / "+formatMinutes(totals.targetMinutes)],
         ["실습일지 제출",records.filter(i=>i.day&&i.version>0).length+" / "+records.filter(i=>i.day).length+"건"],
         ["보고서 제출",records.filter(i=>!i.day&&i.version>0).length+" / "+records.filter(i=>!i.day).length+"건"],
@@ -243,6 +244,35 @@
         record.day?record.day+" 일지":record.title,dateLabel(record.due_at),badge(rowStatus(record,today)),
         record.can_review&&record.work_id?button("열람",event=>run(()=>open(record.work_id,records.filter(i=>i.can_review&&i.work_id).map(i=>i.work_id)),event.currentTarget)):"—"]));
       return summary;
+    }
+    function operationsDefaults(){
+      const section=panel(el("h3","기관 운영 기본설정"),el("p","기관 공통 기준을 저장합니다. 기존 차수·입실 설정·제출기한은 자동 변경되지 않습니다. 각 차수 설정 화면에서 불러와 확인 후 저장하세요.","pr-muted"));
+      const form=el("form"),notice=el("p","설정을 조회하고 있습니다.","pr-muted");notice.setAttribute("role","status");
+      section.append(notice,form);
+      const load=async()=>{
+        const data=await ui.operationDefaults(db,cohort);
+        if(!section.isConnected)return;
+        const settings=data.settings||{starts:"09:00",ends:"18:00",break_minutes:60,delay_days:state.board.diary_deadline.delay_days,cutoff:state.board.diary_deadline.cutoff.slice(0,5)};
+        const start=input("time",settings.starts),end=input("time",settings.ends),rest=input("number",settings.break_minutes),delay=input("number",settings.delay_days),time=input("time",settings.cutoff);
+        for(const c of [start,end,rest,delay,time])c.required=true;
+        rest.min="0";rest.max="1439";rest.step="1";delay.min="0";delay.max="30";delay.step="1";
+        const submit=el("button","기관 기본설정 저장","pr-btn pr-primary");submit.type="submit";
+        form.replaceChildren(layout("pr-grid",field("기본 입실 (한국시간)",start),field("기본 퇴실 (한국시간)",end),field("기본 휴게시간 (분)",rest),field("일지 제출까지 (일)",delay),field("일지 마감 시각 (한국시간)",time)),submit);
+        notice.textContent=data.settings?"기관에 저장된 공통 기준입니다.":"아직 저장된 기준이 없습니다. 아래 예시값을 확인하고 저장하세요.";
+        form.onsubmit=event=>{
+          event.preventDefault();
+          run(async()=>{
+            const minutes=ui.diaryMinutes(start.value,end.value,rest.value);
+            if(!Number.isInteger(minutes)||minutes<=0||!Number.isInteger(delay.valueAsNumber)||delay.valueAsNumber<0||delay.valueAsNumber>30)throw Error("실습시간과 휴게시간, 일지 마감 일수를 확인하세요.");
+            if(!window.confirm("기관 공통 기준만 저장하시겠습니까? 기존 차수에는 자동 적용하지 않습니다."))return;
+            await ui.operationDefaults(db,cohort,{starts:start.value,ends:end.value,break_minutes:rest.valueAsNumber,delay_days:delay.valueAsNumber,cutoff:time.value},data.revision);
+            if(section.isConnected){await load();say("기관 운영 기본설정을 저장했습니다.");}
+          },submit);
+        };
+      };
+      // Start after mounting; an obsolete view must never receive the result.
+      queueMicrotask(()=>load().catch(error=>{if(section.isConnected)notice.textContent=error.message;}));
+      return section;
     }
     function printDefaults(){
       const section=panel(el("h3","기관 출력 기본설정"),el("p","같은 기관의 관리자에게 적용됩니다. 제출 내용이나 결재 권한에는 영향을 주지 않습니다.","pr-muted"));
@@ -366,7 +396,7 @@
       if (!data) return panel(el("p", "운영현황 조회 권한이 없습니다.", "pr-muted"));
       const pct = (n,d) => d > 0 ? (n/d*100).toFixed(1) + "%" : "—";
       const go = (tab, learner = "", filter = "") => {
-        Object.assign(state,{tab, learner, kind:"", filter, reviewOnly:false, page:0});
+        Object.assign(state,{tab, learner, kind:"", filter, taskFilter:"", reviewOnly:false, page:0});
         render();
         heading.focus();
       };
@@ -477,7 +507,7 @@
           shown, ({ person, totals, outstanding }) => [
             person.name, totals.days + "일", formatMinutes(totals.minutes), status(totals), outstanding + "건",
             layout("pr-row",button("일지·보고서 보기", () => {
-              Object.assign(state, { tab: "progress", learner: person.id, kind: "", filter: "", reviewOnly: false, page: 0 });
+              Object.assign(state, { tab: "progress", learner: person.id, kind: "", filter: "", taskFilter:"", reviewOnly: false, page: 0 });
               render();
               heading.focus();
             }),button("개인별 교차점검 선택",()=>{
@@ -490,6 +520,8 @@
       filterControl.addEventListener("change",()=>{state.closeoutFilter=filterControl.value;drawScope();});
       summary.append(field("마감 목록 표시 범위",filterControl),scopeNotice,
         el("p","수치·자료 기준 충족은 출결 교차점검, 종료 일정 또는 공식 이수·행정 처리 완료를 의미하지 않습니다.","pr-muted"),resultArea);
+      controls.append(button("마감 현황 CSV 저장",event=>run(()=>ui.exportCohortCsv(db,cohort,"closeout",
+        ["조회 기준일","실습생","확인 일수","확인 시간(분)","기준 점검","미완료 자료(건)"],scope().map(({person,totals,outstanding})=>[today,person.name,totals.days,totals.minutes,status(totals),outstanding]),event.currentTarget),event.currentTarget)));
       controls.append(button("마감 점검표 인쇄", event => run(() => {
         const institution = centers.find(([id]) => id === cohort.institution_id)?.[1] || cohort.institution_id;
         const shown=scope();
@@ -577,6 +609,7 @@
       [[student, "learner"], [kind, "kind"], [status, "filter"]].forEach(([control, key]) =>
         control.addEventListener("change", () => {
           state[key] = control.value;
+          if(key==="filter")state.taskFilter="";
           state.page = 0;
           render();
         }));
@@ -601,7 +634,9 @@
       ];
       const queue = reviewQueue(relevant);
       const queueByWork = new Map(queue.entries.map(entry => [entry.item.work_id, entry]));
-      const matching = relevant.filter(i => !state.filter || rowStatus(i, today) === state.filter);
+      const taskGroups=ui.managerTasks(relevant,today);
+      const taskMatches=state.taskFilter?new Set(taskGroups[state.taskFilter]||[]):null;
+      const matching = relevant.filter(i => (!state.filter || rowStatus(i, today) === state.filter)&&(!taskMatches||taskMatches.has(i)));
       if (state.filter === "submitted") {
         const rank = new Map(queue.entries.map((entry,index) => [entry.item.work_id,index]));
         matching.sort((a,b) => (rank.get(a.work_id) ?? Infinity) - (rank.get(b.work_id) ?? Infinity));
@@ -616,13 +651,20 @@
         mineLabel,
         layout("pr-grid", ...stats.map(([title, value]) =>
           layout("pr-stat", el("span", title), el("strong", value)))));
+      const taskFilter=select([["","전체 업무"],["overdue","제출기한 경과"],["soon","오늘·2일 이내 마감"],["corrections","보완 요청"],["review","내 검토 대기"],["long","72시간 이상 내 검토대기"],["unknown","기한 확인 필요"]],state.taskFilter);
+      taskFilter.addEventListener("change",()=>{state.taskFilter=taskFilter.value;state.filter="";state.page=0;render();});
+      content.append(panel(el("h4","마감·검토 업무 알림"),el("p","현재 실습생 및 종류 조회 범위입니다. 버튼을 선택하면 해당 업무의 목록만 표시됩니다.","pr-muted"),
+        layout("pr-row",...[[ "overdue","기한 경과"],["soon","오늘·2일 이내"],["corrections","보완 요청"],["review","내 검토 대기"],["long","72시간 이상"]].map(([key,label])=>button(label+" "+taskGroups[key].length+"건",()=>{state.taskFilter=key;state.filter="";state.page=0;render();},state.taskFilter===key))),
+        field("업무 구분",taskFilter)));
+      if(canManage)content.append(button("조회 일지·보고서 현황 CSV 저장",event=>run(()=>ui.exportCohortCsv(db,cohort,"progress",
+        ["실습생","일지·보고서","기한 (한국시간)","상태","최근 제출 (한국시간)","제출 버전"],matching.map(item=>[item.person_name,item.day?item.day+" 일지":item.title,ui.exportDate(item.due_at),names[rowStatus(item,today)]||rowStatus(item,today),ui.exportDate(item.submitted_at),item.version||0]),event.currentTarget),event.currentTarget)));
       const queueStats = [["검토 가능 대기", queue.total + "건"], ["72시간 이상 대기", queue.longWait + "건"],
         ["재제출", queue.resubmitted + "건"], ["대상 실습생", queue.learners + "명"]];
       const queuePanel = panel(el("h4", "나의 검토 업무"),
         el("p", "현재 실습생·종류 조회 조건 기준입니다. 대기기간은 최신 제출시각부터 계산하며, 72시간은 내부 점검용 안내 기준입니다.", "pr-muted"),
         layout("pr-grid", ...queueStats.map(([title,value]) => layout("pr-stat", el("span",title), el("strong",value)))),
         button("내 검토대기 전체 보기", () => {
-          Object.assign(state, {learner:"", kind:"", filter:"submitted", reviewOnly:true, page:0});
+          Object.assign(state, {learner:"", kind:"", filter:"submitted", reviewOnly:true, taskFilter:"", page:0});
           render();
           heading.focus();
         }, state.filter === "submitted" && state.reviewOnly && !state.learner && !state.kind));
@@ -937,6 +979,7 @@
         summary.append(filter);
       }
       const rosterBox = el("div");
+      let rosterExportRows=[];
       const refreshAccounts = button("가입 상태 새로고침", event => run(async () => {
         if (state.changingAccess || state.issuingLink) return;
         await fetchBoard();
@@ -947,7 +990,8 @@
       const rosterCount = el("p", null, "pr-muted");
       rosterCount.setAttribute("role", "status");
       content.append(layout("pr-grid", field("이름으로 검색", search), field("가입 상태", accounts)),
-        summary, layout("pr-row pr-between", rosterCount, refreshAccounts), rosterBox);
+        summary, layout("pr-row pr-between", rosterCount, refreshAccounts,
+          button("조회 명단 CSV 저장",event=>run(()=>ui.exportCohortCsv(db,cohort,"roster",["실습생","주·공동 지도자","가입 상태","실습 상태"],rosterExportRows.map(entry=>[entry.name,[entry.reviewer_name,...(entry.co_reviewers||[]).map(x=>x.label)].filter(Boolean).join(" · "),ui.labels[entry.account]||entry.account,entry.practice_status||""]),event.currentTarget),event.currentTarget))), rosterBox);
       search.addEventListener("input", drawRoster);
       accounts.addEventListener("change", drawRoster);
 
@@ -960,6 +1004,7 @@
         const match = search.value.trim().normalize().toLowerCase();
         const shown = roster.filter(entry => entry.name.normalize().toLowerCase().includes(match) &&
           (!accounts.value || entry.account === accounts.value));
+        rosterExportRows=shown;
         rosterCount.textContent = shown.length + "명 표시 · 전체 " + roster.length + "명";
         rosterBox.replaceChildren(shown.length ? table(["실습생", "가입 연락처", "지도자", "가입 상태", "관리"], shown, entry => {
           const actions = layout("pr-row", button("개인 관리",()=>{state.individual=entry.id;state.tab="individual";render();heading.focus();}),button("기본정보 수정", event => run(() => editProfile(entry), event.currentTarget)));
@@ -1299,7 +1344,10 @@
         say("일지 마감 기준을 저장했습니다. 이 차수에 등록된 실습일의 마감이 갱신됐습니다.");
       }, control));
       deadlineForm.append(layout("pr-grid", field("실습일로부터 며칠 뒤", delay),
-        field("일지 마감 시각 (한국시간)", time)), deadlineSubmit);
+        field("일지 마감 시각 (한국시간)", time)), button("기관 마감 기본값 불러오기",event=>run(async()=>{
+        const data=await ui.operationDefaults(db,cohort);if(!data.settings)throw Error("저장된 기관 공통 기준이 없습니다.");
+        if(!delay.isConnected)return;delay.value=data.settings.delay_days;time.value=data.settings.cutoff;say("기관 기준을 입력했습니다. 확인 후 마감 기준 저장을 선택하세요.");
+      },event.currentTarget)),deadlineSubmit);
 
       const plan = plannedPractice(days, cohort.target_hours * 60);
       const dayNote = "저장된 실습일 " + plan.days + "일 · 적용 목표 " + formatMinutes(plan.targetMinutes)

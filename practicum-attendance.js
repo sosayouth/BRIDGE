@@ -343,7 +343,12 @@
         }, save, notice);
       });
       form.append(layout("pr-grid", field("예정 입실 (한국시간)", start), field("예정 퇴실 (한국시간)", end),
-        field("기본 휴게시간 (분)", rest)), ...(isDefault ? [checkbox] : []), save);
+        field("기본 휴게시간 (분)", rest)), ...(isDefault ? [checkbox,button("기관 시간 기본값 불러오기",event=>run(async()=>{
+        const result=await window.EorapPracticum.operationDefaults(db,cohort);
+        if(!result.settings)throw Error("저장된 기관 공통 기준이 없습니다.");
+        if(!start.isConnected)return;start.value=result.settings.starts;end.value=result.settings.ends;rest.value=result.settings.break_minutes;
+        message(notice,"기관 기준을 입력했습니다. 확인 후 차수 입실·퇴실 설정을 저장하세요.");
+      },event.currentTarget,notice))] : []), save);
       return form;
     }
 
@@ -374,12 +379,14 @@
       const filter = select([["", "모든 기록"], ["needsReview", "확인 필요한 기록만 보기"],
         ["missing", "입실·퇴실 미기록"], ["corrections", "입실 기록 수정 요청"]], selection.task);
       const list = el("div");
+      let exportRows=[];
 
       function drawList() {
         selection.task = filter.value;
         const rows = data.rows.map(row => ({ ...row,
           status: markStatus(row, data.day, data.today, data.local_time, data.day_starts, data.day_ends)
         })).filter(row => !selection.task || row.status[selection.task]);
+        exportRows=rows;
         const captured = (actual, effective) => {
           if (actual === effective) return effective || "—";
           return layout("", el("strong", effective || "—"), el("small", "태그 기록 " + (actual || "—"), "pr-muted"));
@@ -406,7 +413,8 @@
       override.append(el("summary", "선택한 날짜의 예정 시각 변경"), scheduleForm(data.day));
       return panel(el("h3", "날짜별 입실·퇴실 기록"),
         layout("pr-grid", field("실습일", date), field("기록 상태", filter),
-          button("현황 새로고침", event => run(() => read(chosenDay), event.currentTarget, notice))),
+          button("현황 새로고침", event => run(() => read(chosenDay), event.currentTarget, notice)),
+          button("선택 날짜 출결 CSV 저장",event=>run(()=>window.EorapPracticum.exportCohortCsv(db,cohort,"attendance",["실습일","실습생","입실","퇴실","입실 기관","퇴실 기관","상태","인정시간(분)"],exportRows.map(row=>[chosenDay,row.name,row.start_time,row.end_time,row.checkin_institution,row.checkout_institution,row.status.label,row.minutes]),event.currentTarget),event.currentTarget,notice))),
         el("p", "예정 " + data.day_starts + "–" + data.day_ends + " · 기본 휴게 " + data.day_break_minutes + "분", "pr-muted"),
         override, list);
     }

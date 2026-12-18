@@ -135,8 +135,8 @@ test("client uses read-only attendance_report RPC, and does not introduce a comp
   const trainee=fs.readFileSync(path.join(root,"trainee.html"),"utf8");
   const attendance=fs.readFileSync(path.join(root,"practicum-attendance.js"),"utf8");
   assert.match(admin,/practicum-attendance-audit\.js\?v=2/);
-  assert.match(admin,/practicum-attendance\.js\?v=9/);
-  assert.match(trainee,/practicum-attendance\.js\?v=9/);
+  assert.match(admin,/practicum-attendance\.js\?v=10"/);
+  assert.match(trainee,/practicum-attendance\.js\?v=10"/);
   assert.match(admin,/practicum-ui\.js\?v=(?:1[1-9]|[2-9]\d+)"/);
   assert.match(trainee,/practicum-ui\.js\?v=(?:1[1-9]|[2-9]\d+)"/);
   assert.match(attendance,/출결·일지 불일치 점검/);
@@ -442,4 +442,33 @@ test("shared review recovery requires exact submitted version and current review
     assert.equal(reviewRecovery(changed,expected),"changed");
   for(const invalid of [{...row,id:"other"},{...row,version:1},{...row,can_review:"true"},null])
     assert.equal(reviewRecovery(invalid,expected),"invalid");
+});
+
+test("phase 3 CSV escapes formula candidates and quotes while retaining Korean text",()=>{
+  const ui=uiFixture();
+  assert.equal(ui.csvText(["이름","제목"],[["홍길동",'=1+1'],['  @SUM(1)','"보고서"'],[null,"일지\n내용"]]),
+    '\ufeff"이름","제목"\r\n"홍길동","\'=1+1"\r\n"\'  @SUM(1)","""보고서"""\r\n"","일지\n내용"');
+  assert.equal(ui.exportDate("2027-01-12T15:00:00Z"),"2027-01-13 00:00");
+});
+test("phase 3 task filtering uses actual deadlines and only assigned reviewer tasks",()=>{
+  const ui=uiFixture(),today="2027-01-12",now=Date.parse("2027-01-12T09:00:00+09:00");
+  const rows=[
+    {id:"overdue",status:"missing",due_at:"2027-01-11T18:00:00+09:00"},
+    {id:"soon",status:"draft",due_at:"2027-01-14T18:00:00+09:00"},
+    {id:"future",day:"2027-01-13",status:"missing",due_at:"2027-01-14T18:00:00+09:00"},
+    {id:"changes",status:"changes",due_at:"2027-01-11T18:00:00+09:00"},
+    {id:"assigned",status:"submitted",can_review:true,work_id:"w1",submitted_at:"2027-01-08T09:00:00+09:00"},
+    {id:"other",status:"submitted",can_review:false,work_id:"w2",submitted_at:"2027-01-08T09:00:00+09:00"}
+  ];
+  const groups=ui.managerTasks(rows,today,now),ids=g=>Array.from(g,x=>x.id);
+  assert.deepEqual(ids(groups.overdue),["overdue"]);assert.deepEqual(ids(groups.soon),["soon"]);
+  assert.deepEqual(ids(groups.corrections),["changes"]);assert.deepEqual(ids(groups.review),["assigned"]);assert.deepEqual(ids(groups.long),["assigned"]);
+});
+test("phase 3 export fails closed and refuses an empty selection before audit",async()=>{
+  const ui=uiFixture(),cohort={id:"fixture",institution_id:"center",name:"차수"};let calls=0;
+  const db={rpc:async(name,args)=>{calls++;assert.equal(name,"bridge_cohort_export");assert.equal(args.p_cohort,"fixture");return {error:{message:"denied"}};}};
+  await assert.rejects(ui.exportCohortCsv(db,cohort,"roster",["이름"],[],{isConnected:false}),/다운로드할/);
+  assert.equal(calls,0);
+  await assert.rejects(ui.exportCohortCsv(db,cohort,"roster",["이름"],[["가"]],{isConnected:false}),/권한/);
+  assert.equal(calls,1);
 });
