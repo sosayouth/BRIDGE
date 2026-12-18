@@ -1057,7 +1057,7 @@ test("reviewer assignment compares prior assignment and exposes scoped integrity
 
 test("R7 administrator and cohort menus preserve authorization gates and prioritize frequent tasks",()=>{
   const admin=read("admin.js"),review=read("practicum-review.js"),ui=read("practicum-ui.js");
-  assert.match(admin,/const operations=\[\["summary","운영 홈"\],\["cohorts","실습 운영"\],\["people","기관별 명단"\]\]/);
+  assert.match(admin,/const operations=\[\["summary","홈"\],\["cohorts","운영"\],\["people","명단"\]\]/);
   assert.match(admin,/if\(isGlobal\(\)&&state\.profile\.status==="active"\)operations\.push/);
   assert.match(admin,/if\(canManage\(\)\)system\.push\(\["staff"/);
   assert.match(admin,/if\(canSeeAudit\(\)\)system\.push\(\["audit"/);
@@ -1109,13 +1109,13 @@ test("multiple reviewers count workload per assigned guide but retain cohort tot
   assert.match(trainee,/\["shared", "공지·자료실"\]/);
   assert.match(trainee,/rpc\(db,"shared_list",\{p_org:null,p_person:person.id\}\)/);
   assert.match(trainee,/rpc\(db,"shared_file",\{p_org:null,p_person:person.id,p_id:post.id\}\)/);
-  assert.match(admin,/if\(canManage\(\)\)operations.push\(\["shared","공지·자료실 관리"\]\)/);
+  assert.match(admin,/if\(canManage\(\)\)operations.push\(\["shared","공지"\]\)/);
   assert.match(guide,/admin\.html#shared/);
  });
 
  test("global notices are visibly distinguished and require global administration",()=>{
  const admin=read("admin.js"),trainee=read("trainee.js");
- assert.match(admin,/\["foundation-overview","종합 현황"\]/);
+ assert.match(admin,/\["foundation-overview","현황"\]/);
  assert.match(admin,/if\(all&&!isGlobal\(\)\)/);
  assert.match(admin,/전체 기관 공지 등록/);
  assert.match(trainee,/post\.audience_all\?"\[전체 기관 공지\] "/);
