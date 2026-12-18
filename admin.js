@@ -207,7 +207,7 @@
       if(state.tab==="foundation-overview"){
         const region=el("div");box.append(region);foundationOverviewView(region);return;
       }
-      if(state.tab==="surveys"){const org=state.filter;const cohorts=org==="all"?[]:await query("cohorts","id,name,institution_id,created_at");if(state.tab==="surveys"&&state.filter===org)box.append(window.BridgeParticipation.staffSurvey(state.db,org,cohorts));return;}
+      if(state.tab==="surveys"){const org=state.filter;const cohorts=await query("cohorts","id,name,institution_id,created_at");const institutions=state.institutions.filter(i=>i.is_active&&i.id!=="foundation");if(state.tab==="surveys"&&state.filter===org)box.append(window.BridgeParticipation.staffSurvey(state.db,org,cohorts,institutions));return;}
       if(state.tab==="suggestions"){box.append(window.BridgeParticipation.suggestions(state.db,null,canManage()));return;}
       if(state.tab==="shared"){await sharedPostsView(box);return;}
       if(state.tab==="staff"){await staffView(box);return;}
