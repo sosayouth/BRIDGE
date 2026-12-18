@@ -6,7 +6,7 @@ const crypto=require("node:crypto");
 const path=require("node:path");
 const source=fs.readFileSync(path.join(__dirname,"..","bridge-participation.js"),"utf8");
 class Node{
- constructor(tag,text="",cls=""){this.tag=tag;this.textContent=text??"";this.className=cls;this.children=[];this.value="";this.events={};this.hidden=false;this.disabled=false;this.checked=false;this.attrs={};}
+ constructor(tag,text="",cls=""){this.tag=tag;this.textContent=text??"";this.className=cls;this.children=[];this.value="";this.events={};this.hidden=false;this.disabled=false;this.checked=false;this.attrs={};this.style={};}
  append(...nodes){for(const n of nodes){if(n.parent)n.remove();n.parent=this;this.children.push(n);}}
  prepend(n){if(n.parent)n.remove();n.parent=this;this.children.unshift(n);}
  remove(){if(this.parent){const i=this.parent.children.indexOf(this);if(i>=0)this.parent.children.splice(i,1);this.parent=null;}}
@@ -29,7 +29,7 @@ function find(n,p){const hit=nodes(n,p)[0];assert.ok(hit,"element missing");retu
 const btn=(n,t)=>find(n,x=>x.tag==="button"&&x.textContent===t);
 const label=(n,t)=>find(n,x=>x.tag==="label"&&x.textContent===t).children[0];
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-function context(db,capture){const window={EorapPracticum:{el,layout,button,field,input,select,panel:layout}};vm.runInNewContext(source,{window,crypto:crypto.webcrypto,confirm:()=>true,queueMicrotask, setTimeout,URL:capture?{createObjectURL(blob){capture(blob);return "blob:test";},revokeObjectURL(){}}:URL,Blob,console});return window.BridgeParticipation;}
+function context(db,capture){const window={EorapPracticum:{el,layout,button,field,input,select,panel:layout}};vm.runInNewContext(source,{window,crypto:crypto.webcrypto,confirm:()=>true,queueMicrotask, setTimeout,URL:capture?{createObjectURL(blob){capture(blob);return "blob:test";},revokeObjectURL(){}}:URL,Blob,TextEncoder,console});return window.BridgeParticipation;}
 test("builder can add, duplicate, reorder, preview and save reusable templates",async()=>{
  let payload;const db={rpc:async(fn,{p_action,p_data})=>{if(p_action==="staff_list")return {data:[]};if(p_action==="save_survey"){payload=p_data;return {data:{id:"survey"}};}throw Error(p_action);}};
  const bridge=context(db),root=bridge.staffSurvey(db,"sosa",[]);await flush();await btn(root,"새 설문 만들기").click();
@@ -64,4 +64,30 @@ test("mixed surveys disambiguate multiple rank columns and retain non-rank value
  const csv=await blob.text();
  assert.ok(csv.includes('"교육 - 1순위","교육 - 2순위","교육 - 3순위","분야","방문 - 1순위","방문 - 2순위","방문 - 3순위"'));
  assert.ok(csv.includes('"A","","","X → Y","C","B",""'));
+});
+
+test("rank preference uses percent; named survey assignment respects capacities and xlsx export",async()=>{
+ let blob;const q={id:"r",type:"rank",label:"선호도",options:["목공","디지털"],rank_max:2};
+ const surveys=[{id:"s",title:"배정",kind:"specialty",status:"closed",institution_id:"sosa",response_count:2,target_count:3,questions:[q]}];
+ const result={count:2,total:3,stats:[{id:"r",type:"rank",label:"선호도",answered:2,rank_max:2,counts:[{option:"목공",count:2,first:2,rank_counts:[2,0]},{option:"디지털",count:2,first:0,rank_counts:[0,2]}]}],responses:[{name:"A",institution:"sosa",submitted_at:"2026-12-18T09:00",answers:{r:["목공","디지털"]}},{name:"B",institution:"sosa",submitted_at:"2026-12-18T09:01",answers:{r:["목공","디지털"]}}],missing:[{name:"C",institution:"sosa"}]};
+ const db={rpc:async(fn,{p_action})=>{if(p_action==="staff_list")return {data:surveys};if(p_action==="results")return {data:result};throw Error(p_action);}};
+ const root=context(db,b=>blob=b).staffSurvey(db,"sosa",[]);await flush();await btn(root,"결과 조회·새로고침").click();
+ assert.ok(nodes(root,n=>n.textContent.includes("1순위 100%")).length>0);
+ const cap1=label(root,"목공"),cap2=label(root,"디지털");cap1.value="1";cap2.value="1";await btn(root,"배정안 생성").click();assert.ok(find(root,n=>n.textContent==="배정 2명 · 미배정 0명"));
+ const assigned=nodes(root,n=>n.tag==="label"&&n.textContent==="배정 프로그램").map(n=>n.children[0].value);assert.deepEqual(assigned,["목공","디지털"]);
+ await btn(root,"배정 명단 Excel 저장").click();assert.ok(blob);const bytes=Buffer.from(await blob.arrayBuffer());assert.equal(bytes.readUInt32LE(0),0x04034b50);assert.ok(bytes.includes(Buffer.from("xl/worksheets/sheet2.xml")));
+ await btn(root,"설문 결과 Excel 저장").click();const bytes2=Buffer.from(await blob.arrayBuffer());assert.ok(bytes2.includes(Buffer.from("xl/worksheets/sheet3.xml")));
+ if(process.env.BRIDGE_XLSX_QA)fs.writeFileSync(process.env.BRIDGE_XLSX_QA,bytes2);
+});
+test("anonymous results do not offer allocation or individual export",async()=>{
+ const s={id:"s",title:"익명",kind:"custom",status:"closed",anonymous:true,institution_id:"sosa",questions:[{id:"r",type:"rank",label:"순위",options:["A","B"]}]};
+ const db={rpc:async(fn,{p_action})=>({data:p_action==="staff_list"?[s]:{count:3,total:5,suppressed:true}})};
+ const root=context(db).staffSurvey(db,"sosa",[]);await flush();await btn(root,"결과 조회·새로고침").click();
+ assert.ok(nodes(root,n=>n.textContent.includes("5명 이상")).length>0);assert.equal(nodes(root,n=>n.tag==="button"&&n.textContent.includes("배정")).length,0);assert.equal(nodes(root,n=>n.tag==="button"&&n.textContent==="응답 CSV 저장").length,0);
+});
+test("multi institution and cohort targeting is submitted with selected checkboxes",async()=>{
+ let payload;const db={rpc:async(fn,{p_action,p_data})=>{if(p_action==="staff_list")return {data:[]};if(p_action==="save_survey"){payload=p_data;return {data:{id:"s"}};}throw Error(p_action);}};
+ const root=context(db).staffSurvey(db,"all",[{id:"c1",name:"1차",institution_id:"a"},{id:"c2",name:"2차",institution_id:"b"}],[{id:"a",name:"기관 A"},{id:"b",name:"기관 B"}]);await flush();await btn(root,"새 설문 만들기").click();
+ label(root,"기관 A").checked=true;label(root,"기관 B").checked=true;label(root,"기관 A · 1차").checked=true;label(root,"기관 B · 2차").checked=true;
+ await btn(root,"초안 저장").click();assert.ok(payload);assert.equal(JSON.stringify(payload.target_institutions),'["a","b"]');assert.equal(JSON.stringify(payload.target_cohorts),'["c1","c2"]');
 });
