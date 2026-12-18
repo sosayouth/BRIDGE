@@ -29,7 +29,7 @@ function find(n,p){const hit=nodes(n,p)[0];assert.ok(hit,"element missing");retu
 const btn=(n,t)=>find(n,x=>x.tag==="button"&&x.textContent===t);
 const label=(n,t)=>find(n,x=>x.tag==="label"&&x.textContent===t).children[0];
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-function context(db){const window={EorapPracticum:{el,layout,button,field,input,select,panel:layout}};vm.runInNewContext(source,{window,crypto:crypto.webcrypto,confirm:()=>true,queueMicrotask, setTimeout,URL,Blob,console});return window.BridgeParticipation;}
+function context(db,capture){const window={EorapPracticum:{el,layout,button,field,input,select,panel:layout}};vm.runInNewContext(source,{window,crypto:crypto.webcrypto,confirm:()=>true,queueMicrotask, setTimeout,URL:capture?{createObjectURL(blob){capture(blob);return "blob:test";},revokeObjectURL(){}}:URL,Blob,console});return window.BridgeParticipation;}
 test("builder can add, duplicate, reorder, preview and save reusable templates",async()=>{
  let payload;const db={rpc:async(fn,{p_action,p_data})=>{if(p_action==="staff_list")return {data:[]};if(p_action==="save_survey"){payload=p_data;return {data:{id:"survey"}};}throw Error(p_action);}};
  const bridge=context(db),root=bridge.staffSurvey(db,"sosa",[]);await flush();await btn(root,"새 설문 만들기").click();
@@ -44,4 +44,24 @@ test("builder can add, duplicate, reorder, preview and save reusable templates",
 test("student multi and scale control submit correct JSON; section omitted",async()=>{
  let payload;const db={rpc:async(fn,{p_action,p_data})=>{if(p_action==="student_list")return {data:[{id:"survey",title:"QA",kind:"custom",available:true,questions:[{id:"s",type:"section",label:"구역"},{id:"m",type:"multi",label:"복수",options:["A","B"],required:true},{id:"v",type:"scale",label:"척도",scale_max:7,required:true}]}]};if(p_action==="submit"){payload=p_data;return {data:{ok:true}};}throw Error(p_action);}};
  const root=context(db).studentSurvey(db,"person");await flush();label(root,"A").checked=true;const scale=find(root,n=>n.tag==="select");scale.value="7";await btn(root,"응답 제출").click();assert.ok(payload);assert.equal(JSON.stringify(payload.answers),JSON.stringify({m:["A"],v:7}));assert.ok(!("s" in payload.answers));
+});
+
+test("rank CSV expands all configured places into individual columns, including blanks",async()=>{
+ let blob;const q={id:"r",type:"rank",label:"특성화 선호도",rank_max:4,options:["A","B","C","D"]};
+ const surveys=[{id:"s",title:"선호도",kind:"specialty",status:"closed",institution_id:"sosa",questions:[q]}];
+ const db={rpc:async(fn,{p_action})=>{if(p_action==="staff_list")return {data:surveys};if(p_action==="results")return {data:{count:2,total:2,stats:[],responses:[{name:"응답1",institution:"sosa",submitted_at:"2026-12-18",answers:{r:["A","B","C","D"]}},{name:"응답2",institution:"sosa",submitted_at:"2026-12-18",answers:{r:["D","A"]}}]}};throw Error(p_action);}};
+ const root=context(db,b=>blob=b).staffSurvey(db,"sosa",[]);await flush();await btn(root,"결과 조회·새로고침").click();await btn(root,"응답 CSV 저장").click();
+ const csv=await blob.text();
+ assert.ok(csv.includes('"이름","기관","제출 시각","1순위","2순위","3순위","4순위"'));
+ assert.ok(csv.includes('"응답1","sosa","2026-12-18","A","B","C","D"'));
+ assert.ok(csv.includes('"응답2","sosa","2026-12-18","D","A","",""'));
+});
+test("mixed surveys disambiguate multiple rank columns and retain non-rank values",async()=>{
+ let blob;const q=(id,label)=>({id,type:"rank",label,options:["A","B","C"]});
+ const surveys=[{id:"s",title:"복합 조사",kind:"custom",status:"closed",institution_id:"sosa",questions:[q("r1","교육"),{id:"m",type:"multi",label:"분야",options:["X","Y"]},q("r2","방문")]}];
+ const db={rpc:async(fn,{p_action})=>{if(p_action==="staff_list")return {data:surveys};if(p_action==="results")return {data:{count:1,total:1,stats:[],responses:[{name:"응답1",institution:"sosa",submitted_at:"2026-12-18",answers:{r1:["A"],m:["X","Y"],r2:["C","B"]}}]}};throw Error(p_action);}};
+ const root=context(db,b=>blob=b).staffSurvey(db,"sosa",[]);await flush();await btn(root,"결과 조회·새로고침").click();await btn(root,"응답 CSV 저장").click();
+ const csv=await blob.text();
+ assert.ok(csv.includes('"교육 - 1순위","교육 - 2순위","교육 - 3순위","분야","방문 - 1순위","방문 - 2순위","방문 - 3순위"'));
+ assert.ok(csv.includes('"A","","","X → Y","C","B",""'));
 });
