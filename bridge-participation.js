@@ -46,6 +46,7 @@
       const headline=el("p",labels(kinds,s.kind)+" · "+(s.answered?"응답 완료":s.available?"참여 가능":"참여 기간 아님"));
       const section=card(el("h2",s.title),headline,el("p","마감: "+date(s.closes_at)));
       if(s.description)section.append(el("p",s.description,"bridge-part-text"));
+      if(s.allow_revision===false)section.append(el("p","이 설문은 제출 후 응답 수정이 제한됩니다."));
       if(s.anonymous)section.append(el("p","종료 후 5명 이상 참여하면 관리자는 응답자 정보 없이 문항별 결과와 자유 응답을 확인합니다. 이름, 연락처 등 본인이나 타인을 알아볼 수 있는 정보는 적지 마세요."));
       const fields=[];
       for(const q of s.questions){
@@ -68,11 +69,22 @@
     if(kind==="mid"||kind==="final")return ["실습 목표를 이해하고 있다.","청소년기관의 역할을 이해한다.","실습을 통해 현장 역량이 향상되었다.","실습 운영과 지원에 만족한다."].map(x=>q(x,"scale",[],true));
     return [q("")];
   };
-  function surveyEditor(root,db,org,cohorts,reload,existing,copySource){
+  function surveyEditor(root,db,org,cohorts,reload,existing,copySource,institutions=[]){
     const s=existing||copySource||{};const isCopy=!!copySource;
     const kind=select(kinds,s.kind||"ot"),title=input("text",isCopy?(s.title+" (복사)").slice(0,120):s.title||"");title.maxLength=120;
     const description=txt(s.description||"",2000);
-    const scope=select([["","전체 차수"],...cohorts.map(c=>[c.id,c.name])],!isCopy&&cohorts.some(c=>c.id===s.cohort_id)?s.cohort_id:"");
+    const selectedOrg=isCopy?[]:(s.target_institutions||[]);
+    const selectedRounds=isCopy?[]:(s.target_cohorts?.length?s.target_cohorts:s.cohort_id?[s.cohort_id]:[]);
+    const orgChoices=(org==="all"?institutions:[]).map(i=>[i,check(selectedOrg.includes(i.id))]);
+    const roundChoices=cohorts.map(c=>[c,check(selectedRounds.includes(c.id))]);
+    const orgList=layout("bridge-part-choices",...orgChoices.map(([i,c])=>field(i.name,c)));
+    const orgPanel=org==="all"?layout("bridge-part-target",el("h4","대상 기관"),el("p","선택하지 않으면 전체 기관"),orgList):layout("bridge-part-target",el("h4","대상 기관"),el("p",institutions.find(i=>i.id===org)?.name||org));
+    const roundRows=roundChoices.map(([c,b])=>[c,b,field((org==="all"?(institutions.find(i=>i.id===c.institution_id)?.name||c.institution_id)+" · ":"")+c.name,b)]);
+    const roundPanel=layout("bridge-part-target",el("h4","대상 차수"),el("p","선택하지 않으면 선택 기관의 전체 차수"),layout("bridge-part-choices",...roundRows.map(x=>x[2])));
+    const readOrgs=()=>orgChoices.filter(([,b])=>b.checked).map(([i])=>i.id);
+    function filterRounds(){const ids=readOrgs();for(const [c,b,row] of roundRows){row.hidden=ids.length>0&&!ids.includes(c.institution_id);if(row.hidden)b.checked=false;}}
+    orgChoices.forEach(([,b])=>b.addEventListener("change",filterRounds));filterRounds();
+    const revision=check(s.allow_revision!==false);
     const anonymous=check(s.anonymous),opens=dateInput(isCopy?null:s.opens_at),closes=dateInput(isCopy?null:s.closes_at);
     const questions=layout("bridge-part-stack");let entries=[];
     const status=errorLine(),preview=layout("bridge-part-stack");preview.hidden=true;
@@ -93,9 +105,11 @@
       const options=layout("bridge-part-stack"),optionInputs=[];
       function addOption(value=""){if(optionInputs.length>=30)return;const inp=input("text",value);inp.maxLength=100;
         const line=layout("bridge-part-option",inp);const item={inp,line};
-        line.append(button("삭제",()=>{const i=optionInputs.indexOf(item);if(i>=0)optionInputs.splice(i,1);line.remove();}));optionInputs.push(item);options.append(line);}
+        function moveOption(d){const i=optionInputs.indexOf(item),j=i+d;if(j<0||j>=optionInputs.length)return;[optionInputs[i],optionInputs[j]]=[optionInputs[j],optionInputs[i]];optionInputs.forEach(o=>options.append(o.line));}
+        line.append(button("↑",()=>moveOption(-1)),button("↓",()=>moveOption(1)),button("삭제",()=>{const i=optionInputs.indexOf(item);if(i>=0)optionInputs.splice(i,1);line.remove();}));optionInputs.push(item);options.append(line);}
       (q.options?.length?q.options:["",""]).forEach(addOption);
-      const optionPanel=layout("bridge-part-stack",el("h4","선택지"),options,button("선택지 추가",()=>addOption()));
+      const bulk=txt("",3000);bulk.placeholder="한 줄에 하나씩";
+      const optionPanel=layout("bridge-part-stack",el("h4","선택지"),options,button("선택지 추가",()=>addOption()),field("선택지 일괄 입력 (선택)",bulk),button("일괄 입력 적용",()=>{const values=bulk.value.split("\n").map(v=>v.trim()).filter(Boolean);if(values.length<2||values.length>30||new Set(values).size!==values.length||values.some(v=>v.length>100)){status.textContent="중복 없이 2~30개, 각 100자 이하로 입력하세요.";return;}if(!confirm("기존 선택지를 일괄 입력 내용으로 바꿀까요?"))return;optionInputs.splice(0);options.replaceChildren();values.forEach(addOption);bulk.value="";}));
       const scalePanel=layout("bridge-part-stack",field("척도 범위",scale),field("1점 설명",minLabel),field("최고점 설명",maxLabel));
       const rankPanel=field("최대 선택 순위",rank),requiredPanel=field("필수 응답",required);
       const number=el("strong",""),row=card();const entry={row,type,number,id:!duplicate&&q.id?q.id:randomId(),
@@ -119,11 +133,11 @@
     }
     function showPreview(){preview.hidden=false;preview.replaceChildren(card(el("h2","실습생 화면 미리보기"),el("h3",title.value||"설문 제목"),...(description.value?[el("p",description.value,"bridge-part-text")]:[]),el("p","이 화면은 미리보기이며 응답이 저장되지 않습니다."),...(anonymous.checked?[el("p","익명 설문 · 종료 후 5명 이상인 경우에만 결과 공개")]:[]),...readQuestions(false).map(q=>questionControl(q,undefined,false).node),button("미리보기 닫기",()=>{preview.hidden=true;})));preview.scrollIntoView({block:"nearest",behavior:"smooth"});}
     async function save(asTemplate=false,asNew=false){
-      const qs=readQuestions();await call(db,"save_survey",{id:asNew?null:existing?.id||null,institution:org,cohort:asTemplate?null:scope.value||null,title:title.value.trim(),description:description.value.trim(),kind:kind.value,anonymous:anonymous.checked,is_template:asTemplate,opens:asTemplate?null:iso(opens.value),closes:asTemplate?null:iso(closes.value),questions:qs});await reload();
+      const qs=readQuestions();await call(db,"save_survey",{id:asNew?null:existing?.id||null,institution:org,cohort:null,target_institutions:asTemplate?[]:readOrgs(),target_cohorts:asTemplate?[]:roundChoices.filter(([,b])=>b.checked).map(([c])=>c.id),allow_revision:revision.checked,title:title.value.trim(),description:description.value.trim(),kind:kind.value,anonymous:anonymous.checked,is_template:asTemplate,opens:asTemplate?null:iso(opens.value),closes:asTemplate?null:iso(closes.value),questions:qs});await reload();
     }
     const form=card(el("h2",existing?(s.is_template?"템플릿 수정":"설문 수정"):isCopy?"복사하여 새 설문 만들기":"새 설문 만들기"),
       field("설문 유형",kind),button("유형별 기본 문항 불러오기",()=>{if(confirm("현재 문항을 기본 문항으로 바꿀까요?"))reset();}),field("설문 제목",title),field("설문 안내 (목적·참여 방법)",description),
-      layout("bridge-part-settings",field("대상 차수",scope),field("익명 설문",anonymous),field("공개 시작 (한국시간)",opens),field("마감 (한국시간)",closes)),
+      layout("bridge-part-settings",orgPanel,roundPanel,field("익명 설문",anonymous),field("제출 후 응답 수정 허용",revision),field("공개 시작 (한국시간)",opens),field("마감 (한국시간)",closes)),
       el("h3","질문지 편집"),summary,questions,layout("bridge-part-actions",button("+ 문항 추가",()=>add(),true),button("+ 구역 추가",()=>add({label:"",type:"section",options:[],required:false}))),status,
       layout("bridge-part-actions",button("실습생 화면 미리보기",showPreview),action(status,existing?.is_template?"템플릿 저장":"초안 저장",()=>save(!!existing?.is_template),true),
         ...(existing?.is_template?[]:[action(status,"별도 템플릿으로 저장",()=>save(true,true))]),button("닫기",()=>{if(confirm("편집 화면을 닫을까요? 저장하지 않은 내용은 사라집니다."))root.replaceChildren();})),preview);
@@ -144,58 +158,168 @@
     return [["이름","기관","제출 시각",...columns.map(c=>c.header)],
       ...responses.map(entry=>[entry.name,entry.institution,entry.submitted_at,...columns.map(c=>c.read(entry.answers))])];
   }
+
+  function xml(v){return String(v??"").replace(/[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+  function zipStore(files){
+    const enc=new TextEncoder(),chunks=[],central=[];let offset=0,centralSize=0;
+    const crc=bytes=>{let c=0xffffffff;for(const b of bytes){c^=b;for(let n=0;n<8;n++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^0xffffffff)>>>0;};
+    const header=(n)=>{const b=new Uint8Array(n);return [b,new DataView(b.buffer)];};
+    for(const [name,content] of files){
+      const key=enc.encode(name),data=enc.encode(content),sum=crc(data);
+      const [local,l]=header(30);l.setUint32(0,0x04034b50,true);l.setUint16(4,20,true);l.setUint16(6,0x800,true);l.setUint32(14,sum,true);l.setUint32(18,data.length,true);l.setUint32(22,data.length,true);l.setUint16(26,key.length,true);
+      const [cent,c]=header(46);c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x800,true);c.setUint32(16,sum,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);c.setUint16(28,key.length,true);c.setUint32(42,offset,true);
+      chunks.push(local,key,data);central.push(cent,key);offset+=local.length+key.length+data.length;centralSize+=cent.length+key.length;
+    }
+    const [end,e]=header(22);e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,centralSize,true);e.setUint32(16,offset,true);
+    return new Blob([...chunks,...central,end],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  }
+  function xlsxBlob(sheets){
+    const NS="http://schemas.openxmlformats.org/spreadsheetml/2006/main",REL="http://schemas.openxmlformats.org/officeDocument/2006/relationships",PKG="http://schemas.openxmlformats.org/package/2006/relationships";
+    const decl='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    const files=[["[Content_Types].xml",decl+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join("")+'</Types>'],
+      ["_rels/.rels",decl+'<Relationships xmlns="'+PKG+'"><Relationship Id="rId1" Type="'+REL+'/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+      ["xl/workbook.xml",decl+'<workbook xmlns="'+NS+'" xmlns:r="'+REL+'"><sheets>'+sheets.map((s,i)=>'<sheet name="'+xml(s.name.slice(0,31))+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join("")+'</sheets></workbook>'],
+      ["xl/_rels/workbook.xml.rels",decl+'<Relationships xmlns="'+PKG+'">'+sheets.map((_,i)=>'<Relationship Id="rId'+(i+1)+'" Type="'+REL+'/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>').join("")+'</Relationships>']];
+    const column=i=>{let r="";for(i++;i>0;i=Math.floor((i-1)/26))r=String.fromCharCode(65+(i-1)%26)+r;return r;};
+    sheets.forEach((s,i)=>{let rows=s.rows.map((row,j)=>'<row r="'+(j+1)+'">'+row.map((v,k)=>{const ref=column(k)+(j+1);return typeof v==="number"&&Number.isFinite(v)?'<c r="'+ref+'"><v>'+v+'</v></c>':'<c r="'+ref+'" t="inlineStr"><is><t xml:space="preserve">'+xml(v)+'</t></is></c>';}).join("")+'</row>').join("");
+      files.push(["xl/worksheets/sheet"+(i+1)+".xml",decl+'<worksheet xmlns="'+NS+'"><sheetData>'+rows+'</sheetData></worksheet>']);});
+    return zipStore(files);
+  }
+  function xlsx(name,sheets){const url=URL.createObjectURL(xlsxBlob(sheets));const a=el("a");a.href=url;a.download=name+".xlsx";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  const percent=(n,d)=>Number(d)>0?Math.round(Number(n||0)/Number(d)*1000)/10:0;
+  function metric(label,n){return layout("bridge-part-metric",el("small",label),el("strong",String(n)));}
+  function surveyMetrics(count,total){return layout("bridge-part-metrics",metric("대상",total+"명"),metric("응답",count+"명"),metric("미응답",Math.max(0,total-count)+"명"),metric("응답률",percent(count,total)+"%"));}
+  function bar(label,n,d,detail=""){
+    const rate=percent(n,d),fill=el("div",null,"bridge-part-bar-fill");fill.style.width=Math.max(0,Math.min(rate,100))+"%";
+    return layout("bridge-part-bar-row",layout("bridge-part-toolbar",el("span",label),el("strong",n+"명 · "+rate+"%")),layout("bridge-part-bar-track",fill),...(detail?[el("small",detail)]:[]));
+  }
+
+  function allocationPanel(s,r){
+    const qopts=s.questions.filter(q=>q.type==="rank");
+    if(s.anonymous||!qopts.length)return null;
+    if(s.status!=="closed")return card(el("h3","프로그램 배정"),el("p","설문을 종료하면 배정안을 생성할 수 있습니다."));
+    const status=errorLine(),question=select(qopts.map(q=>[q.id,q.label]),qopts[0].id),caps=layout("bridge-part-target"),output=layout("bridge-part-stack");
+    let inputs=[];
+    function reset(){
+      output.replaceChildren();caps.replaceChildren(el("h4","프로그램별 정원"));
+      const q=qopts.find(q=>q.id===question.value);inputs=q.options.map(opt=>{const c=input("number","");c.min="0";c.max="10000";c.step="1";caps.append(field(opt,c));return [opt,c];});
+    }
+    question.addEventListener("change",reset);reset();
+    function generate(){
+      status.textContent="";
+      const q=qopts.find(q=>q.id===question.value);
+      const capacities=new Map(inputs.map(([opt,c])=>[opt,c.value===""?NaN:Number(c.value)]));
+      if([...capacities.values()].some(n=>!Number.isInteger(n)||n<0||n>10000)){status.textContent="모든 프로그램 정원을 0 이상의 정수로 입력하세요.";return;}
+      const rows=(r.responses||[]).map((e,i)=>({e,i,prefs:Array.isArray(e.answers?.[q.id])?e.answers[q.id]:[],assigned:""}));
+      rows.sort((a,b)=>String(a.e.submitted_at||"").localeCompare(String(b.e.submitted_at||""))||a.i-b.i);
+      const used=new Map([...capacities.keys()].map(x=>[x,0]));
+      for(let rank=0;rank<Math.min(q.rank_max||3,q.options.length);rank++)for(const row of rows){
+        const choice=row.prefs[rank];if(!row.assigned&&capacities.has(choice)&&used.get(choice)<capacities.get(choice)){row.assigned=choice;used.set(choice,used.get(choice)+1);}
+      }
+      const summary=layout("bridge-part-stack"),members=layout("bridge-part-stack"),summaryLine=el("p","");
+      function reportRows(){return [["이름","기관","배정 프로그램","배정 순위",...Array.from({length:Math.min(q.rank_max||3,q.options.length)},(_,i)=>(i+1)+"순위")],...rows.map(row=>[row.e.name,row.e.institution,row.assigned||"미배정",row.assigned?(row.prefs.indexOf(row.assigned)>=0?row.prefs.indexOf(row.assigned)+1:"수동 배정"):"",...Array.from({length:Math.min(q.rank_max||3,q.options.length)},(_,i)=>row.prefs[i]||"")])];}
+      function refresh(){summary.replaceChildren(...[...capacities].map(([p,c])=>el("p",p+" · "+used.get(p)+" / "+c+"명")));summaryLine.textContent="배정 "+rows.filter(x=>x.assigned).length+"명 · 미배정 "+rows.filter(x=>!x.assigned).length+"명";}
+      for(const row of rows){
+        const sel=select([["","미배정"],...q.options.map(x=>[x,x])],row.assigned);sel.addEventListener("change",()=>{
+          if(sel.value&&sel.value!==row.assigned&&used.get(sel.value)>=capacities.get(sel.value)){sel.value=row.assigned;status.textContent="해당 프로그램은 정원이 가득 찼습니다.";return;}
+          if(row.assigned)used.set(row.assigned,used.get(row.assigned)-1);row.assigned=sel.value;if(row.assigned)used.set(row.assigned,used.get(row.assigned)+1);status.textContent="";refresh();
+        });
+        members.append(card(el("h4",(row.e.name||"이름 미확인")+" · "+row.e.institution),el("p","선호: "+(row.prefs.join(" → ")||"미선택")),field("배정 프로그램",sel)));
+      }
+      refresh();output.replaceChildren(el("h4","배정 결과"),summaryLine,summary,members,layout("bridge-part-actions",button("배정 명단 Excel 저장",()=>xlsx("BRIDGE_프로그램배정",[{name:"배정 명단",rows:reportRows()},{name:"프로그램 정원",rows:[["프로그램","정원","배정 인원"],...[...capacities].map(([p,c])=>[p,c,used.get(p)])]}]),true),button("배정 명단 CSV 저장",()=>csv("BRIDGE_프로그램배정",reportRows()))));
+    }
+    return card(el("h3","프로그램 배정"),el("p","순위 우선으로 정원 내 배정합니다. 동일 순위의 경우 응답 제출 순서가 우선하며, 담당자가 수동으로 조정할 수 있습니다. 배정안은 현재 화면에서만 유지되므로 다운로드하세요."),field("배정 기준 문항",question),caps,button("배정안 생성",generate,true),status,output);
+  }
   function renderResults(root,s,r){
-    root.replaceChildren(el("h3","응답 현황"),el("p","응답 "+r.count+" / 대상 "+r.total+"명"));
-    if(r.suppressed){root.append(el("p","익명 설문은 종료 후 5명 이상 응답한 경우에만 결과를 표시합니다."));return;}
-    const rows=[["문항","선택","응답 수","1순위","평균"]];
+    root.replaceChildren(el("h3","응답 현황"),surveyMetrics(r.count||0,r.total||0));
+    if(r.suppressed){root.append(el("p","익명 설문은 종료 후 5명 이상 응답한 경우에만 문항별 결과를 표시합니다."));return;}
+    const maxRank=Math.max(0,...(r.stats||[]).map(q=>q.rank_max||0));
+    const rows=[["문항","선택","문항 응답자 수","선택 응답 수","선택 비율 (%)","평균",...Array.from({length:maxRank},(_,i)=>[(i+1)+"순위 수",(i+1)+"순위 비율 (%)"]).flat()]];
     const anonymousTexts=[["문항","자유 응답"]];
     for(const q of r.stats||[]){
-      const block=card(el("h4",q.label));
+      const denom=q.answered??r.count??0;
+      const block=card(el("h4",q.label),el("p","문항 응답 "+denom+"명 기준"));
       if(s.anonymous&&["text","short"].includes(q.type)){
         block.append(el("p","자유 응답 "+(q.texts||[]).length+"건"));
         for(const val of q.texts||[]){block.append(el("p",val,"bridge-part-text"));anonymousTexts.push([q.label,val]);}
       }
       if(q.average!=null)block.append(el("p","평균 "+q.average+" / "+(q.scale_max||5)+"점"));
-      for(const c of q.counts||[]){block.append(el("p",c.option+" · "+c.count+"명"+(q.type==="rank"?" (1순위 "+c.first+"명)":"")));rows.push([q.label,c.option,c.count,q.type==="rank"?c.first:"",q.average]);}
+      if(q.type==="rank")block.append(el("p","막대는 1순위 비율, 아래 수치는 순위별 비율입니다. 모든 비율은 해당 문항 응답자 수 기준입니다."));
+      if(q.type==="multi")block.append(el("p","복수 응답 항목의 선택 비율 합계는 100%를 넘을 수 있습니다."));
+      const counts=q.type==="rank"?[...(q.counts||[])].sort((a,b)=>(b.rank_counts?.[0]??b.first??0)-(a.rank_counts?.[0]??a.first??0)):q.counts||[];
+      for(const c of counts){
+        const rankCounts=c.rank_counts||[c.first||0];
+        const details=q.type==="rank"?rankCounts.map((n,i)=>(i+1)+"순위 "+percent(n,denom)+"%").join(" · ")+" · 전체 선택 "+percent(c.count,denom)+"%":"";
+        block.append(bar(String(c.option),q.type==="rank"?rankCounts[0]||0:c.count,denom,details));
+        rows.push([q.label,c.option,denom,c.count,percent(c.count,denom),q.average,...Array.from({length:maxRank},(_,i)=>q.type==="rank"&&i<rankCounts.length?[rankCounts[i],percent(rankCounts[i],denom)]:["",""]).flat()]);
+      }
       root.append(block);
     }
+    const sheets=[{name:"집계",rows}];
     root.append(button("집계 CSV 저장",()=>csv("BRIDGE_설문집계",rows)));
-    if(s.anonymous&&anonymousTexts.length>1)root.append(button("익명 자유 응답 CSV 저장",()=>csv("BRIDGE_익명자유응답",anonymousTexts)));
+    if(s.anonymous&&anonymousTexts.length>1){sheets.push({name:"익명 자유 응답",rows:anonymousTexts});root.append(button("익명 자유 응답 CSV 저장",()=>csv("BRIDGE_익명자유응답",anonymousTexts)));}
     if(!s.anonymous){
       const raw=responseCsvRows(s,r.responses||[]);
-      const keywords=new Map();
+      const keywords=new Map(),responseList=layout("bridge-part-stack");
       for(const entry of r.responses||[]){
         const c=card(el("h4",entry.name||"이름 미확인"));
         for(const q of s.questions.filter(q=>q.type!=="section")){const val=entry.answers?.[q.id];c.append(el("p",q.label+": "+(Array.isArray(val)?val.join(" → "):val??"미응답")));if(["text","short"].includes(q.type))for(const word of String(val||"").match(/[가-힣]{2,}|[a-zA-Z]{3,}/g)||[])keywords.set(word,(keywords.get(word)||0)+1);}
-        root.append(c);
+        responseList.append(c);
       }
-      if(keywords.size)root.prepend(el("p","반복 키워드: "+[...keywords].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([k,v])=>k+" "+v+"회").join(" · ")));
+      const responseDetails=el("details");responseDetails.append(el("summary","개별 응답 ("+(r.responses||[]).length+"명)"),responseList);root.append(responseDetails);
+      if(keywords.size)root.append(el("p","반복 키워드: "+[...keywords].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([k,v])=>k+" "+v+"회").join(" · ")));
+      const missing=[["이름","기관"],...(r.missing||[]).map(e=>[e.name,e.institution])];
+      const detail=el("details");detail.append(el("summary","미응답자 ("+(r.missing||[]).length+"명)"),...(r.missing||[]).map(e=>el("p",e.name+" · "+e.institution)));root.append(detail);
+      sheets.push({name:"응답",rows:raw},{name:"미응답",rows:missing});
       root.append(button("응답 CSV 저장",()=>csv("BRIDGE_설문응답",raw)));
+      const assignment=allocationPanel(s,r);if(assignment)root.append(assignment);
     }
+    root.append(button("설문 결과 Excel 저장",()=>xlsx("BRIDGE_설문결과",sheets),true));
   }
-  function staffSurvey(db,org,cohorts){
+  function staffSurvey(db,org,cohorts,institutions=[]){
     const root=layout("bridge-part"),status=errorLine(),editor=layout("bridge-part-stack"),list=layout("bridge-part-stack");
-    const begin=(s,copy=false)=>{if(editor.children.length&&!confirm("현재 편집을 닫고 새 화면을 열까요? 저장하지 않은 내용은 사라집니다."))return;surveyEditor(editor,db,org,cohorts,reload,copy?null:s,copy?s:null);editor.scrollIntoView({block:"start",behavior:"smooth"});};
-    root.append(el("h2","교육·설문·평가"),el("p","조회 기관에 설문을 생성합니다. 전체 기관 선택 시 모든 기관에 적용됩니다."),button("새 설문 만들기",()=>begin(null),true),status,editor,list);
-    async function reload(){editor.replaceChildren();list.replaceChildren();const rows=await call(db,"staff_list")||[];
-      const relevant=rows.filter(s=>org==="all"?s.institution_id==null:s.institution_id===org);
+    const search=input("search",""),filter=select([["all","전체 (보관·휴지통 제외)"],["draft","초안"],["published","게시"],["closed","종료"],["templates","템플릿"],["archive","보관함"],["trash","휴지통"]],"all");search.placeholder="설문 제목 검색";
+    let data=[];
+    const begin=(s,copy=false)=>{if(editor.children.length&&!confirm("현재 편집을 닫고 새 화면을 열까요? 저장하지 않은 내용은 사라집니다."))return;surveyEditor(editor,db,org,cohorts,reload,copy?null:s,copy?s:null,institutions);editor.scrollIntoView({block:"start",behavior:"smooth"});};
+    const targetName=s=>{const orgText=s.institution_id?institutions.find(i=>i.id===s.institution_id)?.name||s.institution_id:s.target_institutions?.length?s.target_institutions.map(id=>institutions.find(i=>i.id===id)?.name||id).join(", "):"전체 기관";const ids=s.target_cohorts?.length?s.target_cohorts:s.cohort_id?[s.cohort_id]:[];return orgText+" · "+(ids.length?ids.map(id=>cohorts.find(c=>c.id===id)?.name||id).join(", "):"전체 차수");};
+    root.append(el("h2","교육·설문·평가"),el("p",org==="all"?"전체 또는 선택한 여러 기관·차수에 설문을 배포합니다.":"현재 기관의 전체 또는 선택한 여러 차수에 배포합니다."),button("새 설문 만들기",()=>begin(null),true),status,editor,layout("bridge-part-settings",field("제목 검색",search),field("상태",filter)),list);
+    function draw(){
+      list.replaceChildren();
+      const selected=filter.value,keyword=search.value.trim().toLowerCase();
+      const rows=data.filter(s=>{
+        if(keyword&&!s.title.toLowerCase().includes(keyword))return false;
+        if(selected==="trash")return !!s.deleted_at;
+        if(selected==="archive")return !!s.archived_at&&!s.deleted_at;
+        if(s.deleted_at||s.archived_at)return false;
+        if(selected==="templates")return !!s.is_template;
+        if(selected==="all")return true;
+        return !s.is_template&&s.status===selected;
+      });
       for(const template of [false,true]){
-        const group=relevant.filter(s=>!!s.is_template===template);
-        if(template)list.append(el("h3","저장된 템플릿"));else list.append(el("h3","설문 목록"));
-        if(!group.length)list.append(el("p",template?"저장된 템플릿이 없습니다.":"등록된 설문이 없습니다."));
+        const group=rows.filter(s=>!!s.is_template===template);if(!group.length)continue;
+        list.append(el("h3",template?"저장된 템플릿":"설문 목록"));
         for(const s of group){
           const result=layout("bridge-part-stack"),info=errorLine();
-          const c=card(el("h3",s.title),el("p",labels(kinds,s.kind)+" · "+(template?"템플릿":({draft:"초안",published:"게시",closed:"종료"}[s.status]))+" · "+(s.anonymous?"익명 설문":"기명 응답")+" · 문항 "+s.questions.filter(q=>q.type!=="section").length+"개"),...(!template?[el("p","마감: "+date(s.closes_at))]:[]),info);
-          const buttons=layout("bridge-part-actions",button(template?"이 템플릿으로 새 설문":"설문 복사",()=>begin(s,true)));
-          if(s.status==="draft")buttons.append(button("수정",()=>begin(s)));
-          if(!template&&s.status==="draft")buttons.append(action(info,"게시",async()=>{if(confirm("실습생에게 이 설문을 게시할까요?")){await call(db,"publish",{id:s.id});await reload();}},true));
-          if(!template&&s.status==="published")buttons.append(action(info,"종료",async()=>{if(confirm("응답 기간을 종료할까요?")){await call(db,"close",{id:s.id});await reload();}}));
-          if(!template)buttons.append(action(info,"결과 조회·새로고침",async()=>renderResults(result,s,await call(db,"results",{id:s.id}))));
+          const statusText=s.deleted_at?"휴지통":s.archived_at?"보관":template?"템플릿":({draft:"초안",published:"게시",closed:"종료"}[s.status]);
+          const c=card(el("h3",s.title),el("p",labels(kinds,s.kind)+" · "+statusText+" · "+(s.anonymous?"익명 설문":"기명 응답")+" · 문항 "+s.questions.filter(q=>q.type!=="section").length+"개"),el("p","대상: "+targetName(s)),...(!template?[el("p","마감: "+date(s.closes_at)),surveyMetrics(s.response_count||0,s.target_count||0)]:[]),info);
+          const buttons=layout("bridge-part-actions");
+          const run=(label,act,prompt,primary=false)=>action(info,label,async()=>{if(editor.children.length&&!confirm("편집 중인 내용이 있습니다. 저장하지 않고 진행할까요?"))return;if(!confirm(prompt))return;await call(db,act,{id:s.id});await reload();},primary);
+          if(s.deleted_at)buttons.append(run("복구","restore_draft","이 초안을 복구할까요?"));
+          else{
+            buttons.append(button(template?"이 템플릿으로 새 설문":"설문 복사",()=>begin(s,true)));
+            if(s.status==="draft"){buttons.append(button("수정",()=>begin(s)),run("휴지통","delete_draft","응답이 없는 초안을 휴지통으로 이동할까요?"));}
+            if(!template&&s.status==="draft")buttons.append(run("게시","publish","실습생에게 이 설문을 게시할까요?",true));
+            if(!template&&s.status==="published")buttons.append(run("종료","close","응답 기간을 종료할까요?"));
+            if(!template&&s.status==="closed")buttons.append(s.archived_at?run("보관 해제","unarchive","보관을 해제할까요?"):run("보관","archive","종료된 설문을 보관할까요?"));
+            if(!template)buttons.append(action(info,"결과 조회·새로고침",async()=>renderResults(result,s,await call(db,"results",{id:s.id}))));
+          }
           c.append(buttons,result);list.append(c);
         }
       }
+      if(!list.children.length)list.append(el("p","조건에 맞는 설문이 없습니다."));
     }
-    queueMicrotask(()=>reload().catch(e=>status.textContent=e.message));return root;
+    async function reload(){editor.replaceChildren();const rows=await call(db,"staff_list")||[];data=rows.filter(s=>org==="all"?s.institution_id==null:s.institution_id===org);draw();}
+    search.addEventListener("input",draw);filter.addEventListener("change",draw);queueMicrotask(()=>reload().catch(e=>status.textContent=e.message));return root;
   }
   function suggestions(db,person,manage=false){
     const root=layout("bridge-part");const info=errorLine(),category=select(categories,"idea"),title=input("text"),body=txt("",3000),list=layout("bridge-part-stack");title.maxLength=120;
