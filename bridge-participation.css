@@ -39,3 +39,9 @@
 .bridge-part summary{cursor:pointer;font-weight:700;margin-bottom:8px}
 .bridge-part-option .pr-btn{flex:0 0 auto}
 @media(max-width:640px){.bridge-part-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.bridge-part-metric strong{font-size:1.15rem}}
+
+.bridge-part-table-wrap{max-width:100%;overflow:auto;border:1px solid #d4dfe6;border-radius:10px}
+.bridge-part-table{border-collapse:collapse;width:100%;font-size:.9rem;min-width:460px}
+.bridge-part-table th,.bridge-part-table td{padding:9px 10px;text-align:left;border-bottom:1px solid #d4dfe6;overflow-wrap:anywhere}
+.bridge-part-table th{background:#eaf2f8;color:#29475d;white-space:nowrap}
+.bridge-part-table tr:last-child td{border-bottom:0}
