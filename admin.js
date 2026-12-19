@@ -833,7 +833,7 @@
     if(!canManage())return;
     const allowAdd=canInviteStaff();
     toolbar(box,"직원 계정 추가 및 수정",allowAdd?openStaffInvite:null,"직원 계정 추가");
-    box.append(el("p","최고관리자와 기관관리자는 업무용 이메일로 직원을 초대할 수 있습니다. 기관관리자의 신규 직원은 소속기관의 승인대기 실습지도자로 등록됩니다. 직원 본인의 이메일 확인 이후 활성으로 승인하세요.","muted"));
+    box.append(el("p","최고관리자와 기관관리자는 업무용 이메일로 직원을 초대할 수 있습니다. 기관관리자의 신규 직원은 소속기관의 승인대기 실습지도자로 등록됩니다. 직원 본인의 이메일 확인 이후 활성으로 승인하세요. 미인증 계정은 인증메일 재발송, 인증 완료 계정은 비밀번호 재설정 메일을 요청할 수 있습니다.","muted"));
     let req=state.db.from("staff_profiles").select("user_id,email,display_name,role,status,institution_id,created_at").order("created_at",{ascending:false}).limit(500);
     if(state.profile.role==="institution_admin")req=req.eq("institution_id",state.profile.institution_id);
     const result=await req;if(result.error)throw result.error;state.rows=result.data||[];
@@ -864,7 +864,7 @@
       list.replaceChildren();
       table(list,["직원 계정","기관","역할","이메일 인증","상태","관리"],shown,p=>
         [p.display_name? p.display_name+" / "+p.email:p.email,centerName(p.institution_id),roles[p.role],label(p),statuses[p.status],
-        p.user_id===state.user.id?"본인 계정":canModifyStaff(p)?staffActions(p):"수정 권한 없음"]);
+        p.user_id===state.user.id?"본인 계정":canModifyStaff(p)?staffActions(p,verified.get(p.user_id)):"수정 권한 없음"]);
     }
     search.querySelector("input").addEventListener("input",draw);
     for(const wrap of [institution,role,status,auth])wrap.querySelector("select").addEventListener("change",draw);
@@ -1022,8 +1022,28 @@
     };
     dialog.showModal();
   }
-  function staffActions(p){
+  function staffActions(p,verified){
     const row=actions(()=>openEditor("staff",p));
+    if(!state.guest&&canInviteStaff()&&canModifyStaff(p)){
+      const action=p.status==="pending"&&verified===false?"resend":verified===true&&["pending","active"].includes(p.status)?"recover":null;
+      if(action){
+        const label=action==="resend"?"인증메일 재발송":"비밀번호 재설정 메일";
+        const send=button(label,async()=>{
+          if(send.disabled||!canInviteStaff()||!canModifyStaff(p)||!window.confirm(p.email+" 주소로 "+label+"을 요청하시겠습니까?"))return;
+          const actor=state.profile;send.disabled=true;
+          try{
+            const result=await state.db.functions.invoke("practicum-staff-invite",{body:{action,user_id:p.user_id}});
+            if(accessLocked||state.profile!==actor)return;
+            if(result.error||result.data?.requested!==true){
+              let detail="";try{detail=(await result.error?.context?.json?.())?.error||"";}catch{}
+              if(!accessLocked&&state.profile===actor)message(detail||"메일 요청 결과를 확인하지 못했습니다. 직원 목록과 수신함을 확인하세요.",true);
+            }else message("메일 발송 요청을 완료했습니다. 받은편지함 및 스팸함을 확인해 주세요. 실제 수신 여부는 직원 확인이 필요합니다.");
+          }catch{if(!accessLocked&&state.profile===actor)message("메일 발송 요청 결과를 확인하지 못했습니다.",true);}
+          finally{send.disabled=false;}
+        });
+        row.append(send);
+      }
+    }
     if(["active","rejected"].includes(p.status))row.append(button(p.status==="active"?"사용 중지":"사용 재개",async()=>{
       if(!canModifyStaff(p)||!window.confirm(p.status==="active"?"직원 계정 접근을 중지하시겠습니까?":"직원 계정을 다시 활성화하시겠습니까?"))return;
       try{const r=await state.db.rpc("manage_staff",{p_user_id:p.user_id,p_institution_id:p.institution_id||null,p_role:p.role,p_status:p.status==="active"?"rejected":"active"});if(r.error)throw r.error;await load();message("직원 계정 상태를 변경했습니다.");}catch(e){message(e.message||"계정 변경 실패",true);}
@@ -1072,7 +1092,7 @@
         }
         dialog.close();
         await load();
-        if(!accessLocked&&state.profile===actor)message(actor.role==="institution_admin"?"직원 초대를 완료했습니다. 소속기관 실습지도자 승인대기 상태를 확인하세요.":"직원 초대 요청을 완료했습니다. 해당 계정의 수정에서 기관과 역할을 지정하세요.");
+        if(!accessLocked&&state.profile===actor)message(actor.role==="institution_admin"?"직원 초대메일 발송 요청을 완료했습니다. 수신함·스팸함을 확인하고 소속기관 실습지도자 승인대기 상태를 확인하세요.":"직원 초대메일 발송 요청을 완료했습니다. 수신함·스팸함 확인 후 해당 계정의 수정에서 기관과 역할을 지정하세요.");
       }catch{
         if(!accessLocked&&state.profile===actor&&dialog.open&&save.isConnected)error.textContent="처리 결과가 불명확합니다. 재전송 전에 직원 목록을 먼저 확인하세요.";
       }finally{save.disabled=false;}

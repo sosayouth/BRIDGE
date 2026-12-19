@@ -12,6 +12,12 @@ const reply=(status,body)=>new Response(JSON.stringify(body),{status,headers:{..
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const emailPattern=/^[a-z0-9][a-z0-9._+%-]{0,63}@bwyf\.or\.kr$/;
 const limit=()=>reply(429,{error:"요청이 많습니다. 잠시 후 직원 목록을 먼저 확인하세요."});
+async function mailError(response){
+  if(response.status===429)return reply(429,{error:"메일 발송 한도에 도달했습니다. 잠시 후 다시 시도하세요."});
+  let code="";try{const data=await response.json();code=data.error_code||data.code||"";}catch{}
+  if(code==="email_address_not_authorized")return reply(503,{error:"메일 서버에서 이 주소의 발송을 허용하지 않습니다. BRIDGE 전용 SMTP 설정을 확인하세요."});
+  return reply(503,{error:"메일 발송 요청 실패 또는 결과 불명확. 직원 목록과 수신함을 먼저 확인하세요."});
+}
 Deno.serve(async request=>{
   const from=request.headers.get("origin");
   if(from&&from!==origin)return reply(403,{error:"허용되지 않은 접속 주소입니다."});
@@ -25,7 +31,9 @@ Deno.serve(async request=>{
     const body=await request.json();
     const email=typeof body?.email==="string"?body.email.trim().toLowerCase():"";
     const name=typeof body?.name==="string"?body.name.trim():"";
-    if(!emailPattern.test(email)||name.length>80||Object.keys(body||{}).some(k=>!["email","name"].includes(k)))
+    const action=body?.action||"invite";
+    const resend=["resend","recover"].includes(action);
+    if(!["invite","resend","recover"].includes(action)|| (resend ? (!uuid.test(body?.user_id||"")||Object.keys(body||{}).some(k=>!["action","user_id"].includes(k))) : (!emailPattern.test(email)||name.length>80||Object.keys(body||{}).some(k=>!["email","name","action"].includes(k)))))
       return reply(400,{error:"기관 업무용 이메일과 이름을 확인하세요."});
     const userHeaders={apikey:anon,authorization,"content-type":"application/json"};
     const auth=await fetch(api+"/auth/v1/user",{headers:userHeaders});
@@ -48,6 +56,37 @@ Deno.serve(async request=>{
     const key=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if(!key)return reply(503,{error:"초대 서버 설정을 확인하세요."});
     const serviceHeaders={apikey:key,authorization:"Bearer "+key,"content-type":"application/json"};
+    if(resend){
+      const id=body.user_id;
+      if(id===actor.id)return reply(403,{error:"본인 계정은 직접 인증·재설정 메뉴를 이용하세요."});
+      const url=new URL(api+"/rest/v1/staff_profiles");
+      url.search=new URLSearchParams({select:"user_id,email,role,status,institution_id",user_id:"eq."+id,limit:"2"});
+      const found=await fetch(url.href,{headers:userHeaders});
+      if(!found.ok)return reply(403,{error:"직원 계정 관리 권한을 확인하세요."});
+      const rows=await found.json(),target=Array.isArray(rows)&&rows.length===1?rows[0]:null;
+      if(!target||target.user_id!==id||!emailPattern.test(target.email||"")||
+        (scoped&&(target.institution_id!==profile.institution_id||!["instructor","viewer"].includes(target.role)))||
+        (action==="resend"?target.status!=="pending":!["pending","active"].includes(target.status)))
+        return reply(403,{error:"메일 발송 대상과 관리 권한을 확인하세요."});
+      const user=await fetch(api+"/auth/v1/admin/users/"+id,{headers:serviceHeaders});
+      if(!user.ok)return reply(503,{error:"대상 이메일 인증 상태를 확인할 수 없습니다."});
+      const current=await user.json();
+      if(current?.id!==id||String(current.email||"").toLowerCase()!==target.email||
+        (action==="resend"?!!current.email_confirmed_at:!current.email_confirmed_at))
+        return reply(409,{error:"이메일 인증 상태가 변경되었습니다. 직원 목록을 새로고침하세요."});
+      const endpoint=action==="recover"?"recover":current.invited_at?"invite":"resend";
+      const mail=new URL(api+"/auth/v1/"+endpoint);
+      mail.searchParams.set("redirect_to",page);
+      const payload=endpoint==="resend"?{email:target.email,type:"signup"}:{email:target.email};
+      const sent=await fetch(mail.href,{method:"POST",headers:endpoint==="invite"?serviceHeaders:{apikey:anon,"content-type":"application/json"},body:JSON.stringify(payload)});
+      if(!sent.ok)return mailError(sent);
+      if(endpoint==="invite"){
+        const value=await sent.json(),account=value?.user||value;
+        if(account?.id!==id||String(account.email||"").toLowerCase()!==target.email)
+          return reply(502,{error:"재발송 결과를 확인할 수 없습니다. 직원 목록을 확인하세요."});
+      }
+      return reply(200,{requested:true,action});
+    }
     const targetUrl=new URL(api+"/rest/v1/staff_profiles");
     targetUrl.search=new URLSearchParams({select:"user_id",email:"eq."+email,limit:"1"});
     const existing=await fetch(targetUrl.href,{headers:scoped?serviceHeaders:userHeaders});
@@ -61,7 +100,7 @@ Deno.serve(async request=>{
     const sent=await fetch(invite.href,{method:"POST",headers:{apikey:key,authorization:"Bearer "+key,"content-type":"application/json"},
       body:JSON.stringify({email,data:{full_name:name}})});
     if(sent.status===429)return limit();
-    if(!sent.ok)return reply(409,{error:"초대 결과를 확인하지 못했습니다. 직원 목록을 먼저 확인하고 담당자에게 문의하세요."});
+    if(!sent.ok)return mailError(sent);
     const value=await sent.json();
     const account=value?.user||value;
     if(!uuid.test(account?.id||"")||String(account.email||"").toLowerCase()!==email)

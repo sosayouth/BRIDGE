@@ -134,3 +134,44 @@ test("phase 1/2 usability keeps scoped APIs, adds controls and uses server defau
   assert.match(sql,/not cancelled/);
   assert.doesNotMatch(sql,/insert into (?:auth\.users|public\.people|private\.practicum_members|private\.practicum_work|private\.practicum_attendance)\b/i);
 });
+
+test("pending invited staff can receive a new invite without reassigning or activating the account",async()=>{
+  const profile=[{user_id:actor,role:"institution_admin",status:"active",institution_id:"sosa"}];
+  const row={user_id:target,email,role:"instructor",status:"pending",institution_id:"sosa"};
+  const h=harness([ok[0],profile,[row],{id:target,email,invited_at:"2026-12-17T01:00:00Z"},{id:target,email}]);
+  const r=await h.post({action:"resend",user_id:target});
+  assert.equal(r.status,200);assert.deepEqual(await r.json(),{requested:true,action:"resend"});
+  assert.equal(h.calls.length,5);assert.equal(new URL(h.calls[4].url).pathname,"/auth/v1/invite");
+  assert.deepEqual(JSON.parse(h.calls[4].init.body),{email});
+  assert.equal(h.calls[4].init.headers.authorization,"Bearer mock-private");
+});
+test("unconfirmed signup resends confirmation; confirmed accounts receive recovery, never a new invitation",async()=>{
+  const row={user_id:target,email,role:"instructor",status:"pending",institution_id:"sosa"};
+  for(const [action,auth,endpoint,payload] of [
+    ["resend",{id:target,email},"resend",{email,type:"signup"}],
+    ["recover",{id:target,email,email_confirmed_at:"2026-12-17T00:00:00Z"},"recover",{email}]
+  ]){
+    const h=harness([ok[0],ok[1],[row],auth,{}]);
+    assert.equal((await h.post({action,user_id:target})).status,200);
+    assert.equal(new URL(h.calls[4].url).pathname,"/auth/v1/"+endpoint);
+    assert.deepEqual(JSON.parse(h.calls[4].init.body),payload);
+    assert.equal(h.calls[4].init.headers.apikey,"mock-public");
+  }
+});
+test("staff mail actions reject out-of-scope accounts, confirmed resend and injected recipient",async()=>{
+  const profile=[{user_id:actor,role:"institution_admin",status:"active",institution_id:"sosa"}];
+  const row={user_id:target,email,role:"instructor",status:"pending",institution_id:"sosa"};
+  const denied=harness([ok[0],profile,[{...row,institution_id:"other"}]]);
+  assert.equal((await denied.post({action:"resend",user_id:target})).status,403);
+  assert.equal(denied.calls.length,3);
+  const stale=harness([ok[0],profile,[row],{id:target,email,email_confirmed_at:"2026-12-17T00:00:00Z"}]);
+  assert.equal((await stale.post({action:"resend",user_id:target})).status,409);assert.equal(stale.calls.length,4);
+  const injected=harness();assert.equal((await injected.post({action:"resend",user_id:target,email})).status,400);
+  assert.equal(injected.calls.length,0);
+});
+test("mail-service authorization error produces a clear SMTP message without leaking internal diagnostics",async()=>{
+  const row={user_id:target,email,role:"instructor",status:"pending",institution_id:"sosa"};
+  const h=harness([ok[0],ok[1],[row],{id:target,email},{status:403,body:{error_code:"email_address_not_authorized",msg:"private"}}]);
+  const r=await h.post({action:"resend",user_id:target});
+  assert.equal(r.status,503);assert.match((await r.json()).error,/SMTP/);
+});
