@@ -194,3 +194,13 @@ test("staff recovery link does not open normal administration before password se
  assert.match(s,/변경 후 다시 로그인/);
  assert.match(s,/session\.data\?\.session\?\.access_token===recoveryToken/);
 });
+
+
+test("staff mail request status uses text-labeled colored badges without changing CSV values to DOM nodes",()=>{
+ const s=read("admin.js"),h=read("admin.html");
+ assert.match(s,/mailBadge\(p\),label\(p\)/);
+ assert.match(s,/mailLabel\(p\),label\(p\)/);
+ assert.match(s,/tone:"success",title:"요청 기록 있음"/);
+ assert.match(s,/tone:"warning",title:"발송 기록 없음"/);
+ for(const tone of ["success","warning","failure","neutral"])assert.match(h,new RegExp("\\.staff-mail-"+tone+"\\{"));
+});

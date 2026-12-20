@@ -848,13 +848,24 @@
     const history=new Map((Array.isArray(historyResult.data)?historyResult.data:[]).map(row=>[row.user_id,row.requested_at]));
     const attempts=new Map();
     let mailBusy=false,mailBlocked=false;
-    function mailLabel(p){
+    function mailStatus(p){
       const attempt=attempts.get(p.user_id);
-      if(attempt)return attempt.text;
-      if(!history.has(p.user_id))return "확인 불가";
+      if(attempt)return attempt;
+      if(!history.has(p.user_id))return {tone:"neutral",title:"확인 불가"};
       const at=history.get(p.user_id);
-      if(at)return "요청 기록 · "+new Date(at).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"});
-      return verified.get(p.user_id)===true?"기록 없음 · 인증 완료":"발송 기록 없음";
+      if(at)return {tone:"success",title:"요청 기록 있음",meta:new Date(at).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})};
+      if(verified.get(p.user_id)===true)return {tone:"neutral",title:"기록 없음",meta:"인증 완료"};
+      return {tone:"warning",title:"발송 기록 없음"};
+    }
+    function mailLabel(p){
+      const status=mailStatus(p);
+      return [status.title,status.meta].filter(Boolean).join(" · ");
+    }
+    function mailBadge(p){
+      const status=mailStatus(p),wrap=el("div",undefined,"staff-mail-status");
+      wrap.append(el("span",status.title,"staff-mail-badge staff-mail-"+status.tone));
+      if(status.meta)wrap.append(el("small",status.meta,"staff-mail-detail"));
+      return wrap;
     }
     const mailControl={
       available:()=>!mailBusy&&!mailBlocked,
@@ -863,7 +874,7 @@
         mailBusy=false;
         if(/한도|rate.limit/i.test(detail||""))mailBlocked=true;
         if(ok&&action==="resend")history.set(p.user_id,new Date().toISOString());
-        attempts.set(p.user_id,{text:(action==="recover"?"재설정":"인증")+" "+(ok?"발송 요청 완료":detail?"요청 실패 · "+detail:"결과 미확인")+" · "+new Date().toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul"})});
+        attempts.set(p.user_id,{tone:ok?"success":detail?"failure":"neutral",title:ok?"발송 요청 완료":detail?"발송 요청 실패":"결과 미확인",meta:[action==="recover"?"재설정":"인증",detail,new Date().toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul"})].filter(Boolean).join(" · ")});
         if(list.isConnected&&state.profile===owner&&!accessLocked)draw();
       }
     };
@@ -889,7 +900,7 @@
       counts.textContent=(mailBlocked?"메일 발송 한도 도달: 추가 요청을 중지했습니다. SMTP 설정 또는 제한 해제 후 다시 조회하세요. · ":"")+"조회 "+shown.length+"명 / "+snapshot.length+"명 · 승인대기 "+shown.filter(p=>p.status==="pending").length+"명 · 미인증 "+shown.filter(p=>verified.get(p.user_id)===false).length+"명";
       list.replaceChildren();
       table(list,["직원 계정","기관","역할","메일 발송 요청","이메일 인증","상태","관리"],shown,p=>
-        [p.display_name? p.display_name+" / "+p.email:p.email,centerName(p.institution_id),roles[p.role],mailLabel(p),label(p),statuses[p.status],
+        [p.display_name? p.display_name+" / "+p.email:p.email,centerName(p.institution_id),roles[p.role],mailBadge(p),label(p),statuses[p.status],
         p.user_id===state.user.id?"본인 계정":canModifyStaff(p)?staffActions(p,verified.get(p.user_id),mailControl,history.get(p.user_id)):"수정 권한 없음"]);
     }
     search.querySelector("input").addEventListener("input",draw);
