@@ -1849,7 +1849,8 @@
       const dialog=$("editor"),form=$("editor-form");form.replaceChildren();
       $("editor-title").textContent="새 비밀번호 설정";
       const newPassword=field("새 비밀번호(10자 이상)","password","","new_password");
-      const input=newPassword.querySelector("input");input.minLength=10;input.required=true;input.autocomplete="new-password";
+      newPassword.querySelector("input").minLength=10;
+      const input=newPassword.querySelector("input");input.required=true;input.autocomplete="new-password";
       const error=el("p","","muted");error.setAttribute("role","status");
       const save=el("button","변경 후 다시 로그인","btn primary");save.type="submit";form.append(newPassword,error,save);
       form.onsubmit=async e=>{
