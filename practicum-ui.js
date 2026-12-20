@@ -66,6 +66,7 @@
   function decorateMenu(control, key) {
     control.dataset.bridgeTask = key;
     const path = menuPaths[key];
+    if (control.querySelector?.(":scope > .bridge-menu-icon")) return control;
     if (!path || typeof document.createElementNS !== "function") return control;
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox","0 0 24 24");

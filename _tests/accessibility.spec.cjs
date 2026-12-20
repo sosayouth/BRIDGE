@@ -309,7 +309,8 @@ test("trainee theme preserves navigation, attendance gating, progress and report
   await page.goto("/trainee.html",{waitUntil:"domcontentloaded"});
   await expect(page.getByRole("heading",{name:"오늘의 실습",exact:true})).toBeVisible();
   await expect(page.getByRole("heading",{name:"오늘 입실·퇴실",exact:true})).toBeVisible();
-  await expect(page.locator(".pr-nav svg")).toHaveCount(7);
+  await expect(page.locator("#trainee-menu > .pr-btn > .bridge-menu-icon")).toHaveCount(7);
+  await expect(page.locator("#trainee-menu [data-bridge-task=shared] > svg")).toHaveCount(1);
   await expect(page.getByRole("button",{name:"입실하기",exact:true})).toBeDisabled();
   await expect(page.locator("progress")).toHaveAttribute("value","480");
   await expect(page.locator("progress")).toHaveAttribute("max","7800");

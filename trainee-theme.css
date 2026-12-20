@@ -93,3 +93,26 @@
 @media print {
   .learner-message,.learner-greeting,.learner-icon { display:none!important; }
 }
+
+/* Explicit learner menu sizing overrides the shared admin menu cascade. */
+@media screen {
+  body[data-bridge-surface="trainee"] #trainee-menu.pr-nav {
+    display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-auto-rows:1fr;align-items:stretch;
+  }
+  body[data-bridge-surface="trainee"] #trainee-menu.pr-nav > .pr-btn[data-bridge-task] {
+    display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;
+    align-content:center;justify-items:center;align-self:stretch;
+    width:100%;min-width:0;min-height:76px;margin:0;padding:10px 8px;gap:8px;text-align:center;
+    box-sizing:border-box;
+  }
+  body[data-bridge-surface="trainee"] #trainee-menu.pr-nav > .pr-btn[data-bridge-task] > .bridge-menu-icon {
+    width:21px;height:21px;display:block;flex:none;margin:0;
+  }
+}
+@media screen and (max-width:740px) {
+  body[data-bridge-surface="trainee"] #trainee-menu.pr-nav {grid-template-columns:repeat(2,minmax(0,1fr));}
+  body[data-bridge-surface="trainee"] #trainee-menu.pr-nav > .pr-btn[data-bridge-task] {
+    grid-template-columns:23px minmax(0,1fr);grid-template-rows:auto;align-items:center;justify-items:start;
+    min-height:64px;gap:7px;text-align:start;padding:10px 9px;
+  }
+}

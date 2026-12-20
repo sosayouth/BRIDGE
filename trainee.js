@@ -443,6 +443,7 @@
     const { person, page, progress } = state;
     if (!person || !progress) return;
     const nav = el("nav", null, "pr-row pr-nav");
+    nav.id = "trainee-menu";
     nav.setAttribute("aria-label", "실습생 메뉴");
     pages.forEach(([key, title]) => {
       const tab = button(title, () => {
@@ -452,7 +453,7 @@
         main.focus();
         syncDiaryDeadlines();
       }, page === key);
-      ui.decorateMenu?.(tab,key === "shared" ? "archive" : key);
+      ui.decorateMenu?.(tab,key);
       tab.dataset.bridgeTask = key;
       if (page === key) tab.setAttribute("aria-current", "page");
       nav.append(tab);
