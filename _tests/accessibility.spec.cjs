@@ -316,6 +316,13 @@ test("trainee theme preserves navigation, attendance gating, progress and report
   const daily=await page.locator(".learner-message-text").first().innerText();
   for(const width of [320,390,768,1280]){
     await page.setViewportSize({width,height:900});
+    const tiles=await page.locator(".pr-nav > .pr-btn").evaluateAll(buttons=>buttons.map(b=>{const r=b.getBoundingClientRect();return {top:r.top,height:r.height,width:r.width,iconCount:b.querySelectorAll(":scope > .bridge-menu-icon").length};}));
+    expect(tiles).toHaveLength(7);
+    expect(tiles.every(t=>t.iconCount===1)).toBe(true);
+    expect(Math.max(...tiles.map(t=>t.height))-Math.min(...tiles.map(t=>t.height))).toBeLessThan(1.5);
+    const first=tiles.filter(t=>Math.abs(t.top-tiles[0].top)<1.5);
+    expect(first.length).toBe(width>740?5:2);
+    expect(Math.max(...first.map(t=>t.width))-Math.min(...first.map(t=>t.width))).toBeLessThan(1.5);
     for(const name of ["내 실습일지","내 보고서","지도자 의견","공지·자료실","교육·설문·평가","BRIDGE에 보태기","오늘의 실습"]){
       const tab=page.getByRole("button",{name,exact:true});
       await tab.click();

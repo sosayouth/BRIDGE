@@ -27,11 +27,11 @@
     color:#285e54;font-size:clamp(1.05rem,2.4vw,1.35rem);font-weight:750;line-height:1.45;
   }
   body[data-bridge-surface="trainee"] .bridge-learner-title .pr-muted { color:var(--learner-muted);overflow-wrap:anywhere; }
-  body[data-bridge-surface="trainee"] .pr-nav { grid-template-columns:repeat(5,minmax(0,1fr));padding:0;gap:10px;margin:16px 0; }
+  body[data-bridge-surface="trainee"] .pr-nav { grid-template-columns:repeat(5,minmax(0,1fr));grid-auto-rows:1fr;align-items:stretch;padding:0;gap:10px;margin:16px 0; }
   body[data-bridge-surface="trainee"] [data-bridge-task="diaries"] { --menu-accent:#385da1;--menu-bg:#e7efff; }
   body[data-bridge-surface="trainee"] [data-bridge-task="shared"] { --menu-accent:#77601e;--menu-bg:#fff2d9; }
   body[data-bridge-surface="trainee"] .pr-nav > .pr-btn[data-bridge-task] {
-    min-height:96px;flex-direction:column;align-items:flex-start;justify-content:center;gap:8px;
+    min-height:96px;align-self:stretch;margin:0;flex-direction:column;align-items:flex-start;justify-content:center;gap:8px;
     padding:14px;border:1px solid #d8e1eb;border-radius:20px;font-size:1rem;line-height:1.4;
   }
   body[data-bridge-surface="trainee"] .pr-nav > .pr-btn[data-bridge-task] .bridge-menu-icon {

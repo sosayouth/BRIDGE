@@ -452,9 +452,8 @@
         main.focus();
         syncDiaryDeadlines();
       }, page === key);
+      ui.decorateMenu?.(tab,key === "shared" ? "archive" : key);
       tab.dataset.bridgeTask = key;
-      ui.decorateMenu?.(tab,key);
-      if (key === "shared") tab.prepend(learnerIcon("archive"));
       if (page === key) tab.setAttribute("aria-current", "page");
       nav.append(tab);
     });
