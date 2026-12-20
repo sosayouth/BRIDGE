@@ -55,7 +55,13 @@
     diaries:"M5 3h15v18H5z M3 7h4 M3 12h4 M3 17h4 M10 8h6 M10 12h6",
     surveys:"M4 3h16v18H4z M8 7h8 M8 12h8 M8 17h5",
     suggestions:"M3 4h18v13H10l-5 4v-4H3z M12 7v7 M8.5 10.5h7",
-    feedback:"M3 4h18v13H10l-5 4v-4H3z M7 9h10 M7 13h7"
+    feedback:"M3 4h18v13H10l-5 4v-4H3z M7 9h10 M7 13h7",
+    individual:"M3 4h18v16H3z M7 9a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0z M5 16c0-4 9-4 9 0 M16 9h2 M16 13h2",
+    print:"M7 8V3h10v5 M7 17H4V8h16v9h-3 M7 13h10v8H7z M17 10h1",
+    defaults:"M4 6h16 M4 12h16 M4 18h16 M8 4v4 M16 10v4 M10 16v4",
+    clone:"M9 3h12v13h-4 M3 8h14v13H3z M7 12h6 M7 16h6",
+    shared:"M3 4h18v5H3z M5 9v12h14V9 M9 13h6",
+    trash:"M4 6h16 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7"
   };
   function decorateMenu(control, key) {
     control.dataset.bridgeTask = key;
