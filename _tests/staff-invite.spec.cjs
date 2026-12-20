@@ -175,3 +175,22 @@ test("mail-service authorization error produces a clear SMTP message without lea
   const r=await h.post({action:"resend",user_id:target});
   assert.equal(r.status,503);assert.match((await r.json()).error,/SMTP/);
 });
+
+
+test("staff mail request history is separate from verification and delivery",()=>{
+ const s=read("admin.js");
+ assert.match(s,/rpc\("bridge_staff_mail_history"\)/);
+ assert.match(s,/메일 발송 요청","이메일 인증/);
+ assert.match(s,/발송 요청 기록은 실제 수신 여부를 보장하지 않습니다/);
+ assert.match(s,/mailBlocked=true/);
+ const sql=read("backend/bridge_staff_mail_request_history.sql");
+ assert.match(sql,/private\.bridge_staff_email_status_impl\(\)/);
+ assert.match(sql,/revoke all on function public\.bridge_staff_mail_history\(\) from public, anon/);
+});
+test("staff recovery link does not open normal administration before password setup",()=>{
+ const s=read("admin.js");
+ assert.match(s,/if\(staffRecoveryActive\)return;/);
+ assert.match(s,/scope:"local"/);
+ assert.match(s,/변경 후 다시 로그인/);
+ assert.match(s,/session\.data\?\.session\?\.access_token===recoveryToken/);
+});

@@ -63,8 +63,11 @@
     return state.filter==="all"?query:query.eq("institution_id",state.filter);
   }
   function monthValue(){return state.month+"-01";}
+  let staffRecoveryActive=false;
   async function loadProfile(){
+    if(staffRecoveryActive)return;
     const result=await state.db.auth.getUser();
+    if(staffRecoveryActive)return;
     if(result.error||!result.data.user){
       state.user=null;state.profile=null;$("logout").classList.add("hidden");$("identity").textContent="";
       show("login");return;
@@ -99,6 +102,7 @@
     if(location.hash==="#shared"&&canManage())state.tab="shared";
     state.filter=isGlobal()?"all":state.profile.institution_id;
     if(!state.filter)throw Error("소속기관이 지정되지 않았습니다. 관리자가 계정 설정을 확인해야 합니다.");
+    if(staffRecoveryActive)return;
     show("app"); buildNavigation(); await load();
   }
   let checkingStaffAccess=false;
@@ -118,7 +122,7 @@
   }
   async function checkStaffAccess(){
     const previous=state.profile;
-    if(document.hidden||checkingStaffAccess||!previous||!state.user)return;
+    if(staffRecoveryActive||document.hidden||checkingStaffAccess||!previous||!state.user)return;
     checkingStaffAccess=true;
     try{
       const user=await state.db.auth.getUser();
@@ -838,9 +842,31 @@
     if(state.profile.role==="institution_admin")req=req.eq("institution_id",state.profile.institution_id);
     const result=await req;if(result.error)throw result.error;state.rows=result.data||[];
     const owner=state.profile, snapshot=state.rows.slice();
-    const authResult=await state.db.rpc("bridge_staff_email_status");
+    const [authResult,historyResult]=await Promise.all([state.db.rpc("bridge_staff_email_status"),state.db.rpc("bridge_staff_mail_history")]);
     if(!box.isConnected||state.profile!==owner||accessLocked||state.tab!=="staff")return;
     const verified=new Map((Array.isArray(authResult.data)?authResult.data:[]).map(row=>[row.user_id,row.verified===true]));
+    const history=new Map((Array.isArray(historyResult.data)?historyResult.data:[]).map(row=>[row.user_id,row.requested_at]));
+    const attempts=new Map();
+    let mailBusy=false,mailBlocked=false;
+    function mailLabel(p){
+      const attempt=attempts.get(p.user_id);
+      if(attempt)return attempt.text;
+      if(!history.has(p.user_id))return "확인 불가";
+      const at=history.get(p.user_id);
+      if(at)return "요청 기록 · "+new Date(at).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"});
+      return verified.get(p.user_id)===true?"기록 없음 · 인증 완료":"발송 기록 없음";
+    }
+    const mailControl={
+      available:()=>!mailBusy&&!mailBlocked,
+      start:()=>{mailBusy=true;},
+      finish:(p,action,ok,detail)=>{
+        mailBusy=false;
+        if(/한도|rate.limit/i.test(detail||""))mailBlocked=true;
+        if(ok&&action==="resend")history.set(p.user_id,new Date().toISOString());
+        attempts.set(p.user_id,{text:(action==="recover"?"재설정":"인증")+" "+(ok?"발송 요청 완료":detail?"요청 실패 · "+detail:"결과 미확인")+" · "+new Date().toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul"})});
+        if(list.isConnected&&state.profile===owner&&!accessLocked)draw();
+      }
+    };
     const search=field("이름·이메일 검색","search","","staff_search",false);
     const institution=selectField("소속기관","staff_institution",[["","전체 기관"],...centerChoices(),["global","전체기관·미지정"]],state.filter==="all"?"":state.filter);
     if(!isGlobal()){institution.querySelector("select").value=owner.institution_id;institution.querySelector("select").disabled=true;}
@@ -860,11 +886,11 @@
     const label=p=>verified.has(p.user_id)?verified.get(p.user_id)?"인증 완료":"미인증":"확인 불가";
     function draw(){
       const shown=selectedRows();
-      counts.textContent="조회 "+shown.length+"명 / "+snapshot.length+"명 · 승인대기 "+shown.filter(p=>p.status==="pending").length+"명 · 미인증 "+shown.filter(p=>verified.get(p.user_id)===false).length+"명";
+      counts.textContent=(mailBlocked?"메일 발송 한도 도달: 추가 요청을 중지했습니다. SMTP 설정 또는 제한 해제 후 다시 조회하세요. · ":"")+"조회 "+shown.length+"명 / "+snapshot.length+"명 · 승인대기 "+shown.filter(p=>p.status==="pending").length+"명 · 미인증 "+shown.filter(p=>verified.get(p.user_id)===false).length+"명";
       list.replaceChildren();
-      table(list,["직원 계정","기관","역할","이메일 인증","상태","관리"],shown,p=>
-        [p.display_name? p.display_name+" / "+p.email:p.email,centerName(p.institution_id),roles[p.role],label(p),statuses[p.status],
-        p.user_id===state.user.id?"본인 계정":canModifyStaff(p)?staffActions(p,verified.get(p.user_id)):"수정 권한 없음"]);
+      table(list,["직원 계정","기관","역할","메일 발송 요청","이메일 인증","상태","관리"],shown,p=>
+        [p.display_name? p.display_name+" / "+p.email:p.email,centerName(p.institution_id),roles[p.role],mailLabel(p),label(p),statuses[p.status],
+        p.user_id===state.user.id?"본인 계정":canModifyStaff(p)?staffActions(p,verified.get(p.user_id),mailControl,history.get(p.user_id)):"수정 권한 없음"]);
     }
     search.querySelector("input").addEventListener("input",draw);
     for(const wrap of [institution,role,status,auth])wrap.querySelector("select").addEventListener("change",draw);
@@ -879,12 +905,14 @@
         const audit=await state.db.rpc("bridge_staff_export_log",{p_org:org&&org!=="global"?org:null});
         if(audit.error)throw audit.error;
         if(accessLocked||state.profile!==owner||!list.isConnected)return;
-        const records=[["성명","이메일","기관","권한","이메일 인증","상태"],...rows.map(p=>[p.display_name,p.email,centerName(p.institution_id),roles[p.role],label(p),statuses[p.status]])];
+        const records=[["성명","이메일","기관","권한","메일 발송 요청","이메일 인증","상태"],...rows.map(p=>[p.display_name,p.email,centerName(p.institution_id),roles[p.role],mailLabel(p),label(p),statuses[p.status]])];
         const url=URL.createObjectURL(new Blob(["\ufeff"+records.map(r=>r.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
         const link=el("a");link.href=url;link.download="BRIDGE-직원계정.csv";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
       }catch(e){message("직원 목록 저장 실패: "+e.message,true);}finally{control.disabled=false;}
     });
     box.append(controls,reset,exportButton,counts);
+    if(historyResult.error)box.append(el("p","메일 발송 요청 기록을 조회하지 못했습니다.","muted"));
+    box.append(el("p","발송 요청 기록은 실제 수신 여부를 보장하지 않습니다. 실패 결과는 현재 화면에서 확인할 수 있습니다.","muted"));
     if(authResult.error)box.append(el("p","이메일 인증 상태를 조회하지 못했습니다. 승인 전 개별 인증을 확인하세요.","muted"));
     if(snapshot.length===500)box.append(el("p","최대 500건 조회 결과입니다.","muted"));
     box.append(list);draw();
@@ -1022,25 +1050,28 @@
     };
     dialog.showModal();
   }
-  function staffActions(p,verified){
+  function staffActions(p,verified,mailControl,requestedAt){
     const row=actions(()=>openEditor("staff",p));
     if(!state.guest&&canInviteStaff()&&canModifyStaff(p)){
       const action=p.status==="pending"&&verified===false?"resend":verified===true&&["pending","active"].includes(p.status)?"recover":null;
       if(action){
-        const label=action==="resend"?"인증메일 재발송":"비밀번호 재설정 메일";
+        const label=action==="resend"?(requestedAt?"인증메일 재발송":"인증메일 발송"):"비밀번호 재설정 메일";
         const send=button(label,async()=>{
-          if(send.disabled||!canInviteStaff()||!canModifyStaff(p)||!window.confirm(p.email+" 주소로 "+label+"을 요청하시겠습니까?"))return;
-          const actor=state.profile;send.disabled=true;
+          if(send.disabled||!mailControl.available()||!canInviteStaff()||!canModifyStaff(p)||!window.confirm(p.email+" 주소로 "+label+"을 요청하시겠습니까?"))return;
+          const actor=state.profile;send.disabled=true;mailControl.start();
+          let ok=false,detail="";
           try{
             const result=await state.db.functions.invoke("practicum-staff-invite",{body:{action,user_id:p.user_id}});
             if(accessLocked||state.profile!==actor)return;
             if(result.error||result.data?.requested!==true){
-              let detail="";try{detail=(await result.error?.context?.json?.())?.error||"";}catch{}
+              try{detail=(await result.error?.context?.json?.())?.error||"";}catch{}
               if(!accessLocked&&state.profile===actor)message(detail||"메일 요청 결과를 확인하지 못했습니다. 직원 목록과 수신함을 확인하세요.",true);
-            }else message("메일 발송 요청을 완료했습니다. 받은편지함 및 스팸함을 확인해 주세요. 실제 수신 여부는 직원 확인이 필요합니다.");
+            }else{ok=true;message("메일 발송 요청을 완료했습니다. 받은편지함 및 스팸함을 확인해 주세요. 실제 수신 여부는 직원 확인이 필요합니다.");}
           }catch{if(!accessLocked&&state.profile===actor)message("메일 발송 요청 결과를 확인하지 못했습니다.",true);}
-          finally{send.disabled=false;}
+          finally{send.disabled=false;mailControl.finish(p,action,ok,detail);}
         });
+        send.disabled=!mailControl.available();
+        if(send.disabled)send.title="발송 한도 또는 다른 요청 진행 중: 상태를 확인한 뒤 다시 조회하세요.";
         row.append(send);
       }
     }
@@ -1802,9 +1833,38 @@
       });
       return;
     }
+    const recoveryHash=new URLSearchParams(location.hash.slice(1));
+    let recoveryToken=recoveryHash.get("type")==="recovery"?recoveryHash.get("access_token"):null;
+    staffRecoveryActive=recoveryHash.get("type")==="recovery";
     state.db=window.supabase.createClient(cfg.url,cfg.publishableKey);
+    let recoveryFormOpen=false;
+    async function leaveRecovery(){
+      try{const result=await state.db.auth.signOut({scope:"local"});if(result.error)throw result.error;location.replace(location.pathname);}
+      catch{message("복구 세션 종료에 실패했습니다. 다시 시도해 주세요.",true);}
+    }
+    function openRecoveryForm(){
+      if(recoveryFormOpen)return;
+      recoveryFormOpen=true;staffRecoveryActive=true;recoveryToken=null;
+      show("login");$("identity").textContent="";$("logout").classList.add("hidden");$("content").replaceChildren();
+      const dialog=$("editor"),form=$("editor-form");form.replaceChildren();
+      $("editor-title").textContent="새 비밀번호 설정";
+      const newPassword=field("새 비밀번호(10자 이상)","password","","new_password");
+      const input=newPassword.querySelector("input");input.minLength=10;input.required=true;input.autocomplete="new-password";
+      const error=el("p","","muted");error.setAttribute("role","status");
+      const save=el("button","변경 후 다시 로그인","btn primary");save.type="submit";form.append(newPassword,error,save);
+      form.onsubmit=async e=>{
+        e.preventDefault();if(save.disabled||!form.reportValidity())return;save.disabled=true;
+        try{const result=await state.db.auth.updateUser({password:formValue(form,"new_password")});
+          if(result.error){error.textContent="비밀번호 변경 실패: "+result.error.message;return;}
+          input.value="";error.textContent="비밀번호를 변경했습니다. 다시 로그인해 주세요.";await leaveRecovery();
+        }catch{error.textContent="비밀번호 변경 결과를 확인하지 못했습니다. 다시 시도해 주세요.";}
+        finally{save.disabled=false;}
+      };
+      if(!dialog.open)dialog.showModal();
+    }
+    $("editor").addEventListener("cancel",event=>{if(recoveryFormOpen){event.preventDefault();void leaveRecovery();}});
     $("center-filter").addEventListener("change",async e=>{state.filter=e.target.value;await load();});
-    $("close-editor").addEventListener("click",()=>$("editor").close());
+    $("close-editor").addEventListener("click",()=>{if(recoveryFormOpen){void leaveRecovery();return;}$("editor").close();});
     $("export").addEventListener("click",exportCurrent);
     $("logout").addEventListener("click",async()=>{
       try {
@@ -1825,6 +1885,7 @@
           message(result.error.status===429?"로그인 요청이 많습니다. 잠시 후 다시 시도해 주세요.":"로그인 정보를 확인해 주세요.",true);
           return;
         }
+        staffRecoveryActive=false;recoveryToken=null;
         await loadProfile();
       }catch{message("로그인 또는 접속 확인을 완료하지 못했습니다. 다시 시도해 주세요.",true);}
     });
@@ -1872,19 +1933,19 @@
         return;
       }
       if(event!=="PASSWORD_RECOVERY")return;
-      setTimeout(()=>{
-        const dialog=$("editor"),form=$("editor-form");form.replaceChildren();
-        $("editor-title").textContent="새 비밀번호 설정";
-        const newPassword=field("새 비밀번호(10자 이상)","password","","new_password");
-        newPassword.querySelector("input").minLength=10;
-        form.append(newPassword);
-        const save=el("button","변경","btn primary");save.type="submit";form.append(save);
-        form.onsubmit=async e=>{e.preventDefault();
-          const result=await state.db.auth.updateUser({password:formValue(form,"new_password")});
-          if(result.error)message(result.error.message,true);else{dialog.close();message("비밀번호를 변경했습니다.");}
-        };dialog.showModal();
-      },0);
+      staffRecoveryActive=true;
+      setTimeout(openRecoveryForm,0);
     });
+    if(staffRecoveryActive){
+      show("login");
+      try{
+        const session=await state.db.auth.getSession();
+        if(!recoveryFormOpen&&recoveryToken&&session.data?.session?.access_token===recoveryToken)openRecoveryForm();
+        else if(!recoveryFormOpen)message("비밀번호 설정 링크를 확인 중입니다. 설정창이 나타나지 않으면 새 재설정 메일을 요청하세요.");
+      }catch{message("비밀번호 복구 세션 확인 실패. 새 재설정 메일을 요청하세요.",true);}
+      recoveryToken=null;
+      return;
+    }
     try{await loadProfile();}catch(e){message("접속 확인 실패: "+e.message,true);show("login");}
   }
   document.addEventListener("DOMContentLoaded",init);
