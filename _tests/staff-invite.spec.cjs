@@ -204,3 +204,22 @@ test("staff mail request status uses text-labeled colored badges without changin
  assert.match(s,/tone:"warning",title:"발송 기록 없음"/);
  for(const tone of ["success","warning","failure","neutral"])assert.match(h,new RegExp("\\.staff-mail-"+tone+"\\{"));
 });
+
+const tokenHash="a".repeat(56);
+const generated={id:target,email,hashed_token:tokenHash,verification_type:"invite"};
+test("new link uses generate_link without mail and binds pending scoped staff before returning token",async()=>{
+ const profile=[{user_id:actor,role:"institution_admin",status:"active",institution_id:"sosa"}];
+ const h=harness([ok[0],profile,[],generated,{body:null}]);const r=await h.post({action:"link",email,name:"합성 직원"});
+ assert.equal(r.status,200);const link=new URL((await r.json()).join_url);assert.equal(link.pathname,"/BRIDGE/staff-setup.html");assert.equal(link.hash,"#token_hash="+tokenHash);
+ assert.equal(new URL(h.calls[3].url).pathname,"/auth/v1/admin/generate_link");assert.equal(JSON.parse(h.calls[3].init.body).type,"invite");assert.match(h.calls[4].url,/practicum_bind_institution_staff_invite$/);
+ const fail=harness([ok[0],profile,[],generated,{status:403,body:{error:"private"}}]);const f=await fail.post({action:"link",email});assert.equal(f.status,409);assert.doesNotMatch(JSON.stringify(await f.json()),new RegExp(tokenHash));
+});
+test("existing staff link cannot target another institution or confirmed staff",async()=>{
+ const profile=[{user_id:actor,role:"institution_admin",status:"active",institution_id:"sosa"}],row={user_id:target,email,role:"instructor",status:"pending",institution_id:"sosa"};
+ const denied=harness([ok[0],profile,[{...row,institution_id:"other"}]]);assert.equal((await denied.post({action:"link_existing",user_id:target})).status,403);
+ const confirmed=harness([ok[0],profile,[row],{id:target,email,email_confirmed_at:"2026-12-17"}]);assert.equal((await confirmed.post({action:"link_existing",user_id:target})).status,409);
+ const h=harness([ok[0],profile,[row],{id:target,email},generated]);assert.equal((await h.post({action:"link_existing",user_id:target})).status,200);
+});
+test("staff link UI prompts explicit password setup and keeps Auth session isolated",()=>{
+ const a=read("admin.js"),s=read("staff-setup.js");assert.match(a,/가입 링크 발급하기/);assert.match(a,/action:"link_existing"/);assert.match(s,/persistSession:false/);assert.match(s,/verifyOtp\(\{token_hash:token,type:"invite"\}\)/);assert.match(s,/updateUser\(\{password:value\}\)/);assert.match(s,/staff_profiles/);
+});
