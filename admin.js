@@ -837,7 +837,7 @@
     if(!canManage())return;
     const allowAdd=canInviteStaff();
     toolbar(box,"직원 계정 추가 및 수정",allowAdd?openStaffInvite:null,"직원 계정 추가");
-    box.append(el("p","최고관리자와 기관관리자는 업무용 이메일로 직원을 초대할 수 있습니다. 기관관리자의 신규 직원은 소속기관의 승인대기 실습지도자로 등록됩니다. 직원 본인의 이메일 확인 이후 활성으로 승인하세요. 미인증 계정은 인증메일 재발송, 인증 완료 계정은 비밀번호 재설정 메일을 요청할 수 있습니다.","muted"));
+    box.append(el("p","최고관리자와 기관관리자는 업무용 이메일로 직원 초대메일 또는 가입 링크를 발급할 수 있습니다. 기관관리자의 신규 직원은 소속기관의 승인대기 실습지도자로 등록됩니다. 직원이 가입 링크 또는 이메일 인증을 통해 비밀번호를 설정한 뒤 활성으로 승인하세요. 미인증 계정은 인증메일 재발송, 인증 완료 계정은 비밀번호 재설정 메일을 요청할 수 있습니다.","muted"));
     let req=state.db.from("staff_profiles").select("user_id,email,display_name,role,status,institution_id,created_at").order("created_at",{ascending:false}).limit(500);
     if(state.profile.role==="institution_admin")req=req.eq("institution_id",state.profile.institution_id);
     const result=await req;if(result.error)throw result.error;state.rows=result.data||[];
@@ -1064,6 +1064,7 @@
   function staffActions(p,verified,mailControl,requestedAt){
     const row=actions(()=>openEditor("staff",p));
     if(!state.guest&&canInviteStaff()&&canModifyStaff(p)){
+      if(p.status==="pending"&&verified===false)row.append(button("가입 링크 발급하기",()=>openExistingStaffLink(p)));
       const action=p.status==="pending"&&verified===false?"resend":verified===true&&["pending","active"].includes(p.status)?"recover":null;
       if(action){
         const label=action==="resend"?(requestedAt?"인증메일 재발송":"인증메일 발송"):"비밀번호 재설정 메일";
@@ -1102,6 +1103,31 @@
     return !!state.user&&!accessLocked&&state.profile?.status==="active"&&
       (state.profile.role==="super_admin"||(state.profile.role==="institution_admin"&&state.profile.institution_id&&state.profile.institution_id!=="foundation"));
   }
+  function displayStaffJoinLink(form,dialog,url,address){
+    const parsed=new URL(url);
+    if(parsed.origin!==location.origin||parsed.pathname!=="/BRIDGE/staff-setup.html"||!/^#token_hash=[a-f0-9]{56,64}$/i.test(parsed.hash)||parsed.search)throw Error("가입 링크 확인 실패");
+    form.replaceChildren();form.onsubmit=null;
+    $("editor-title").textContent="직원 가입 링크 발급 완료";
+    form.append(line("대상 계정",address),el("p","직원 본인에게만 전달하세요. 가입 링크는 비밀번호 설정 권한을 부여하므로 공개 채팅방에 공유하지 마세요. 만료되면 다시 발급하세요.","muted"));
+    const wrap=field("가입 링크","text",url,"join_url");const control=wrap.querySelector("input");control.readOnly=true;
+    const result=el("p",undefined,"muted");result.setAttribute("role","status");
+    const copy=button("가입 링크 복사",async()=>{try{await navigator.clipboard.writeText(control.value);result.textContent="복사했습니다.";}catch{control.focus();control.select();result.textContent="선택된 링크를 직접 복사하세요.";}},"btn primary");
+    form.append(wrap,copy,result,button("닫기",()=>dialog.close()));
+    dialog.addEventListener("close",()=>{control.value="";form.replaceChildren();void load();},{once:true});
+  }
+  async function openExistingStaffLink(p){
+    if(!canInviteStaff()||!canModifyStaff(p)||p.status!=="pending")return;
+    if(!window.confirm(p.email+" 계정의 가입 링크를 발급하시겠습니까? 기존 가입 링크는 무효화될 수 있습니다."))return;
+    const actor=state.profile,dialog=$("editor"),form=$("editor-form");
+    form.replaceChildren();form.onsubmit=null;$("editor-title").textContent="직원 가입 링크 발급";
+    const status=el("p","가입 링크 발급 중…","muted");form.append(status);dialog.showModal();
+    try{
+      const r=await state.db.functions.invoke("practicum-staff-invite",{body:{action:"link_existing",user_id:p.user_id}});
+      if(accessLocked||state.profile!==actor||!dialog.open||!status.isConnected)return;
+      if(r.error||r.data?.invited!==true||!r.data?.join_url){let detail="";try{detail=(await r.error?.context?.json?.())?.error||"";}catch{}status.textContent=detail||"가입 링크를 발급하지 못했습니다. 직원 상태를 확인하세요.";return;}
+      displayStaffJoinLink(form,dialog,r.data.join_url,p.email);
+    }catch{if(dialog.open&&status.isConnected)status.textContent="가입 링크 발급 결과를 확인하지 못했습니다. 직원 목록을 먼저 확인하세요.";}
+  }
   function openStaffInvite(){
     if(!canInviteStaff())return;
     const actor=state.profile,dialog=$("editor"),form=$("editor-form");
@@ -1111,19 +1137,21 @@
     const name=field("담당자 이름(선택)","text","","name",false);
     email.querySelector("input").maxLength=76;
     name.querySelector("input").maxLength=80;
-    const note=el("p",actor.role==="institution_admin"?"초대메일을 발송하고 소속기관("+centerName(actor.institution_id)+")의 승인대기 실습지도자로 지정합니다. 본인의 이메일 인증 후에만 활성으로 승인할 수 있습니다.":"초대메일을 해당 직원에게 발송합니다. 직원 목록에 생성된 승인대기 계정의 수정에서 기관·역할을 지정하세요. 본인의 이메일 인증 후에만 활성으로 승인할 수 있습니다.","muted");
+    const note=el("p",actor.role==="institution_admin"?"초대메일 또는 가입 링크를 발급하고 소속기관("+centerName(actor.institution_id)+")의 승인대기 실습지도자로 지정합니다. 본인의 이메일 인증 후에만 활성으로 승인할 수 있습니다.":"초대메일 또는 가입 링크를 발급합니다. 직원 목록에 생성된 승인대기 계정의 수정에서 기관·역할을 지정하세요. 본인의 이메일 인증 후에만 활성으로 승인할 수 있습니다.","muted");
     const error=el("p",undefined,"error-text");error.setAttribute("role","alert");
     const save=el("button","직원 초대메일 발송","btn primary");save.type="submit";
-    form.append(email,name,note,error,save);
+    const issue=el("button","가입 링크 발급하기","btn");issue.type="submit";
+    form.append(email,name,note,error,save,issue);
     form.onsubmit=async event=>{
       event.preventDefault();
-      if(accessLocked||state.profile!==actor||!dialog.open||save.disabled)return;
+      if(accessLocked||state.profile!==actor||!dialog.open||save.disabled||issue.disabled)return;
+      const linkMode=event.submitter===issue;
       const address=formValue(form,"email").trim().toLowerCase();
       if(!/^[a-z0-9][a-z0-9._+%-]{0,63}@bwyf\.or\.kr$/.test(address)){error.textContent="기관 업무용 이메일을 입력하세요.";return;}
-      if(!window.confirm(address+" 주소로 직원 초대메일을 발송하시겠습니까?"))return;
-      save.disabled=true;error.textContent="";
+      if(!window.confirm(address+(linkMode?" 계정의 가입 링크를 발급하시겠습니까?":" 주소로 직원 초대메일을 발송하시겠습니까?")))return;
+      save.disabled=issue.disabled=true;error.textContent="";
       try{
-        const result=await state.db.functions.invoke("practicum-staff-invite",{body:{email:address,name:formValue(form,"name").trim()}});
+        const result=await state.db.functions.invoke("practicum-staff-invite",{body:{email:address,name:formValue(form,"name").trim(),...(linkMode?{action:"link"}:{})}});
         if(accessLocked||state.profile!==actor||!dialog.open||!save.isConnected)return;
         if(result.error||result.data?.invited!==true){
           let detail="";
@@ -1132,12 +1160,13 @@
           error.textContent=detail||"초대 결과를 확인하지 못했습니다. 재전송 전에 직원 목록을 먼저 확인하세요.";
           return;
         }
+        if(linkMode){displayStaffJoinLink(form,dialog,result.data.join_url,address);return;}
         dialog.close();
         await load();
         if(!accessLocked&&state.profile===actor)message(actor.role==="institution_admin"?"직원 초대메일 발송 요청을 완료했습니다. 수신함·스팸함을 확인하고 소속기관 실습지도자 승인대기 상태를 확인하세요.":"직원 초대메일 발송 요청을 완료했습니다. 수신함·스팸함 확인 후 해당 계정의 수정에서 기관과 역할을 지정하세요.");
       }catch{
         if(!accessLocked&&state.profile===actor&&dialog.open&&save.isConnected)error.textContent="처리 결과가 불명확합니다. 재전송 전에 직원 목록을 먼저 확인하세요.";
-      }finally{save.disabled=false;}
+      }finally{save.disabled=issue.disabled=false;}
     };
     dialog.showModal();
   }
