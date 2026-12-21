@@ -1,6 +1,7 @@
 // Staff invitation is separate from trainee invitation. Institution administrators can create pending instructor accounts only in their own institution. Never activate here.
 // Supabase Auth sends the invitation directly to the employee's institutional mailbox.
 const page="https://sosayouth.github.io/BRIDGE/admin.html";
+const setupPage="https://sosayouth.github.io/BRIDGE/staff-setup.html";
 const origin=new URL(page).origin;
 const headers={
   "access-control-allow-origin":origin,
@@ -18,6 +19,19 @@ async function mailError(response){
   if(code==="email_address_not_authorized")return reply(503,{error:"메일 서버에서 이 주소의 발송을 허용하지 않습니다. BRIDGE 전용 SMTP 설정을 확인하세요."});
   return reply(503,{error:"메일 발송 요청 실패 또는 결과 불명확. 직원 목록과 수신함을 먼저 확인하세요."});
 }
+async function generateStaffLink(api,serviceHeaders,email,name,expectedId){
+  const endpoint=new URL(api+"/auth/v1/admin/generate_link");
+  endpoint.searchParams.set("redirect_to",page);
+  const result=await fetch(endpoint.href,{method:"POST",headers:serviceHeaders,body:JSON.stringify({type:"invite",email,...(name===undefined?{}:{data:{full_name:name}})})});
+  if(result.status===429)return {ok:false,response:limit()};
+  if(!result.ok)return {ok:false,response:reply(409,{error:"가입 링크 발급 실패. 기존 가입 여부와 직원 목록을 확인하세요."})};
+  const value=await result.json(),account=value?.user||value,properties=value?.properties||value;
+  const token=properties?.hashed_token;
+  if(!uuid.test(account?.id||"")||(expectedId&&expectedId!==account.id)||String(account.email||"").toLowerCase()!==email||account.email_confirmed_at||typeof token!=="string"||! /^[a-f0-9]{56,64}$/i.test(token)||properties.verification_type!=="invite")
+    return {ok:false,response:reply(502,{error:"가입 링크 발급 결과를 확인하지 못했습니다. 직원 목록을 확인하세요."})};
+  const url=new URL(setupPage);url.hash=new URLSearchParams({token_hash:token}).toString();
+  return {ok:true,account,url:url.href};
+}
 Deno.serve(async request=>{
   const from=request.headers.get("origin");
   if(from&&from!==origin)return reply(403,{error:"허용되지 않은 접속 주소입니다."});
@@ -32,8 +46,9 @@ Deno.serve(async request=>{
     const email=typeof body?.email==="string"?body.email.trim().toLowerCase():"";
     const name=typeof body?.name==="string"?body.name.trim():"";
     const action=body?.action||"invite";
-    const resend=["resend","recover"].includes(action);
-    if(!["invite","resend","recover"].includes(action)|| (resend ? (!uuid.test(body?.user_id||"")||Object.keys(body||{}).some(k=>!["action","user_id"].includes(k))) : (!emailPattern.test(email)||name.length>80||Object.keys(body||{}).some(k=>!["email","name","action"].includes(k)))))
+    const resend=["resend","recover","link_existing"].includes(action);
+    const link=action==="link"||action==="link_existing";
+    if(!["invite","resend","recover","link","link_existing"].includes(action)|| (resend ? (!uuid.test(body?.user_id||"")||Object.keys(body||{}).some(k=>!["action","user_id"].includes(k))) : (!emailPattern.test(email)||name.length>80||Object.keys(body||{}).some(k=>!["email","name","action"].includes(k)))))
       return reply(400,{error:"기관 업무용 이메일과 이름을 확인하세요."});
     const userHeaders={apikey:anon,authorization,"content-type":"application/json"};
     const auth=await fetch(api+"/auth/v1/user",{headers:userHeaders});
@@ -66,14 +81,19 @@ Deno.serve(async request=>{
       const rows=await found.json(),target=Array.isArray(rows)&&rows.length===1?rows[0]:null;
       if(!target||target.user_id!==id||!emailPattern.test(target.email||"")||
         (scoped&&(target.institution_id!==profile.institution_id||!["instructor","viewer"].includes(target.role)))||
-        (action==="resend"?target.status!=="pending":!["pending","active"].includes(target.status)))
+        (action!=="recover"?target.status!=="pending":!["pending","active"].includes(target.status)))
         return reply(403,{error:"메일 발송 대상과 관리 권한을 확인하세요."});
       const user=await fetch(api+"/auth/v1/admin/users/"+id,{headers:serviceHeaders});
       if(!user.ok)return reply(503,{error:"대상 이메일 인증 상태를 확인할 수 없습니다."});
       const current=await user.json();
       if(current?.id!==id||String(current.email||"").toLowerCase()!==target.email||
-        (action==="resend"?!!current.email_confirmed_at:!current.email_confirmed_at))
+        (action!=="recover"?!!current.email_confirmed_at:!current.email_confirmed_at))
         return reply(409,{error:"이메일 인증 상태가 변경되었습니다. 직원 목록을 새로고침하세요."});
+      if(link){
+        const issued=await generateStaffLink(api,serviceHeaders,target.email,undefined,id);
+        if(!issued.ok)return issued.response;
+        return reply(200,{invited:true,user_id:id,join_url:issued.url});
+      }
       const endpoint=action==="recover"?"recover":current.invited_at?"invite":"resend";
       const mail=new URL(api+"/auth/v1/"+endpoint);
       mail.searchParams.set("redirect_to",page);
@@ -95,6 +115,12 @@ Deno.serve(async request=>{
     const targets=await existing.json();
     if(!Array.isArray(targets))return reply(503,{error:"기존 계정을 확인할 수 없습니다."});
     if(targets.length)return reply(409,{error:scoped?"이미 등록된 계정입니다. 직원 목록을 확인하거나 최고관리자에게 문의하세요.":"이미 등록된 계정입니다. 직원 목록의 수정 기능을 이용하세요."});
+    let issued=null,account;
+    if(link){
+      issued=await generateStaffLink(api,serviceHeaders,email,name);
+      if(!issued.ok)return issued.response;
+      account=issued.account;
+    }else{
     const invite=new URL(api+"/auth/v1/invite");
     invite.searchParams.set("redirect_to",page);
     const sent=await fetch(invite.href,{method:"POST",headers:{apikey:key,authorization:"Bearer "+key,"content-type":"application/json"},
@@ -102,7 +128,8 @@ Deno.serve(async request=>{
     if(sent.status===429)return limit();
     if(!sent.ok)return mailError(sent);
     const value=await sent.json();
-    const account=value?.user||value;
+    account=value?.user||value;
+    }
     if(!uuid.test(account?.id||"")||String(account.email||"").toLowerCase()!==email)
       return reply(502,{error:"초대 결과를 확인하지 못했습니다. 직원 목록을 먼저 확인하세요."});
     // Auth trigger creates an unapproved viewer. The service-only binding RPC
@@ -111,9 +138,9 @@ Deno.serve(async request=>{
       const bound=await fetch(api+"/rest/v1/rpc/practicum_bind_institution_staff_invite",{
         method:"POST",headers:serviceHeaders,body:JSON.stringify({p_actor:actor.id,p_target:account.id,p_email:email})
       });
-      if(!bound.ok)return reply(409,{error:"초대메일 발송 이후 기관 연결을 확인하지 못했습니다. 재전송하지 말고 최고관리자에게 문의하세요."});
+      if(!bound.ok)return reply(409,{error:"계정 생성 이후 기관 연결을 확인하지 못했습니다. 재전송하지 말고 최고관리자에게 문의하세요."});
     }
-    return reply(200,{invited:true,user_id:account.id});
+    return reply(200,{invited:true,user_id:account.id,...(link?{join_url:issued.url}:{})});
   }catch{
     return reply(503,{error:"처리 결과를 확인하지 못했습니다. 초대 재전송 전 직원 목록을 먼저 확인하세요."});
   }
