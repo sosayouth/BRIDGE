@@ -652,26 +652,36 @@
     let data=[];
     const begin=(s,copy=false,focusIndex=-1)=>{if(editor.children.length&&!confirm("현재 편집을 닫고 새 화면을 열까요? 저장하지 않은 내용은 사라집니다."))return;surveyEditor(editor,db,org,cohorts,reload,copy?null:s,copy?s:null,institutions,data,focusIndex);if(focusIndex<0)editor.scrollIntoView({block:"start",behavior:"smooth"});};
     const finder=layout("bridge-part-stack");finder.hidden=true;
+    const surveyCards=new Map();
+    function goSurvey(s,mode){
+      search.value="";filter.value="all";draw();
+      const item=surveyCards.get(s.id);if(!item)return;
+      if(mode==="edit"){begin(s,s.status!=="draft");return;}
+      item.card.scrollIntoView({block:"start",behavior:"smooth"});
+      if(mode==="results")item.refresh().catch(e=>{item.info.textContent=e?.message||"결과를 불러오지 못했습니다.";});
+    }
     function openFinder(){
       if(!finder.hidden){finder.hidden=true;return;}
       finder.hidden=false;
-      const term=input("search",""),results=layout("bridge-part-stack"),count=el("p","");term.placeholder="질문 내용 또는 설문명 입력";
+      const term=input("search",""),results=layout("bridge-part-stack"),count=el("p","");term.placeholder="설문명 또는 문항 내용 검색";
       function drawFinder(){
         const q=term.value.trim().toLowerCase();
-        const matches=data.filter(s=>!s.deleted_at&&!s.archived_at&&!s.is_template).flatMap(s=>(s.questions||[]).map((question,index)=>({s,question,index})).filter(x=>x.question.type!=="section"&&(!q||(x.question.label+" "+s.title).toLowerCase().includes(q))));
-        count.textContent=matches.length+"개 문항"+(matches.length>100?" · 처음 100개 표시, 검색어로 좁혀 주세요.":"");
+        const matches=data.filter(s=>!s.deleted_at&&!s.archived_at&&!s.is_template&&(!q||(s.title+" "+(s.questions||[]).map(x=>x.label).join(" ")).toLowerCase().includes(q)));
+        count.textContent=matches.length+"개 설문"+(matches.length>100?" · 처음 100개 표시":"");
         results.replaceChildren();
-        for(const {s,question,index} of matches.slice(0,100)){
-          const draft=s.status==="draft";
-          results.append(layout("bridge-part-option",el("span",question.label),el("small",s.title),button(draft?"이 문항 수정":"복사하여 수정",()=>begin(s,!draft,index))));
+        for(const s of matches.slice(0,100)){
+          const state={draft:"초안",published:"게시",closed:"종료"}[s.status]||s.status;
+          results.append(layout("bridge-part-target",el("strong",s.title),el("small",state+" · "+targetName(s)+" · 응답 "+(s.response_count||0)+"명"),
+            layout("bridge-part-actions",button("해당 설문으로 이동",()=>goSurvey(s,"view")),button("결과 보기",()=>goSurvey(s,"results")),button(s.status==="draft"?"수정하기":"복사하여 수정",()=>goSurvey(s,"edit")))));
         }
+        if(!matches.length)results.append(el("p","조건에 맞는 설문이 없습니다."));
       }
-      term.addEventListener("input",drawFinder);finder.replaceChildren(card(el("h3","문항 찾기·선택"),field("문항 검색",term),count,results,button("문항 찾기 닫기",()=>{finder.hidden=true;})));drawFinder();finder.scrollIntoView({block:"nearest"});
+      term.addEventListener("input",drawFinder);finder.replaceChildren(card(el("h3","설문 찾기·관리"),field("설문 검색",term),count,results,button("설문 찾기 닫기",()=>{finder.hidden=true;})));drawFinder();finder.scrollIntoView({block:"nearest"});
     }
     const targetName=s=>{const orgText=s.institution_id?institutions.find(i=>i.id===s.institution_id)?.name||s.institution_id:s.target_institutions?.length?s.target_institutions.map(id=>institutions.find(i=>i.id===id)?.name||id).join(", "):"전체 기관";const ids=s.target_cohorts?.length?s.target_cohorts:s.cohort_id?[s.cohort_id]:[];return orgText+" · "+(ids.length?ids.map(id=>cohorts.find(c=>c.id===id)?.name||id).join(", "):"전체 차수");};
-    root.append(el("h2","교육·설문·평가"),el("p",org==="all"?"전체 또는 선택한 여러 기관·차수에 설문을 배포합니다.":"현재 기관의 전체 또는 선택한 여러 차수에 배포합니다."),button("새 설문 만들기",()=>begin(null),true),button("일정표 기반 만족도 조사",()=>{if(schedule.children.length){schedule.replaceChildren();return;}scheduleSurveys(schedule,db,org,cohorts,institutions,()=>data,reload);}),button("문항 찾기·선택",openFinder),finder,schedule,status,editor,layout("bridge-part-settings",field("설문·문항 검색",search),field("상태",filter)),analytics,list);
+    root.append(el("h2","교육·설문·평가"),el("p",org==="all"?"전체 또는 선택한 여러 기관·차수에 설문을 배포합니다.":"현재 기관의 전체 또는 선택한 여러 차수에 배포합니다."),button("새 설문 만들기",()=>begin(null),true),button("일정표 기반 만족도 조사",()=>{if(schedule.children.length){schedule.replaceChildren();return;}scheduleSurveys(schedule,db,org,cohorts,institutions,()=>data,reload);}),button("설문 찾기·관리",openFinder),finder,schedule,status,editor,layout("bridge-part-settings",field("설문·문항 검색",search),field("상태",filter)),analytics,list);
     function draw(){
-      list.replaceChildren();
+      list.replaceChildren();surveyCards.clear();
       const selected=filter.value,keyword=search.value.trim().toLowerCase();
       const rows=data.filter(s=>{
         if(keyword&&!s.title.toLowerCase().includes(keyword)&&!(s.questions||[]).some(q=>(q.label||"").toLowerCase().includes(keyword)))return false;
@@ -722,7 +732,7 @@
             }
             if(!template)buttons.append(action(info,"결과 조회·새로고침",loadResult));
           }
-          c.append(buttons,result);list.append(c);
+          c.append(buttons,result);list.append(c);surveyCards.set(s.id,{card:c,refresh:loadResult,info});
           if(!template&&!s.deleted_at&&s.status!=="draft"&&!Number(s.response_count))result.append(el("p","아직 응답이 없습니다. 응답이 들어오면 결과가 표시됩니다."));
           if(!template&&!s.deleted_at&&s.status!=="draft"&&Number(s.response_count)>0)pending.push(()=>loadResult().catch(e=>{info.textContent=e?.message||"결과를 불러오지 못했습니다.";}));
 
