@@ -203,7 +203,17 @@
   function xlsx(name,sheets){const url=URL.createObjectURL(xlsxBlob(sheets));const a=el("a");a.href=url;a.download=name+".xlsx";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   const percent=(n,d)=>Number(d)>0?Math.round(Number(n||0)/Number(d)*1000)/10:0;
   function metric(label,n){return layout("bridge-part-metric",el("small",label),el("strong",String(n)));}
-  function surveyMetrics(count,total){return layout("bridge-part-metrics",metric("대상",total+"명"),metric("응답",count+"명"),metric("미응답",Math.max(0,total-count)+"명"),metric("응답률",percent(count,total)+"%"));}
+  function surveyMetrics(count,total,scores=null){
+    return layout(scores?"bridge-part-metrics bridge-part-score-metrics":"bridge-part-metrics",metric("대상",total+"명"),metric("응답",count+"명"),metric("미응답",Math.max(0,total-count)+"명"),metric("응답률",percent(count,total)+"%"),
+      ...(scores?[metric("5점 척도 종합 평균",scores.average==null?"—":scores.average.toFixed(2)+" / 5"),metric("100점 환산점수",scores.average==null?"—":score100(scores.average,5).toFixed(2)+" / 100")]:[]));
+  }
+  function overallFiveScore(s,r){
+    const qs=(s.questions||[]).filter(q=>q.type==="scale"&&(q.scale_max||5)===5);
+    if(!qs.length||r?.suppressed)return null;
+    let sum=0,n=0;
+    for(const q of qs){const st=(r?.stats||[]).find(x=>x.id===q.id);if(st&&st.average!=null&&Number(st.answered)>0&&Number(st.average)>=1&&Number(st.average)<=5){sum+=Number(st.average)*Number(st.answered);n+=Number(st.answered);}}
+    return {average:n?sum/n:null};
+  }
   function bar(label,n,d,detail=""){
     const rate=percent(n,d),fill=el("div",null,"bridge-part-bar-fill");fill.style.width=Math.max(0,Math.min(rate,100))+"%";
     return layout("bridge-part-bar-row",layout("bridge-part-toolbar",el("span",label),el("strong",n+"명 · "+rate+"%")),layout("bridge-part-bar-track",fill),...(detail?[el("small",detail)]:[]));
@@ -610,12 +620,12 @@
         for(const s of group){
           const result=layout("bridge-part-stack"),info=errorLine();
           const statusText=s.deleted_at?"휴지통":s.archived_at?"보관":template?"템플릿":({draft:"초안",published:"게시",closed:"종료"}[s.status]);
-          const metrics=layout("bridge-part-stack",surveyMetrics(s.response_count||0,s.target_count||0));
+          const metrics=layout("bridge-part-stack",surveyMetrics(s.response_count||0,s.target_count||0,overallFiveScore(s,null)));
           const c=card(el("h3",s.title),el("p",labels(kinds,s.kind)+" · "+statusText+" · "+(s.anonymous?"익명 설문":"기명 응답")+" · 문항 "+s.questions.filter(q=>q.type!=="section").length+"개"),el("p","대상: "+targetName(s)),...(!template?[el("p","마감: "+date(s.closes_at)),metrics]:[]),info);
           let loading=false;
           async function loadResult(){
             if(loading)return;loading=true;
-            try{const r=await call(db,"results",{id:s.id});metrics.replaceChildren(surveyMetrics(r.count||0,r.total||0));renderResults(result,s,r,cohorts,institutions);}
+            try{const r=await call(db,"results",{id:s.id});metrics.replaceChildren(surveyMetrics(r.count||0,r.total||0,overallFiveScore(s,r)));renderResults(result,s,r,cohorts,institutions);}
             finally{loading=false;}
           }
           const buttons=layout("bridge-part-actions");
