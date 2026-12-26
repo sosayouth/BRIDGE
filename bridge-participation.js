@@ -31,8 +31,19 @@
       const selects=Array.from({length:Math.min(q.rank_max||3,q.options.length)},(_,i)=>{const c=select(opts,val?.[i]||"");c.disabled=disabled;return c;});
       controls=layout("bridge-part-stack",...selects.map((c,i)=>field((i+1)+"순위",c)));read=()=>{const values=selects.map(c=>c.value);let last=values.length-1;while(last>=0&&!values[last])last--;if(values.slice(0,last+1).some(v=>!v))throw Error("순위는 1순위부터 빈칸 없이 선택해 주세요: "+q.label);return values.slice(0,last+1);};lock=(value=true)=>selects.forEach(c=>{c.disabled=value;});
     }else if(q.type==="scale"){
-      const max=q.scale_max||5;const c=select([["","선택하세요"],...Array.from({length:max},(_,i)=>[String(i+1),String(i+1)+"점"+(i===0?" ("+(q.min_label||"전혀 그렇지 않다")+")":i===max-1?" ("+(q.max_label||"매우 그렇다")+")":"")])],val==null?"":String(val));c.disabled=disabled;
-      controls=c;read=()=>c.value?Number(c.value):null;lock=(value=true)=>{c.disabled=value;};
+      const max=q.scale_max||5,group="scale-"+crypto.randomUUID();
+      const middle=max===5?["전혀 그렇지 않다","그렇지 않은 편이다","보통이다","그런 편이다","매우 그렇다"]:null;
+      const choices=Array.from({length:max},(_,i)=>{
+        const c=input("radio");c.name=group;c.value=String(i+1);c.checked=val!=null&&Number(val)===i+1;c.disabled=disabled;
+        const meaning=i===0?(q.min_label||"전혀 그렇지 않다"):i===max-1?(q.max_label||"매우 그렇다"):middle?.[i]||((max%2===1&&i===(max-1)/2)?"보통":"");
+        const row=field((i+1)+"점"+(meaning?" · "+meaning:""),c);return {c,row};
+      });
+      controls=layout("bridge-part-scale",...choices.map(x=>x.row));
+      controls.setAttribute("role","radiogroup");controls.setAttribute("aria-label",q.label);
+      controls.style.cssText="display:flex;flex-direction:column;gap:8px;margin:10px 0";
+      for(const {row} of choices)row.style.cssText="display:flex;flex-direction:row-reverse;justify-content:flex-end;align-items:center;gap:10px;padding:10px 12px;border:1px solid #d3dce8;border-radius:8px;cursor:pointer";
+      read=()=>{const selected=choices.find(x=>x.c.checked);return selected?Number(selected.c.value):null;};
+      lock=(value=true)=>choices.forEach(({c})=>{c.disabled=value;});
     }else{
       const c=select([["","선택하세요"],...(q.options||[]).map(x=>[x,x])],val==null?"":String(val));c.disabled=disabled;controls=c;read=()=>c.value||null;lock=(value=true)=>{c.disabled=value;};
     }
