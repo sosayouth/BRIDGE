@@ -226,7 +226,7 @@
       const fill=el("div",null,"bridge-part-bar-fill");fill.style.width=Math.max(0,Math.min(rate,100))+"%";
       return layout("bridge-distribution-cell",el("strong",score+"점"),el("span",n+"명 · "+rate+"%"),layout("bridge-part-bar-track",fill));
     });
-    const row=layout("bridge-distribution-row",...cells);row.style.setProperty("--scale-count",String(max));
+    const row=layout("bridge-distribution-row",...cells);row.style.cssText="--scale-count:"+max;
     return layout("bridge-distribution-scroll",row);
   }
 
