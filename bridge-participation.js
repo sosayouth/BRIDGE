@@ -272,10 +272,10 @@
     function draw(){
       output.replaceChildren();const q=qs.find(q=>q.id===question.value),dim=dimension.value;const groups=new Map();
       for(const entry of r.responses||[]){const id=entry[dim]||"미지정";if(!groups.has(id))groups.set(id,[]);groups.get(id).push(entry);}
-      const rows=[["그룹","제출자 수","문항 응답자 수","항목","선택 수","선택 비율 (%)","평균 (점)"]];
+      const rows=[["그룹","제출자 수","문항 응답자 수","항목","선택 수","선택 비율 (%)","평균 (점)","100점 환산"]];
       for(const [id,entries] of groups){const n=dim==="institution"?institutions.find(x=>x.id===id):cohorts.find(x=>x.id===id);const group=n?.name||id;
         const values=entries.map(e=>e.answers?.[q.id]).filter(v=>v!=null&&v!==""&&(!Array.isArray(v)||v.length));
-        if(q.type==="scale"){const valid=values.filter(v=>typeof v==="number"&&Number.isFinite(v)&&v>=1&&v<=(q.scale_max||5));rows.push([group,entries.length,valid.length,"평균","",null,valid.length?Math.round(valid.reduce((a,b)=>a+b,0)/valid.length*100)/100:null]);}
+        if(q.type==="scale"){const valid=values.filter(v=>typeof v==="number"&&Number.isFinite(v)&&v>=1&&v<=(q.scale_max||5));const avg=valid.length?valid.reduce((a,b)=>a+b,0)/valid.length:null;rows.push([group,entries.length,valid.length,"평균","",null,avg==null?null:Math.round(avg*100)/100,score100(avg,q.scale_max||5)]);}
         else for(const opt of q.options||[]){const ranks=q.type==="rank"?Math.min(q.rank_max||3,q.options.length):1;for(let pos=0;pos<ranks;pos++){const count=values.filter(v=>q.type==="rank"?Array.isArray(v)&&v[pos]===opt:Array.isArray(v)?v.includes(opt):v===opt).length;rows.push([group,entries.length,values.length,opt+(q.type==="rank"?" · "+(pos+1)+"순위":""),count,finiteRate(count,values.length),""]);}}
       }
       if(rows.length===1){output.append(el("p","비교할 응답이 없습니다."));return;}
