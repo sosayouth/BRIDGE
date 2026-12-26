@@ -84,7 +84,7 @@
     if(kind==="mid"||kind==="final")return ["실습 목표를 이해하고 있다.","청소년기관의 역할을 이해한다.","실습을 통해 현장 역량이 향상되었다.","실습 운영과 지원에 만족한다."].map(x=>q(x,"scale",[],true));
     return [q("")];
   };
-  function surveyEditor(root,db,org,cohorts,reload,existing,copySource,institutions=[]){
+  function surveyEditor(root,db,org,cohorts,reload,existing,copySource,institutions=[],questionSources=[]){
     const s=existing||copySource||{};const isCopy=!!copySource;
     const kind=select(kinds,s.kind||"ot"),title=input("text",isCopy?(s.title+" (복사)").slice(0,120):s.title||"");title.maxLength=120;
     const description=txt(s.description||"",2000);
@@ -137,6 +137,30 @@
       type.addEventListener("change",choose);
       if(after)entries.splice(entries.indexOf(after)+1,0,entry);else entries.push(entry);choose();
     }
+    const library=layout("bridge-part-target");library.hidden=true;
+    const librarySearch=input("search","");librarySearch.placeholder="문항 내용 또는 설문명 검색";
+    const libraryList=layout("bridge-part-stack"),libraryStatus=errorLine(),chosen=new Map();
+    const sources=questionSources.filter(x=>!x.deleted_at&&!x.archived_at).flatMap(x=>(x.questions||[]).filter(q=>q.type!=="section").map(q=>({survey:x,question:q,key:x.id+":"+q.id})));
+    function drawLibrary(){
+      libraryList.replaceChildren();
+      const term=librarySearch.value.trim().toLowerCase();
+      const matches=sources.filter(x=>!term||(x.question.label+" "+x.survey.title+" "+labels(types,x.question.type)).toLowerCase().includes(term));
+      libraryStatus.textContent=matches.length+"개 문항 · 선택 "+chosen.size+"개";
+      for(const item of matches){
+        const b=check(chosen.has(item.key));b.addEventListener("change",()=>{if(b.checked)chosen.set(item.key,item);else chosen.delete(item.key);libraryStatus.textContent=matches.length+"개 문항 · 선택 "+chosen.size+"개";});
+        libraryList.append(layout("bridge-part-option",field(item.question.label,b),el("small",item.survey.title+" · "+labels(types,item.question.type))));
+      }
+      if(!matches.length)libraryList.append(el("p","조건에 맞는 문항이 없습니다."));
+    }
+    librarySearch.addEventListener("input",drawLibrary);
+    library.append(el("h4","기존 문항 찾기·선택"),field("문항 검색",librarySearch),libraryStatus,libraryList,
+      button("선택 문항 편집에 추가",()=>{
+        if(!chosen.size){libraryStatus.textContent="추가할 문항을 선택해 주세요.";return;}
+        if(entries.length+chosen.size>40){libraryStatus.textContent="구역 포함 최대 40개까지 추가할 수 있습니다.";return;}
+        for(const item of chosen.values())add(item.question,null,true);
+        chosen.clear();drawLibrary();library.hidden=true;
+      },true),button("문항 목록 닫기",()=>{library.hidden=true;}));
+    drawLibrary();
     function replaceQuestions(qs){entries=[];questions.replaceChildren();qs.forEach(q=>add(q,null,isCopy));refresh();}
     function reset(){replaceQuestions(preset(kind.value));anonymous.checked=["mid","final"].includes(kind.value);title.value=labels(kinds,kind.value);}
     if(existing||isCopy)replaceQuestions(s.questions||[]);else reset();
@@ -153,7 +177,7 @@
     const form=card(el("h2",existing?(s.is_template?"템플릿 수정":"설문 수정"):isCopy?"복사하여 새 설문 만들기":"새 설문 만들기"),
       field("설문 유형",kind),button("유형별 기본 문항 불러오기",()=>{if(confirm("현재 문항을 기본 문항으로 바꿀까요?"))reset();}),field("설문 제목",title),field("설문 안내 (목적·참여 방법)",description),
       layout("bridge-part-settings",orgPanel,roundPanel,field("익명 설문",anonymous),field("제출 후 응답 수정 허용",revision),field("공개 시작 (한국시간)",opens),field("마감 (한국시간)",closes)),
-      el("h3","질문지 편집"),el("p","단답형·장문형 문항은 결과 조회 시 키워드 분석에 자동 포함됩니다. 첫날 OT 질문도 동일하게 분석됩니다."),summary,questions,layout("bridge-part-actions",button("+ 문항 추가",()=>add(),true),button("+ 구역 추가",()=>add({label:"",type:"section",options:[],required:false}))),status,
+      el("h3","질문지 편집"),el("p","단답형·장문형 문항은 결과 조회 시 키워드 분석에 자동 포함됩니다. 첫날 OT 질문도 동일하게 분석됩니다."),summary,button("기존 문항 찾기·선택",()=>{library.hidden=!library.hidden;if(!library.hidden)library.scrollIntoView({block:"nearest"});}),library,questions,layout("bridge-part-actions",button("+ 문항 추가",()=>add(),true),button("+ 구역 추가",()=>add({label:"",type:"section",options:[],required:false}))),status,
       layout("bridge-part-actions",button("실습생 화면 미리보기",showPreview),action(status,existing?.is_template?"템플릿 저장":"초안 저장",()=>save(!!existing?.is_template),true),
         ...(existing?.is_template?[]:[action(status,"별도 템플릿으로 저장",()=>save(true,true))]),button("닫기",()=>{if(confirm("편집 화면을 닫을까요? 저장하지 않은 내용은 사라집니다."))root.replaceChildren();})),preview);
     root.replaceChildren(form);
@@ -620,16 +644,16 @@
   function staffSurvey(db,org,cohorts,institutions=[]){
     const root=layout("bridge-part"),status=errorLine(),editor=layout("bridge-part-stack"),list=layout("bridge-part-stack"),analytics=layout("bridge-part-stack");
     const schedule=layout("bridge-part-stack");
-    const search=input("search",""),filter=select([["all","전체 (보관·휴지통 제외)"],["draft","초안"],["published","게시"],["closed","종료"],["templates","템플릿"],["archive","보관함"],["trash","휴지통"]],"all");search.placeholder="설문 제목 검색";
+    const search=input("search",""),filter=select([["all","전체 (보관·휴지통 제외)"],["draft","초안"],["published","게시"],["closed","종료"],["templates","템플릿"],["archive","보관함"],["trash","휴지통"]],"all");search.placeholder="설문 제목·문항 내용 검색";
     let data=[];
-    const begin=(s,copy=false)=>{if(editor.children.length&&!confirm("현재 편집을 닫고 새 화면을 열까요? 저장하지 않은 내용은 사라집니다."))return;surveyEditor(editor,db,org,cohorts,reload,copy?null:s,copy?s:null,institutions);editor.scrollIntoView({block:"start",behavior:"smooth"});};
+    const begin=(s,copy=false)=>{if(editor.children.length&&!confirm("현재 편집을 닫고 새 화면을 열까요? 저장하지 않은 내용은 사라집니다."))return;surveyEditor(editor,db,org,cohorts,reload,copy?null:s,copy?s:null,institutions,data);editor.scrollIntoView({block:"start",behavior:"smooth"});};
     const targetName=s=>{const orgText=s.institution_id?institutions.find(i=>i.id===s.institution_id)?.name||s.institution_id:s.target_institutions?.length?s.target_institutions.map(id=>institutions.find(i=>i.id===id)?.name||id).join(", "):"전체 기관";const ids=s.target_cohorts?.length?s.target_cohorts:s.cohort_id?[s.cohort_id]:[];return orgText+" · "+(ids.length?ids.map(id=>cohorts.find(c=>c.id===id)?.name||id).join(", "):"전체 차수");};
-    root.append(el("h2","교육·설문·평가"),el("p",org==="all"?"전체 또는 선택한 여러 기관·차수에 설문을 배포합니다.":"현재 기관의 전체 또는 선택한 여러 차수에 배포합니다."),button("새 설문 만들기",()=>begin(null),true),button("일정표 기반 만족도 조사",()=>{if(schedule.children.length){schedule.replaceChildren();return;}scheduleSurveys(schedule,db,org,cohorts,institutions,()=>data,reload);}),schedule,status,editor,layout("bridge-part-settings",field("제목 검색",search),field("상태",filter)),analytics,list);
+    root.append(el("h2","교육·설문·평가"),el("p",org==="all"?"전체 또는 선택한 여러 기관·차수에 설문을 배포합니다.":"현재 기관의 전체 또는 선택한 여러 차수에 배포합니다."),button("새 설문 만들기",()=>begin(null),true),button("일정표 기반 만족도 조사",()=>{if(schedule.children.length){schedule.replaceChildren();return;}scheduleSurveys(schedule,db,org,cohorts,institutions,()=>data,reload);}),schedule,status,editor,layout("bridge-part-settings",field("설문·문항 검색",search),field("상태",filter)),analytics,list);
     function draw(){
       list.replaceChildren();
       const selected=filter.value,keyword=search.value.trim().toLowerCase();
       const rows=data.filter(s=>{
-        if(keyword&&!s.title.toLowerCase().includes(keyword))return false;
+        if(keyword&&!s.title.toLowerCase().includes(keyword)&&!(s.questions||[]).some(q=>(q.label||"").toLowerCase().includes(keyword)))return false;
         if(selected==="trash")return !!s.deleted_at;
         if(selected==="archive")return !!s.archived_at&&!s.deleted_at;
         if(s.deleted_at||s.archived_at)return false;
