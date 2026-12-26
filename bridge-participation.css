@@ -74,3 +74,7 @@
 .bridge-distribution-cell span{font-size:.82rem;white-space:nowrap;color:#364659}
 .bridge-distribution-cell .bridge-part-bar-track{margin-top:3px}
 @media(max-width:520px){.bridge-distribution-row{gap:5px;grid-template-columns:repeat(var(--scale-count,5),minmax(58px,1fr))}.bridge-distribution-cell{padding:7px 3px}.bridge-distribution-cell span{font-size:.72rem}}
+
+.bridge-survey-toolbar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:stretch;margin:12px 0 18px}
+.bridge-survey-toolbar .pr-btn{width:100%;margin:0;min-width:0;white-space:normal;min-height:42px}
+@media(max-width:640px){.bridge-survey-toolbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.bridge-survey-toolbar .pr-btn:first-child{grid-column:1/-1}}
