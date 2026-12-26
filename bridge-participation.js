@@ -257,10 +257,11 @@
   const surveyYear=s=>s.created_at?new Intl.DateTimeFormat("en",{year:"numeric",timeZone:"Asia/Seoul"}).format(new Date(s.created_at)):"미지정";
   const questionSignature=q=>JSON.stringify([q.label?.trim(),q.type,q.description||"",q.type==="scale"?[q.scale_max||5,q.min_label||"",q.max_label||""]:q.type==="rank"?[q.rank_max||3,[...(q.options||[])].sort()]:[...(q.options||[])].sort()]);
   const comparable=q=>["single","multi","rank","scale"].includes(q.type);
+  const score100=(average,max=5)=>average==null||!Number.isFinite(Number(average))||max<=1?null:Math.round((Number(average)-1)/(max-1)*100*100)/100;
   function statRows(q,stat){
     if(!stat)return [];
     const denom=stat.answered??0;
-    if(q.type==="scale")return [{key:"평균 ("+(q.scale_max||5)+"점 척도)",n:denom,value:stat.average??null,unit:"점"}];
+    if(q.type==="scale")return [{key:"평균 ("+(q.scale_max||5)+"점 척도)",n:denom,value:stat.average??null,unit:"점"},{key:"100점 환산",n:denom,value:score100(stat.average,q.scale_max||5),unit:"점"}];
     return (stat.counts||[]).flatMap(c=>q.type==="rank"?(c.rank_counts||[c.first||0]).map((n,i)=>({key:String(c.option)+" · "+(i+1)+"순위",n:denom,value:finiteRate(n,denom),unit:"%"})):[{key:String(c.option),n:denom,value:finiteRate(c.count,denom),unit:"%"}]);
   }
   function groupPanel(s,r,cohorts,institutions){
@@ -478,7 +479,7 @@
     const analysis=surveyTextAnalysis(s,r);
     if(analysis)root.append(analysis);
     const maxRank=Math.max(0,...(r.stats||[]).map(q=>q.rank_max||0));
-    const rows=[["문항","선택","문항 응답자 수","선택 응답 수","선택 비율 (%)","평균",...Array.from({length:maxRank},(_,i)=>[(i+1)+"순위 수",(i+1)+"순위 비율 (%)"]).flat()]];
+    const rows=[["문항","선택","문항 응답자 수","선택 응답 수","선택 비율 (%)","평균",...Array.from({length:maxRank},(_,i)=>[(i+1)+"순위 수",(i+1)+"순위 비율 (%)"]).flat(),"100점 환산"]];
     const anonymousTexts=[["문항","자유 응답"]];
     for(const q of r.stats||[]){
       const denom=q.answered??r.count??0;
@@ -487,9 +488,10 @@
         block.append(el("p","자유 응답 "+(q.texts||[]).length+"건"));
         for(const val of q.texts||[]){block.append(el("p",val,"bridge-part-text"));anonymousTexts.push([q.label,val]);}
       }
-      if(q.average!=null)block.append(el("p","평균 "+q.average+" / "+(q.scale_max||5)+"점"));
+      if(q.type==="scale"&&q.average!=null){const max=q.scale_max||5;block.append(el("p",max+"점 척도 평균 "+q.average+" / "+max+"점 · 100점 환산 "+score100(q.average,max)+" / 100점"),el("p","환산식 · (평균 − 1) ÷ ("+max+" − 1) × 100"));}
       if(q.type==="rank")block.append(el("p","막대는 1순위 비율, 아래 수치는 순위별 비율입니다. 모든 비율은 해당 문항 응답자 수 기준입니다."));
       if(q.type==="multi")block.append(el("p","복수 응답 항목의 선택 비율 합계는 100%를 넘을 수 있습니다."));
+      if(q.type==="scale"&&q.average!=null)rows.push([q.label,"척도 평균",denom,"","",q.average,...Array(maxRank*2).fill(""),score100(q.average,q.scale_max||5)]);
       const counts=q.type==="rank"?[...(q.counts||[])].sort((a,b)=>(b.rank_counts?.[0]??b.first??0)-(a.rank_counts?.[0]??a.first??0)):q.counts||[];
       for(const c of counts){
         const rankCounts=c.rank_counts||[c.first||0];
