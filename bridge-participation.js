@@ -141,7 +141,7 @@
     const form=card(el("h2",existing?(s.is_template?"템플릿 수정":"설문 수정"):isCopy?"복사하여 새 설문 만들기":"새 설문 만들기"),
       field("설문 유형",kind),button("유형별 기본 문항 불러오기",()=>{if(confirm("현재 문항을 기본 문항으로 바꿀까요?"))reset();}),field("설문 제목",title),field("설문 안내 (목적·참여 방법)",description),
       layout("bridge-part-settings",orgPanel,roundPanel,field("익명 설문",anonymous),field("제출 후 응답 수정 허용",revision),field("공개 시작 (한국시간)",opens),field("마감 (한국시간)",closes)),
-      el("h3","질문지 편집"),summary,questions,layout("bridge-part-actions",button("+ 문항 추가",()=>add(),true),button("+ 구역 추가",()=>add({label:"",type:"section",options:[],required:false}))),status,
+      el("h3","질문지 편집"),el("p","단답형·장문형 문항은 결과 조회 시 키워드 분석에 자동 포함됩니다. 첫날 OT 질문도 동일하게 분석됩니다."),summary,questions,layout("bridge-part-actions",button("+ 문항 추가",()=>add(),true),button("+ 구역 추가",()=>add({label:"",type:"section",options:[],required:false}))),status,
       layout("bridge-part-actions",button("실습생 화면 미리보기",showPreview),action(status,existing?.is_template?"템플릿 저장":"초안 저장",()=>save(!!existing?.is_template),true),
         ...(existing?.is_template?[]:[action(status,"별도 템플릿으로 저장",()=>save(true,true))]),button("닫기",()=>{if(confirm("편집 화면을 닫을까요? 저장하지 않은 내용은 사라집니다."))root.replaceChildren();})),preview);
     root.replaceChildren(form);
@@ -309,9 +309,61 @@
     }
     year.addEventListener("change",draw);draw();return root;
   }
+  // Domain terms are counted once per answer. Anonymous analysis uses this allowlist only.
+  const textThemes=[
+    ["교육·내용",["프로그램 기획","프로그램 평가","청소년 정책","청소년지도","청소년 활동","교육","강의","설명","자료","사례","정책","기획","평가"]],
+    ["현장·소통",["청소년","소통","대화","관계","참여","자치","상담","현장","방과후아카데미","기관 방문"]],
+    ["지도·지원",["지도자","지도","피드백","질문","멘토링","지원","안내","담당자","직원","궁금","걱정","기대"]],
+    ["실습·역량",["실습일지","보고서","공문서","예산","면접","자기소개서","진로","역량","실습","기자재","목공","드론","가죽","3D"]],
+    ["운영·환경",["실습시간","일정","시간","장소","공간","시설","냉방","식사","안전","환경","장비","접근성","운영"]]
+  ];
+  const compactText=v=>String(v||"").normalize("NFKC").toLowerCase().replace(/\s+/g,"");
+  function textAnalysis(docs,source){
+    const valid=docs.filter(d=>typeof d.text==="string"&&d.text.trim());
+    const root=card(el("h3","서술형 키워드 분석"),el("p",source+" · 자유 응답 "+valid.length+"건"),
+      el("p","실습 관련 사전의 용어를 답변별로 한 번씩 집계합니다. 한 답변이 여러 영역에 포함될 수 있습니다."));
+    if(!valid.length){root.append(el("p","분석할 자유 응답이 없습니다."));return root;}
+    const matches=[];
+    for(const [theme,terms] of textThemes)for(const term of terms){
+      const hits=valid.filter(d=>compactText(d.text).includes(compactText(term)));
+      if(hits.length)matches.push({theme,term,hits});
+    }
+    matches.sort((a,b)=>b.hits.length-a.hits.length||a.term.localeCompare(b.term,"ko"));
+    if(!matches.length){root.append(el("p","등록된 분석 용어와 일치하는 표현이 없습니다. 원문을 확인해 주세요."));return root;}
+    const detail=layout("bridge-part-stack");
+    const rows=[["영역","키워드","언급 답변 수","자유 응답 대비 비율 (%)"]];
+    for(const item of matches)rows.push([item.theme,item.term,item.hits.length,percent(item.hits.length,valid.length)]);
+    const themes=el("p","영역별 언급 · "+textThemes.map(([theme,terms])=>{
+      const n=valid.filter(d=>terms.some(t=>compactText(d.text).includes(compactText(t)))).length;return theme+" "+n+"건";
+    }).join(" / "));
+    root.append(themes);
+    const signals=[
+      ["도움·긍정 표현",/도움|유익|좋았|좋은|만족|유용|뜻깊|흥미/],
+      ["문의·보완 표현",/궁금|질문|걱정|아쉬|어려|부족|필요|개선|보완|했으면/]
+    ];
+    root.append(el("p","표현 참고 · "+signals.map(([label,re])=>label+" "+valid.filter(d=>re.test(d.text)).length+"건").join(" / ")),
+      el("p","표현 일치 기준으로 집계하며 부정문과 맥락은 원문에서 확인해 주세요."));
+    for(const item of matches.slice(0,15)){
+      root.append(button(item.term+" · "+item.hits.length+"건 ("+percent(item.hits.length,valid.length)+"%)",()=>{
+        detail.replaceChildren(el("h4",item.term+" 관련 응답"));
+        for(const hit of item.hits)detail.append(el("p",hit.label+" · "+hit.text,"bridge-part-text"));
+      }));
+    }
+    root.append(detail,button("키워드 집계 CSV 저장",()=>csv("BRIDGE_키워드분석",rows)));
+    return root;
+  }
+  function surveyTextAnalysis(s,r){
+    if(r.suppressed)return null;
+    const qs=s.questions.filter(q=>["text","short"].includes(q.type));if(!qs.length)return null;
+    const docs=s.anonymous?qs.flatMap(q=>(r.stats||[]).find(x=>x.id===q.id)?.texts?.map(t=>({label:q.label,text:t}))||[]):
+      (r.responses||[]).flatMap(entry=>qs.map(q=>({label:q.label,text:entry.answers?.[q.id]})));
+    return textAnalysis(docs,s.anonymous?"익명 응답 · 공개 기준 충족":"설문 자유 응답");
+  }
   function renderResults(root,s,r,cohorts=[],institutions=[]){
     root.replaceChildren(el("h3","응답 현황"),surveyMetrics(r.count||0,r.total||0));
     if(r.suppressed){root.append(el("p","익명 설문은 종료 후 5명 이상 응답한 경우에만 문항별 결과를 표시합니다."));return;}
+    const analysis=surveyTextAnalysis(s,r);
+    if(analysis)root.append(analysis);
     const maxRank=Math.max(0,...(r.stats||[]).map(q=>q.rank_max||0));
     const rows=[["문항","선택","문항 응답자 수","선택 응답 수","선택 비율 (%)","평균",...Array.from({length:maxRank},(_,i)=>[(i+1)+"순위 수",(i+1)+"순위 비율 (%)"]).flat()]];
     const anonymousTexts=[["문항","자유 응답"]];
@@ -339,14 +391,14 @@
     if(s.anonymous&&anonymousTexts.length>1){sheets.push({name:"익명 자유 응답",rows:anonymousTexts});root.append(button("익명 자유 응답 CSV 저장",()=>csv("BRIDGE_익명자유응답",anonymousTexts)));}
     if(!s.anonymous){
       const raw=responseCsvRows(s,r.responses||[]);
-      const keywords=new Map(),responseList=layout("bridge-part-stack");
+      const responseList=layout("bridge-part-stack");
       for(const entry of r.responses||[]){
         const c=card(el("h4",entry.name||"이름 미확인"));
-        for(const q of s.questions.filter(q=>q.type!=="section")){const val=entry.answers?.[q.id];c.append(el("p",q.label+": "+(Array.isArray(val)?val.join(" → "):val??"미응답")));if(["text","short"].includes(q.type))for(const word of String(val||"").match(/[가-힣]{2,}|[a-zA-Z]{3,}/g)||[])keywords.set(word,(keywords.get(word)||0)+1);}
+        for(const q of s.questions.filter(q=>q.type!=="section")){const val=entry.answers?.[q.id];c.append(el("p",q.label+": "+(Array.isArray(val)?val.join(" → "):val??"미응답")));}
         responseList.append(c);
       }
       const responseDetails=el("details");responseDetails.append(el("summary","개별 응답 ("+(r.responses||[]).length+"명)"),responseList);root.append(responseDetails);
-      if(keywords.size)root.append(el("p","반복 키워드: "+[...keywords].sort((a,b)=>b[1]-a[1]).slice(0,10).map(([k,v])=>k+" "+v+"회").join(" · ")));
+
       const missing=[["이름","기관"],...(r.missing||[]).map(e=>[e.name,e.institution])];
       const detail=el("details");detail.append(el("summary","미응답자 ("+(r.missing||[]).length+"명)"),...(r.missing||[]).map(e=>el("p",e.name+" · "+e.institution)));root.append(detail);
       sheets.unshift({name:"응답 목록",rows:raw});sheets.push({name:"미응답",rows:missing});
@@ -403,9 +455,10 @@
     search.addEventListener("input",draw);filter.addEventListener("change",draw);queueMicrotask(()=>reload().catch(e=>status.textContent=e.message));return root;
   }
   function suggestions(db,person,manage=false){
-    const root=layout("bridge-part");const info=errorLine(),category=select(categories,"idea"),title=input("text"),body=txt("",3000),list=layout("bridge-part-stack");title.maxLength=120;
-    root.append(card(el("h2","의견 보내기"),el("p","작은 불편이나 아이디어도 좋아요. 함께 더 나은 BRIDGE를 만들어 봐요."),field("구분",category),field("제목",title),field("내용 (개인정보 제외)",body),info,action(info,"보내기",async()=>{await call(db,"suggestion_add",{person,category:category.value,title:title.value,body:body.value});title.value="";body.value="";info.textContent="접수되었습니다. 감사합니다!";await reload();},true)),el("h2",manage?"접수·처리 현황":"내가 보낸 의견"),list);
+    const root=layout("bridge-part");const info=errorLine(),category=select(categories,"idea"),title=input("text"),body=txt("",3000),list=layout("bridge-part-stack"),analysis=layout("bridge-part-stack");title.maxLength=120;
+    root.append(card(el("h2","의견 보내기"),el("p","작은 불편이나 아이디어도 좋아요. 함께 더 나은 BRIDGE를 만들어 봐요."),field("구분",category),field("제목",title),field("내용 (개인정보 제외)",body),info,action(info,"보내기",async()=>{await call(db,"suggestion_add",{person,category:category.value,title:title.value,body:body.value});title.value="";body.value="";info.textContent="접수되었습니다. 감사합니다!";await reload();},true)),el("h2",manage?"접수·처리 현황":"내가 보낸 의견"),...(manage?[analysis]:[]),list);
     async function reload(){const rows=await call(db,"suggestion_list",{person})||[];list.replaceChildren();
+      if(manage)analysis.replaceChildren(textAnalysis(rows.map(s=>({label:s.title,text:s.title+" "+s.body})),"접수된 BRIDGE 의견"));
       for(const s of rows){const c=card(el("h3",s.title),el("p",labels(categories,s.category)+" · "+labels(statuses,s.status)+" · "+date(s.created_at)),el("p",s.body,"bridge-part-text"));if(s.reply)c.append(el("p","관리자 답변: "+s.reply,"bridge-part-text"));
         if(manage){const status=select(statuses,s.status),reply=txt(s.reply,3000),notice=errorLine();c.append(field("처리 상태",status),field("답변",reply),notice,action(notice,"처리 저장",async()=>{await call(db,"suggestion_update",{id:s.id,status:status.value,reply:reply.value});await reload();}));}
         list.append(c);
