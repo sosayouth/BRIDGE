@@ -43,7 +43,7 @@ test("builder can add, duplicate, reorder, preview and save reusable templates",
 });
 test("student multi and scale control submit correct JSON; section omitted",async()=>{
  let payload;const db={rpc:async(fn,{p_action,p_data})=>{if(p_action==="student_list")return {data:[{id:"survey",title:"QA",kind:"custom",available:true,questions:[{id:"s",type:"section",label:"구역"},{id:"m",type:"multi",label:"복수",options:["A","B"],required:true},{id:"v",type:"scale",label:"척도",scale_max:7,required:true}]}]};if(p_action==="submit"){payload=p_data;return {data:{ok:true}};}throw Error(p_action);}};
- const root=context(db).studentSurvey(db,"person");await flush();label(root,"A").checked=true;const scale=find(root,n=>n.tag==="select");scale.value="7";await btn(root,"응답 제출").click();assert.ok(payload);assert.equal(JSON.stringify(payload.answers),JSON.stringify({m:["A"],v:7}));assert.ok(!("s" in payload.answers));
+ const root=context(db).studentSurvey(db,"person");await flush();label(root,"A").checked=true;const scale=find(root,n=>n.tag==="input"&&n.type==="radio"&&n.value==="7");scale.checked=true;assert.equal(nodes(root,n=>n.tag==="input"&&n.type==="radio").length,7);await btn(root,"응답 제출").click();assert.ok(payload);assert.equal(JSON.stringify(payload.answers),JSON.stringify({m:["A"],v:7}));assert.ok(!("s" in payload.answers));
 });
 
 test("rank CSV expands all configured places into individual columns, including blanks",async()=>{
