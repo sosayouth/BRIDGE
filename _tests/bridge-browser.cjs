@@ -352,7 +352,8 @@ test("mobile browser loads guide routes and completes the demo and observer filt
     await accountVisible("실습생 가입 및 계정 관리 안내");
     assert.equal(await js("document.querySelectorAll('#account-fixture section[aria-labelledby=pr-account-guide-title] dt').length"),5);
     assert.equal(await js("document.querySelectorAll('#account-fixture section[aria-labelledby=pr-account-guide-title] ol li').length"),5);
-    assert.match(await accountText(),/자동 발송되는 것은 아닙니다/);
+    assert.match(await accountText(),/등록된 실습생 이메일로 개인 가입 링크가 포함된 안내메일을 보냅니다/);
+    assert.equal(await js("Array.from(document.querySelectorAll('#account-fixture button')).some(b=>b.textContent.trim()==='가입 메일 발송')"),true);
     assert.match(await accountText(),/출석 또는 실습 완료 여부를 뜻하지 않습니다/);
     assert.equal(await js("document.documentElement.scrollWidth > innerWidth"),false);
     await accountClick("초대 대기 1명");
