@@ -241,9 +241,38 @@
       }
     }catch(e){message("자료를 불러오지 못했습니다: "+e.message,true);}
   }
+  function noticeSearchView(box){
+    const db=state.db, region=el("section",undefined,"card"),form=el("form"),input=el("input"),label=el("label",undefined,"field"),submit=el("button","검색","btn primary"),results=el("div");
+    input.type="search";input.placeholder="공지 제목 또는 내용 검색";input.maxLength=200;
+    label.append(el("span","검색어"),input);submit.type="submit";
+    form.append(label,submit);
+    region.append(el("h2","공지 통합 조회"),el("p",isGlobal()?"전체 기관 공지와 기관별 게시 공지를 함께 조회합니다.":"전체 기관 공지와 소속 기관의 게시 공지를 조회합니다.","note"),form,results);
+    box.append(region);
+    let sequence=0;
+    async function search(){
+      const request=++sequence;
+      results.replaceChildren(el("p","공지를 불러오는 중입니다."));
+      try{
+        const response=await db.rpc("bridge_notice_search",{p_query:input.value.trim()});
+        if(response.error)throw response.error;
+        if(request!==sequence||!region.isConnected||state.db!==db)return;
+        const rows=response.data||[];
+        results.replaceChildren(el("p",rows.length===500?"최근 500건까지 표시합니다. 검색어로 범위를 좁혀 주세요.":rows.length+"건","muted"));
+        table(results,["등록 범위","제목","게시일"],rows,row=>{
+          const detail=el("details"),summary=el("summary",row.title),body=el("p",row.body||"내용 없음");
+          body.style.whiteSpace="pre-wrap";detail.append(summary,body);
+          if(row.file_name)detail.append(el("p","첨부: "+row.file_name,"muted"));
+          return [row.audience_all?"전체 기관":centerName(row.institution_id),detail,new Date(row.created_at).toLocaleDateString("ko-KR",{timeZone:"Asia/Seoul"})];
+        });
+      }catch(e){if(request===sequence&&region.isConnected)results.replaceChildren(el("p","공지 조회 실패: "+(e.message||"다시 시도해 주세요."),"error"));}
+    }
+    form.onsubmit=e=>{e.preventDefault();search();};
+    search();
+  }
   async function sharedPostsView(box){
     if(!canManage())throw Error("기관관리자 권한이 필요합니다.");
     const org=state.filter,db=state.db;
+    noticeSearchView(box);
     const all=org==="all";
     if(all&&!isGlobal())throw Error("전체 기관 공지 관리 권한이 없습니다.");
     box.append(el("h2",all?"전체 기관 공지":"실습생 공유 공지·자료실"),el("p",all?"전체 기관 공지는 게시 상태로 저장하면 모든 기관 실습생에게 표시됩니다. 기관별 공지·자료는 상단에서 기관을 선택해 관리하세요.":"게시 상태인 자료만 해당 기관 실습생 공간에 표시됩니다. 기존 브라우저 자료는 자동 공개하지 않습니다.","note"));
