@@ -127,7 +127,7 @@
     show(card);
   }
 
-  function setPassword(fromInvite, setup = null) {
+  function setPassword(fromInvite, setup = null, mailSession = null) {
     const recovery = setup?.type === "recovery";
     if (setup) controls.hidden = true;
     const password = input("password");
@@ -165,6 +165,13 @@
           }
           const result = await state.db.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
           if (result.error) throw new Error("설정한 새 비밀번호로 로그인해 주세요.");
+        } else if (mailSession) {
+          const updated = await mailSession.auth.updateUser({ password: proposedPassword });
+          if (updated.error) throw new Error("비밀번호를 저장하지 못했습니다. 링크가 만료되었다면 담당자에게 다시 요청해 주세요.");
+          const { data } = await mailSession.auth.getSession();
+          if (!data.session) throw new Error("가입 세션이 만료되었습니다. 담당자에게 메일을 다시 요청해 주세요.");
+          const linked = await state.db.auth.setSession({ access_token: data.session.access_token, refresh_token: data.session.refresh_token });
+          if (linked.error) throw new Error("비밀번호를 설정했습니다. 새 비밀번호로 로그인해 주세요.");
         } else {
           const result = await state.db.auth.updateUser({ password: proposedPassword });
           if (result.error) throw new Error("비밀번호를 저장하지 못했습니다. 10자 이상으로 확인해 주세요.");
@@ -1028,6 +1035,22 @@
       location.reload();
     });
     const hash = new URLSearchParams(location.hash.slice(1));
+    if (hash.has("access_token") || hash.has("refresh_token")) {
+      const access = hash.get("access_token"), refresh = hash.get("refresh_token"), mailType = hash.get("type");
+      history.replaceState(null, "", location.pathname + location.search);
+      if (!access || !refresh || !["invite", "recovery"].includes(mailType)) {
+        login(); message(notice, "가입메일 링크를 확인해 주세요.", true); return;
+      }
+      const temporary = window.supabase.createClient(config.url, config.publishableKey, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+      });
+      const session = await temporary.auth.setSession({ access_token: access, refresh_token: refresh });
+      if (session.error || !(await rpc(temporary, "home")).length) {
+        login(); message(notice, "가입메일 링크가 만료되었거나 연결된 실습이 없습니다. 담당자에게 다시 요청해 주세요.", true); return;
+      }
+      setPassword(true, null, temporary);
+      return;
+    }
     const resetToken = hash.get("reset_token");
     const setupToken = hash.get("setup_token");
     const token = hash.get("token_hash");
