@@ -1032,20 +1032,31 @@
             actions.append(button("테스트 기록 초기화",event=>run(async()=>{
               const control=event.currentTarget;
               const {data:impact,error}=await db.rpc("bridge_training_reset_preview",{p_person:entry.id});
-              if(error||!impact||impact.person_id!==entry.id)throw Error("최고관리자만 지정된 점검 계정의 초기화 범위를 조회할 수 있습니다.");
-              const level=await db.auth.mfa.getAuthenticatorAssuranceLevel();
-              if(level.error||level.data?.currentLevel!=="aal2")throw Error("초기화하려면 최고관리자 추가 인증이 필요합니다.");
+              if(error||!impact||impact.person_id!==entry.id)throw Error("본인 기관의 지정된 점검 계정만 초기화할 수 있습니다.");
               const detail=[
                 "일지·보고서 "+impact.documents+"건 / 제출본 "+impact.submissions+"건 / 검토 "+impact.reviews+"건",
                 "설문 응답 "+impact.surveys+"건 / 출결 "+impact.attendance+"건 / 출결 정정 "+impact.corrections+"건",
-                "보태기 "+impact.suggestions+"건 / 출결 점검 "+impact.attendance_test+"건 / 첨부 "+impact.files+"개",
-                "계정, 차수, 지도자, 배정 및 서약·동의 기록은 유지됩니다. 삭제한 기록은 복구할 수 없습니다."
-              ].join("\n");
+                "보태기 "+impact.suggestions+"건 / 출결 점검 "+impact.attendance_test+"건 / 첨부 "+impact.files+"개"
+              ];
               const phrase="초기화 "+impact.login_id;
-              if(window.prompt(detail+"\n\n계속하려면 "+phrase+" 입력")!==phrase)return;
-              if(!window.confirm(impact.login_id+"의 위 기록을 영구 초기화할까요?"))return;
+              const approved=await new Promise(resolve=>{
+                const dialog=el("dialog",null,"pr-reset-dialog");
+                dialog.style.cssText="width:min(92vw,480px);border:1px solid #cbd5e1;border-radius:14px;padding:24px;color:#172033;background:white";
+                const title=el("h3",impact.login_id+" 테스트 기록 초기화");
+                const details=el("ul");detail.forEach(item=>details.append(el("li",item)));
+                const note=el("p","계정, 차수, 지도자, 배정 및 서약·동의 기록은 유지됩니다. 삭제한 기록은 복구할 수 없습니다.");
+                const entryField=input("text");entryField.autocomplete="off";entryField.placeholder=phrase;
+                const confirm=button("영구 초기화",()=>{if(entryField.value===phrase){dialog.close();resolve(true);}});
+                confirm.disabled=true;
+                entryField.addEventListener("input",()=>{confirm.disabled=entryField.value!==phrase;});
+                const cancel=button("취소",()=>dialog.close());
+                dialog.append(title,details,note,field("확인 문구를 입력해 주세요 · "+phrase,entryField),layout("pr-row",cancel,confirm));
+                dialog.addEventListener("close",()=>{dialog.remove();resolve(false);},{once:true});
+                document.body.append(dialog);dialog.showModal();entryField.focus();
+              });
+              if(!approved)return;
               const result=await db.rpc("bridge_training_reset",{p_person:entry.id,p_expected:impact,p_confirmation:phrase});
-              if(result.error||result.data?.reset!==true)throw Error("초기화 결과를 확인하지 못했습니다. 새로고침 후 확인해 주세요.");
+              if(result.error||result.data?.reset!==true)throw Error(result.error?.message||"초기화 결과를 확인하지 못했습니다. 새로고침 후 확인해 주세요.");
               let filesPending=false;
               if(impact.files>0){try{await cleanTestFiles(entry.id);}catch{filesPending=true;}}
               await fetchBoard();
