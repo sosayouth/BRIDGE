@@ -318,6 +318,50 @@
     ["운영·환경",["실습시간","일정","시간","장소","공간","시설","냉방","식사","안전","환경","장비","접근성","운영"]]
   ];
   const compactText=v=>String(v||"").normalize("NFKC").toLowerCase().replace(/\s+/g,"");
+  function keywordCloud(matches,total,onSelect){
+    const ns="http://www.w3.org/2000/svg",make=(tag)=>document.createElementNS(ns,tag);
+    const shell=el("div",null,"bridge-keyword-cloud"),svg=make("svg");
+    const width=720,height=410;
+    svg.setAttribute("viewBox","0 0 "+width+" "+height);
+    svg.setAttribute("role","group");svg.setAttribute("aria-label","키워드 워드클라우드. 단어를 선택하면 관련 응답을 볼 수 있습니다.");
+    svg.style.cssText="display:block;width:100%;height:auto;max-width:900px;margin:auto";
+    shell.style.cssText="background:#fff;border:1px solid #d6e0e9;border-radius:12px;padding:8px;margin:12px 0";
+    shell.append(svg);
+    const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");
+    const font="system-ui, 'Malgun Gothic', sans-serif";
+    const colors=["#167ca7","#6846a5","#b74d2e","#23735c","#4263a9","#965086","#94610d","#2c7585"];
+    const occupied=[],max=matches[0]?.hits.length||1,min=matches.at(-1)?.hits.length||1;
+    for(const [index,item] of matches.slice(0,45).entries()){
+      const relative=max===min?0.45:(Math.sqrt(item.hits.length)-Math.sqrt(min))/(Math.sqrt(max)-Math.sqrt(min));
+      const size=Math.round(17+relative*45);
+      if(ctx)ctx.font="600 "+size+"px "+font;
+      const w=(ctx?ctx.measureText(item.term).width:item.term.length*size)+12,h=size*1.23+4;
+      let box=null;
+      for(let k=0;k<2600;k++){
+        const angle=k*2.3999632297,rad=Math.sqrt(k/2599);
+        const x=width/2+Math.cos(angle)*rad*(width/2-8),y=height/2+Math.sin(angle)*rad*(height/2-8);
+        const candidate={x:x-w/2,y:y-h/2,w,h};
+        if(candidate.x<5||candidate.y<5||candidate.x+w>width-5||candidate.y+h>height-5)continue;
+        if(occupied.some(b=>candidate.x<b.x+b.w&&candidate.x+w>b.x&&candidate.y<b.y+b.h&&candidate.y+h>b.y))continue;
+        box=candidate;break;
+      }
+      if(!box)continue;
+      occupied.push(box);
+      const word=make("text");word.textContent=item.term;
+      word.setAttribute("x",box.x+w/2);word.setAttribute("y",box.y+h/2);
+      word.setAttribute("text-anchor","middle");word.setAttribute("dominant-baseline","central");
+      word.setAttribute("font-family",font);word.setAttribute("font-size",size);word.setAttribute("font-weight","600");
+      word.setAttribute("fill",colors[index%colors.length]);word.setAttribute("tabindex","0");word.setAttribute("role","button");
+      word.setAttribute("aria-label",item.term+" "+item.hits.length+"건, "+percent(item.hits.length,total)+"%");
+      word.style.cursor="pointer";
+      const title=make("title");title.textContent=item.term+" · "+item.hits.length+"건";word.append(title);
+      word.addEventListener("click",()=>onSelect(item));
+      word.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();onSelect(item);}});
+      svg.append(word);
+    }
+    shell.append(el("p","단어 크기는 언급 답변 수에 따라 달라집니다. 단어를 선택하면 관련 응답을 볼 수 있습니다."));
+    return shell;
+  }
   function textAnalysis(docs,source){
     const valid=docs.filter(d=>typeof d.text==="string"&&d.text.trim());
     const root=card(el("h3","서술형 키워드 분석"),el("p",source+" · 자유 응답 "+valid.length+"건"),
@@ -343,12 +387,14 @@
     ];
     root.append(el("p","표현 참고 · "+signals.map(([label,re])=>label+" "+valid.filter(d=>re.test(d.text)).length+"건").join(" / ")),
       el("p","표현 일치 기준으로 집계하며 부정문과 맥락은 원문에서 확인해 주세요."));
-    for(const item of matches.slice(0,15)){
-      root.append(button(item.term+" · "+item.hits.length+"건 ("+percent(item.hits.length,valid.length)+"%)",()=>{
-        detail.replaceChildren(el("h4",item.term+" 관련 응답"));
-        for(const hit of item.hits)detail.append(el("p",hit.label+" · "+hit.text,"bridge-part-text"));
-      }));
-    }
+    const selectKeyword=item=>{
+      detail.replaceChildren(el("h4",item.term+" · 관련 응답 "+item.hits.length+"건"));
+      for(const hit of item.hits)detail.append(el("p",hit.label+" · "+hit.text,"bridge-part-text"));
+    };
+    root.append(keywordCloud(matches,valid.length,selectKeyword));
+    const list=el("details");list.append(el("summary","키워드별 건수 목록"));
+    for(const item of matches)list.append(button(item.term+" · "+item.hits.length+"건 ("+percent(item.hits.length,valid.length)+"%)",()=>selectKeyword(item)));
+    root.append(list);
     root.append(detail,button("키워드 집계 CSV 저장",()=>csv("BRIDGE_키워드분석",rows)));
     return root;
   }
