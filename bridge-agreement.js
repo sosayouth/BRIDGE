@@ -18,11 +18,20 @@
     }
     return dl;
   }
+  function paperDetails(doc){
+    const table=el("table",null,"bridge-agreement-table");
+    const body=el("tbody");
+    const entries=[["개인정보 처리기관",doc.collector],["수집·이용 목적",doc.purpose],["수집·이용 항목",doc.items],["보유기간",doc.retention],["동의 거부 안내",doc.refusal]];
+    if(doc.third_party)entries.push(["제공받는 자",doc.third_party.recipient],["제공 목적",doc.third_party.purpose],["제공 항목",doc.third_party.items],["제공받는 자 보유기간",doc.third_party.retention],["제공 거부 안내",doc.third_party.refusal]);
+    for(const [label,value] of entries){const row=el("tr");row.append(el("th",label),el("td",value));body.append(row);}
+    table.append(body);return table;
+  }
   function paper(rec){
     const d=rec.document,i=rec.identity;
     const wrap=el("div");
     const style=el("style");
     style.textContent="@media print{.bridge-agreement-paper{color:#111;font:12pt/1.65 serif}.bridge-agreement-paper h1{text-align:center;font-size:20pt}.bridge-agreement-paper h2{font-size:15pt}.bridge-agreement-sheet{break-after:page}.bridge-agreement-sheet:last-child{break-after:auto}.bridge-agreement-paper dt{font-weight:bold}.bridge-agreement-paper dd{margin:0 0 8px 0;border-bottom:1px solid #aaa}}";
+    style.textContent+=" .bridge-agreement-table{width:100%;border-collapse:collapse;font-size:10pt}.bridge-agreement-table th,.bridge-agreement-table td{border:1px solid #888;padding:7px;text-align:left;vertical-align:top}.bridge-agreement-table th{width:25%;background:#eee}.bridge-agreement-sheet h1{text-align:center;margin-bottom:24px}.bridge-agreement-sheet{padding:12px 0 24px}";
     wrap.append(style);
     const pledge=el("section",null,"bridge-agreement-sheet");
     pledge.append(el("h1",d.pledge_title),el("p",i.institution+" 기관 귀중"));
@@ -30,7 +39,7 @@
     pledge.append(el("p",date(rec.confirmed_at)),el("p","소속(학교/학과)  "+[i.school,i.department].filter(Boolean).join(" / ")),
       el("p","실습생  "+i.name+"  (본인 계정 전자 확인)"));
     const privacy=el("section",null,"bridge-agreement-sheet");
-    privacy.append(el("h1",d.privacy_title),details(d),el("p","수집·이용  □ 동의  □ 미동의".replace("□ 동의  □ 미동의",rec.collection?"☑ 동의  □ 미동의":"□ 동의  ☑ 미동의")));
+    privacy.append(el("h1",d.privacy_title),paperDetails(d),el("p","수집·이용  □ 동의  □ 미동의".replace("□ 동의  □ 미동의",rec.collection?"☑ 동의  □ 미동의":"□ 동의  ☑ 미동의")));
     if(d.third_party)privacy.append(el("p","제3자 제공  "+(rec.third_party?"☑ 동의  □ 미동의":"□ 동의  ☑ 미동의")));
     privacy.append(el("p",date(rec.confirmed_at)),el("p","학번  "+(i.student_no||"미기재")),el("p","성명  "+i.name+"  (본인 계정 전자 확인)"));
     wrap.append(pledge,privacy);
