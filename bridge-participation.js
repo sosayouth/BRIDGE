@@ -474,7 +474,7 @@
     return textAnalysis(docs,s.anonymous?"익명 응답 · 공개 기준 충족":"설문 자유 응답",{allowOpenTerms:!s.anonymous});
   }
   function renderResults(root,s,r,cohorts=[],institutions=[]){
-    root.replaceChildren(el("h3","응답 현황"),surveyMetrics(r.count||0,r.total||0));
+    root.replaceChildren(el("h3","문항별 결과"));
     if(r.suppressed){root.append(el("p","익명 설문은 종료 후 5명 이상 응답한 경우에만 문항별 결과를 표시합니다."));return;}
     const analysis=surveyTextAnalysis(s,r);
     if(analysis)root.append(analysis);
@@ -603,13 +603,21 @@
         if(selected==="all")return true;
         return !s.is_template&&s.status===selected;
       });
+      const pending=[];
       for(const template of [false,true]){
         const group=rows.filter(s=>!!s.is_template===template);if(!group.length)continue;
         list.append(el("h3",template?"저장된 템플릿":"설문 목록"));
         for(const s of group){
           const result=layout("bridge-part-stack"),info=errorLine();
           const statusText=s.deleted_at?"휴지통":s.archived_at?"보관":template?"템플릿":({draft:"초안",published:"게시",closed:"종료"}[s.status]);
-          const c=card(el("h3",s.title),el("p",labels(kinds,s.kind)+" · "+statusText+" · "+(s.anonymous?"익명 설문":"기명 응답")+" · 문항 "+s.questions.filter(q=>q.type!=="section").length+"개"),el("p","대상: "+targetName(s)),...(!template?[el("p","마감: "+date(s.closes_at)),surveyMetrics(s.response_count||0,s.target_count||0)]:[]),info);
+          const metrics=layout("bridge-part-stack",surveyMetrics(s.response_count||0,s.target_count||0));
+          const c=card(el("h3",s.title),el("p",labels(kinds,s.kind)+" · "+statusText+" · "+(s.anonymous?"익명 설문":"기명 응답")+" · 문항 "+s.questions.filter(q=>q.type!=="section").length+"개"),el("p","대상: "+targetName(s)),...(!template?[el("p","마감: "+date(s.closes_at)),metrics]:[]),info);
+          let loading=false;
+          async function loadResult(){
+            if(loading)return;loading=true;
+            try{const r=await call(db,"results",{id:s.id});metrics.replaceChildren(surveyMetrics(r.count||0,r.total||0));renderResults(result,s,r,cohorts,institutions);}
+            finally{loading=false;}
+          }
           const buttons=layout("bridge-part-actions");
           const run=(label,act,prompt,primary=false)=>action(info,label,async()=>{if(editor.children.length&&!confirm("편집 중인 내용이 있습니다. 저장하지 않고 진행할까요?"))return;if(!confirm(prompt))return;await call(db,act,{id:s.id});await reload();},primary);
           if(s.deleted_at)buttons.append(run("복구","restore_draft","이 초안을 복구할까요?"));
@@ -619,12 +627,17 @@
             if(!template&&s.status==="draft")buttons.append(run("게시","publish","실습생에게 이 설문을 게시할까요?",true));
             if(!template&&s.status==="published")buttons.append(run("종료","close","응답 기간을 종료할까요?"));
             if(!template&&s.status==="closed")buttons.append(s.archived_at?run("보관 해제","unarchive","보관을 해제할까요?"):run("보관","archive","종료된 설문을 보관할까요?"));
-            if(!template)buttons.append(action(info,"결과 조회·새로고침",async()=>renderResults(result,s,await call(db,"results",{id:s.id}),cohorts,institutions)));
+            if(!template)buttons.append(action(info,"결과 조회·새로고침",loadResult));
           }
           c.append(buttons,result);list.append(c);
+          if(!template&&!s.deleted_at&&s.status!=="draft"&&!Number(s.response_count))result.append(el("p","아직 응답이 없습니다. 응답이 들어오면 결과가 표시됩니다."));
+          if(!template&&!s.deleted_at&&s.status!=="draft"&&Number(s.response_count)>0)pending.push(()=>loadResult().catch(e=>{info.textContent=e?.message||"결과를 불러오지 못했습니다.";}));
+
         }
       }
       if(!list.children.length)list.append(el("p","조건에 맞는 설문이 없습니다."));
+      async function worker(){while(pending.length){const task=pending.shift();await task();}}
+      for(let i=0;i<Math.min(3,pending.length);i++)queueMicrotask(()=>worker());
     }
     async function reload(){editor.replaceChildren();const rows=await call(db,"staff_list")||[];data=rows.filter(s=>org==="all"?s.institution_id==null:s.institution_id===org);const details=el("details");details.append(el("summary","종합 평가·누적 분석 열기"),analyticsPanel(db,org==="all"?rows:data));analytics.replaceChildren(details);draw();}
     search.addEventListener("input",draw);filter.addEventListener("change",draw);queueMicrotask(()=>reload().catch(e=>status.textContent=e.message));return root;
