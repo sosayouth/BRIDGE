@@ -391,11 +391,32 @@
       detail.replaceChildren(el("h4",item.term+" · 관련 응답 "+item.hits.length+"건"));
       for(const hit of item.hits)detail.append(el("p",hit.label+" · "+hit.text,"bridge-part-text"));
     };
-    root.append(keywordCloud(matches,valid.length,selectKeyword));
-    const list=el("details");list.append(el("summary","키워드별 건수 목록"));
-    for(const item of matches)list.append(button(item.term+" · "+item.hits.length+"건 ("+percent(item.hits.length,valid.length)+"%)",()=>selectKeyword(item)));
-    root.append(list);
-    root.append(detail,button("키워드 집계 CSV 저장",()=>csv("BRIDGE_키워드분석",rows)));
+    const cloudView=layout("bridge-part-stack",keywordCloud(matches,valid.length,selectKeyword));
+    const analysisView=layout("bridge-part-stack");analysisView.hidden=true;
+    const table=el("table",null,"bridge-part-table"),head=el("thead"),hr=el("tr"),body=el("tbody");
+    for(const h of ["영역","키워드","언급 답변 수","비율 (%)"])hr.append(el("th",h));
+    head.append(hr);
+    for(const item of matches){
+      const tr=el("tr"),term=el("td");
+      term.append(button(item.term,()=>selectKeyword(item)));
+      tr.append(el("td",item.theme),term,el("td",String(item.hits.length)),el("td",percent(item.hits.length,valid.length)+"%"));
+      body.append(tr);
+    }
+    table.append(head,body);analysisView.append(layout("bridge-part-table-wrap",table));
+    const switcher=layout("bridge-part-actions");switcher.setAttribute("role","group");switcher.setAttribute("aria-label","서술형 분석 보기 방식");
+    let active="cloud";
+    const cloudButton=button("워드클라우드 보기",()=>change("cloud"));
+    const analysisButton=button("키워드 분석 보기",()=>change("analysis"));
+    function change(mode){
+      active=mode;cloudView.hidden=mode!=="cloud";analysisView.hidden=mode!=="analysis";
+      cloudView.style.display=mode==="cloud"?"":"none";analysisView.style.display=mode==="analysis"?"":"none";
+      cloudButton.setAttribute("aria-pressed",String(mode==="cloud"));
+      analysisButton.setAttribute("aria-pressed",String(mode==="analysis"));
+      cloudButton.classList.toggle("pr-primary",mode==="cloud");
+      analysisButton.classList.toggle("pr-primary",mode==="analysis");
+    }
+    switcher.append(cloudButton,analysisButton);change(active);
+    root.append(switcher,cloudView,analysisView,detail,button("키워드 집계 CSV 저장",()=>csv("BRIDGE_키워드분석",rows)));
     return root;
   }
   function surveyTextAnalysis(s,r){
