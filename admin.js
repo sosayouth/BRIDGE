@@ -741,6 +741,17 @@
     table(box,["기관","차수","이름","구분","상태","기간","관리"],state.rows,p=>{
       const cohort=state.cohorts.find(c=>c.id===p.cohort_id);
       const management=canEdit()?actions(()=>openEditor("people",p),p.cohort_id?null:"person",p):"조회 전용";
+      if(canManage()&&!state.guest&&cohort&&p.role==="trainee"&&p.status!=="withdrawn"){
+        management.append(button("서약·동의서",async event=>{
+          const control=event.currentTarget;control.disabled=true;
+          try{
+            await import("./bridge-agreement.js?v=1");
+            const result=await window.BridgeAgreement.call(state.db,p.id,"admin");
+            window.BridgeAgreement.showRecord(result.record);
+          }catch(error){window.alert(error.message||"서약·동의서를 불러오지 못했습니다.");}
+          finally{control.disabled=false;}
+        }));
+      }
       if(canManage()&&cohort&&p.role==="trainee"&&p.status!=="withdrawn"&&window.EorapPracticumReview){
         management.append(button("개인 관리",()=>window.EorapPracticumReview.mount({
           db:state.db,box,cohort,onBack:load,centers:centerChoices(),initialTab:"individual",initialLearner:p.id
