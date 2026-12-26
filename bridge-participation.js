@@ -105,7 +105,10 @@
     const status=errorLine(),preview=layout("bridge-part-stack");preview.hidden=true;
     const summary=el("p","", "bridge-part-count");
     const randomId=()=>("q"+crypto.randomUUID().replaceAll("-","").slice(0,28));
+    const questionJump=select([["","문항 선택"]],"");
     function refresh(){
+      const selectedJump=questionJump.value;questionJump.replaceChildren();const placeholder=el("option","문항 선택");placeholder.value="";questionJump.append(placeholder);
+      entries.forEach((e,i)=>{const opt=el("option",(i+1)+"번 · "+(e.read().label||"제목 없는 문항"));opt.value=e.id;questionJump.append(opt);});questionJump.value=entries.some(e=>e.id===selectedJump)?selectedJump:"";
       entries.forEach((e,i)=>{e.number.textContent=(i+1)+" / "+entries.length+" · "+(e.type.value==="section"?"구역":"문항");e.up.disabled=i===0;e.down.disabled=i===entries.length-1;questions.append(e.row);});
       summary.textContent="응답 문항 "+entries.filter(e=>e.type.value!=="section").length+"개 · 구역 "+entries.filter(e=>e.type.value==="section").length+"개 / 최대 40개";
     }
@@ -177,7 +180,7 @@
     const form=card(el("h2",existing?(s.is_template?"템플릿 수정":"설문 수정"):isCopy?"복사하여 새 설문 만들기":"새 설문 만들기"),
       field("설문 유형",kind),button("유형별 기본 문항 불러오기",()=>{if(confirm("현재 문항을 기본 문항으로 바꿀까요?"))reset();}),field("설문 제목",title),field("설문 안내 (목적·참여 방법)",description),
       layout("bridge-part-settings",orgPanel,roundPanel,field("익명 설문",anonymous),field("제출 후 응답 수정 허용",revision),field("공개 시작 (한국시간)",opens),field("마감 (한국시간)",closes)),
-      el("h3","질문지 편집"),el("p","단답형·장문형 문항은 결과 조회 시 키워드 분석에 자동 포함됩니다. 첫날 OT 질문도 동일하게 분석됩니다."),summary,button("기존 문항 찾기·선택",()=>{library.hidden=!library.hidden;if(!library.hidden)library.scrollIntoView({block:"nearest"});}),library,questions,layout("bridge-part-actions",button("+ 문항 추가",()=>add(),true),button("+ 구역 추가",()=>add({label:"",type:"section",options:[],required:false}))),status,
+      el("h3","질문지 편집"),el("p","단답형·장문형 문항은 결과 조회 시 키워드 분석에 자동 포함됩니다. 첫날 OT 질문도 동일하게 분석됩니다."),summary,button("기존 문항 찾기·선택",()=>{library.hidden=!library.hidden;if(!library.hidden)library.scrollIntoView({block:"nearest"});}),library,layout("bridge-part-actions",field("현재 질문지 문항 선택",questionJump),button("선택 문항으로 이동",()=>{const e=entries.find(x=>x.id===questionJump.value);if(e)e.row.scrollIntoView({block:"center",behavior:"smooth"});})),questions,layout("bridge-part-actions",button("+ 문항 추가",()=>add(),true),button("+ 구역 추가",()=>add({label:"",type:"section",options:[],required:false}))),status,
       layout("bridge-part-actions",button("실습생 화면 미리보기",showPreview),action(status,existing?.is_template?"템플릿 저장":"초안 저장",()=>save(!!existing?.is_template),true),
         ...(existing?.is_template?[]:[action(status,"별도 템플릿으로 저장",()=>save(true,true))]),button("닫기",()=>{if(confirm("편집 화면을 닫을까요? 저장하지 않은 내용은 사라집니다."))root.replaceChildren();})),preview);
     root.replaceChildren(form);
