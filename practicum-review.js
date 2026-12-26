@@ -1009,6 +1009,50 @@
         rosterBox.replaceChildren(shown.length ? table(["실습생", "가입 연락처", "지도자", "가입 상태", "관리"], shown, entry => {
           const actions = layout("pr-row", button("개인 관리",()=>{state.individual=entry.id;state.tab="individual";render();heading.focus();}),button("기본정보 수정", event => run(() => editProfile(entry), event.currentTarget)));
           if (state.changingAccess || state.accessRefreshRequired) actions.inert = true;
+          if (["bwyf11","bwyf22","bwyf33","bwyf44","bwyf55"].includes((entry.email||"").split("@")[0]) &&
+              (entry.email||"").endsWith("@training.eorapshow.invalid") &&
+              entry.name==="점검용 실습생 ("+entry.email.split("@")[0]+")") {
+            async function cleanTestFiles(person) {
+              for(let attempt=0;attempt<100;attempt++){
+                const batch=await db.rpc("bridge_training_cleanup_batch",{p_person:person});
+                if(batch.error||!Array.isArray(batch.data))throw Error("첨부 정리 목록을 확인하지 못했습니다.");
+                if(!batch.data.length)return;
+                const removed=await db.storage.from("practicum-submissions").remove(batch.data);
+                if(removed.error)throw Error("첨부 정리를 완료하지 못했습니다.");
+                const next=await db.rpc("bridge_training_cleanup_batch",{p_person:person});
+                if(next.error||!Array.isArray(next.data)||next.data.some(x=>batch.data.includes(x)))throw Error("첨부 정리가 대기 중입니다.");
+                if(!next.data.length)return;
+              }
+              throw Error("첨부 정리가 대기 중입니다.");
+            }
+            actions.append(button("첨부 정리 재시도",event=>run(async()=>{
+              await cleanTestFiles(entry.id);
+              say("이 계정의 대기 중인 첨부 정리를 확인했습니다.");
+            },event.currentTarget)));
+            actions.append(button("테스트 기록 초기화",event=>run(async()=>{
+              const control=event.currentTarget;
+              const {data:impact,error}=await db.rpc("bridge_training_reset_preview",{p_person:entry.id});
+              if(error||!impact||impact.person_id!==entry.id)throw Error("최고관리자만 지정된 점검 계정의 초기화 범위를 조회할 수 있습니다.");
+              const level=await db.auth.mfa.getAuthenticatorAssuranceLevel();
+              if(level.error||level.data?.currentLevel!=="aal2")throw Error("초기화하려면 최고관리자 추가 인증이 필요합니다.");
+              const detail=[
+                "일지·보고서 "+impact.documents+"건 / 제출본 "+impact.submissions+"건 / 검토 "+impact.reviews+"건",
+                "설문 응답 "+impact.surveys+"건 / 출결 "+impact.attendance+"건 / 출결 정정 "+impact.corrections+"건",
+                "보태기 "+impact.suggestions+"건 / 출결 점검 "+impact.attendance_test+"건 / 첨부 "+impact.files+"개",
+                "계정, 차수, 지도자, 배정 및 서약·동의 기록은 유지됩니다. 삭제한 기록은 복구할 수 없습니다."
+              ].join("\n");
+              const phrase="초기화 "+impact.login_id;
+              if(window.prompt(detail+"\n\n계속하려면 "+phrase+" 입력")!==phrase)return;
+              if(!window.confirm(impact.login_id+"의 위 기록을 영구 초기화할까요?"))return;
+              const result=await db.rpc("bridge_training_reset",{p_person:entry.id,p_expected:impact,p_confirmation:phrase});
+              if(result.error||result.data?.reset!==true)throw Error("초기화 결과를 확인하지 못했습니다. 새로고침 후 확인해 주세요.");
+              let filesPending=false;
+              if(impact.files>0){try{await cleanTestFiles(entry.id);}catch{filesPending=true;}}
+              await fetchBoard();
+              say(impact.login_id+" 테스트 기록을 초기화했습니다."+(filesPending?" 첨부파일은 정리 대기 중입니다.":""),filesPending);
+            },event.currentTarget)));
+          }
+
           if (entry.account === "active" || canInvite(entry)) {
             const label = entry.account === "active" ? "비밀번호 초기화" : "가입 메일 발송";
             actions.append(button(label, event => run(() => quickIssue(entry), event.currentTarget)));
