@@ -209,6 +209,10 @@
   async function refresh() {
     const person=state.person,db=state.db;
     if(!person)return;
+    if(!state.previewBox) {
+      try { state.agreement=await window.BridgeAgreement.call(db,person.id,"status"); }
+      catch { state.agreement=null; }
+    }
     const progress=await rpc(db, "student", { p_person: person.id });
     if(state.person!==person||state.db!==db)return;
     state.progress=progress;
@@ -449,6 +453,17 @@
     state.openRequest = null;
     const { person, page, progress } = state;
     if (!person || !progress) return;
+    if(!state.previewBox && !state.agreement?.complete) {
+      if(!state.agreement) {
+        show(panel(el("h1","서약·동의 확인"),el("p","서약·동의 상태를 불러오지 못했습니다."),
+          button("다시 확인",event=>run(()=>refresh(),event.currentTarget),true)));
+      } else {
+        show(window.BridgeAgreement.mount({db:state.db,person,status:state.agreement,onDone:async()=>{
+          await refresh();main.focus();
+        }}));
+      }
+      return;
+    }
     const nav = el("nav", null, "pr-row pr-nav");
     nav.id = "trainee-menu";
     nav.setAttribute("aria-label", "실습생 메뉴");
@@ -468,6 +483,9 @@
     const title = layout("bridge-learner-title", el("h1", pages.find(([key]) => key === page)[1]),
       el("p", [person.name, person.institution, person.cohort].join(" · "), "pr-muted"));
     title.dataset.bridgeTask = page;
+    if(!state.previewBox && state.agreement?.record) {
+      title.append(button("내 서약·동의서 보기",()=>window.BridgeAgreement.showRecord(state.agreement.record)));
+    }
     if (page === "today") {
       const identity = title.querySelector("p");
       const greeting = el("p", "오늘도 한 걸음, 성장하는 하루", "learner-greeting");
@@ -477,7 +495,9 @@
       const group = select(state.memberships.map(m => [m.id, m.institution + " · " + m.cohort]), person.id);
       group.addEventListener("change", () => run(async () => {
         const next = state.memberships.find(m => m.id === group.value);
+        const nextAgreement=state.previewBox?null:await window.BridgeAgreement.call(state.db,next.id,"status");
         const nextProgress = await rpc(state.db, "student", { p_person: next.id });
+        state.agreement=nextAgreement;
         state.person = next;
         state.progress = nextProgress;
         render();
