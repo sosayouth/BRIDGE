@@ -319,6 +319,7 @@
   ];
   const compactText=v=>String(v||"").normalize("NFKC").toLowerCase().replace(/\s+/g,"");
   function keywordCloud(matches,total,onSelect){
+    if(typeof document==="undefined")return layout("bridge-part-stack",...matches.map(item=>button(item.term,()=>onSelect(item))));
     const ns="http://www.w3.org/2000/svg",make=(tag)=>document.createElementNS(ns,tag);
     const shell=el("div",null,"bridge-keyword-cloud"),svg=make("svg");
     const width=720,height=410;
@@ -445,8 +446,8 @@
       cloudView.style.display=mode==="cloud"?"":"none";analysisView.style.display=mode==="analysis"?"":"none";
       cloudButton.setAttribute("aria-pressed",String(mode==="cloud"));
       analysisButton.setAttribute("aria-pressed",String(mode==="analysis"));
-      cloudButton.classList.toggle("pr-primary",mode==="cloud");
-      analysisButton.classList.toggle("pr-primary",mode==="analysis");
+      cloudButton.classList?.toggle("pr-primary",mode==="cloud");
+      analysisButton.classList?.toggle("pr-primary",mode==="analysis");
     }
     switcher.append(cloudButton,analysisButton);change(active);
     root.append(switcher,cloudView,analysisView,detail,button("키워드 집계 CSV 저장",()=>csv("BRIDGE_키워드분석",rows)));
