@@ -61,3 +61,8 @@
  .bridge-scale-min{grid-column:1}.bridge-scale-max{grid-column:2}
  .bridge-scale-choice{gap:8px}
 }
+
+.bridge-part-score-metrics{grid-template-columns:repeat(6,minmax(0,1fr))}
+.bridge-part-score-metrics .bridge-part-metric:nth-last-child(-n+2){background:#e4ecff;color:#243e79}
+@media(max-width:850px){.bridge-part-score-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:520px){.bridge-part-score-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
