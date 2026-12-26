@@ -384,7 +384,7 @@
         button("누적 통계 Excel 저장",()=>xlsx("BRIDGE_누적설문통계",[{name:"연도별 통계",rows},{name:"설문별 통계",rows:detail}])));
     }
     async function loadScores(){
-      activated=true;const version=++loadVersion;
+      activated=true;const version=++loadVersion;for(const [id,v] of scoreCache)if(v.error)scoreCache.delete(id);
       const pending=all.filter(s=>(year.value==="all"||surveyYear(s)===year.value)&&(s.questions||[]).some(q=>q.type==="scale"&&(q.scale_max||5)===5)&&!scoreCache.has(s.id));
       async function worker(){while(pending.length){
         const s=pending.shift();
