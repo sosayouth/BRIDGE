@@ -927,8 +927,8 @@
       title.id = "pr-account-guide-title";
       const definitions = el("dl");
       const statuses = [
-        ["unlinked", "실습생 명단에는 있으나 가입 연락처가 연결되지 않은 상태입니다. 기본정보를 확인하고 가입 링크를 발급하세요."],
-        ["registered", "가입 연락처가 등록되었으나 개별 가입 링크 발급이 필요한 상태입니다. 가입 링크를 발급하여 해당 실습생에게 전달하세요."],
+        ["unlinked", "가입 연락처가 연결되지 않은 상태입니다. 기본정보와 수신 이메일을 확인해 주세요."],
+        ["registered", "가입 연락처가 등록된 상태입니다. 가입 메일 발송을 눌러 안내메일을 보내 주세요."],
         ["invited", "가입 절차가 시작되었으나 아직 연결 완료 조건을 충족하지 않은 상태입니다. 실습생에게 가입 완료 여부를 확인하고, 링크가 만료되었으면 재발급하세요."],
         ["active", "이메일 인증 및 비밀번호 설정이 완료된 연결 상태입니다. 실제 실습생 공간에 접속하여 사용할 수 있는 상태이며, 출석 또는 실습 완료 여부를 뜻하지 않습니다."],
         ["revoked", "관리자가 실습생 공간 접근을 중지한 상태입니다. 기존 작성 기록은 유지됩니다. 접근 재개 후 기존 계정으로 로그인하거나 미가입자는 가입 절차를 진행하세요."]
@@ -941,7 +941,7 @@
       const steps = el("ol");
       [
         "명단 등록 및 기본정보 확인: 이름과 가입에 사용할 이메일 또는 휴대전화 번호를 확인합니다.",
-        "개별 가입 링크 발급 및 전달: 관리자가 링크 또는 안내문을 복사하여 해당 실습생에게 개별 전달합니다. 링크 발급만으로 자동 발송되는 것은 아닙니다.",
+        "가입 메일 발송: 등록된 실습생 이메일로 개인 가입 링크가 포함된 안내메일을 보냅니다.",
         "실습생 가입: 실습생이 개별 링크에서 본인 비밀번호를 설정합니다. 일반 실습생의 신규·재설정 비밀번호는 10자 이상이며 공통 초기 비밀번호는 필요하지 않습니다.",
         "가입 상태 새로고침: 실습생의 가입 완료 후 최신 연결 상태를 확인합니다.",
         "실습지도자 지정: 하단에서 실습생을 선택한 다음 실습지도자를 선택하고 지도자 지정 저장을 누릅니다."
@@ -964,7 +964,7 @@
     function access() {
       const { roster, reviewers } = state.board;
       const content = panel(el("h3", "실습생 등록·계정"),
-        el("p", "명단에서 접근 중지·재개와 가입 링크 발급, 비밀번호 초기화를 직접 관리할 수 있습니다. 가입 상태는 실제 인증 연결에 따라 표시됩니다.", "pr-muted"));
+        el("p", "명단에서 접근 중지·재개와 가입 메일 발송, 비밀번호 초기화를 관리할 수 있습니다. 가입 상태는 실제 인증 연결에 따라 표시됩니다.", "pr-muted"));
       content.append(registrationPanel(roster, reviewers));
       if (!roster.length) { content.append(accountGuide()); return content; }
       const search = input("search", state.rosterSearch);
@@ -1010,7 +1010,7 @@
           const actions = layout("pr-row", button("개인 관리",()=>{state.individual=entry.id;state.tab="individual";render();heading.focus();}),button("기본정보 수정", event => run(() => editProfile(entry), event.currentTarget)));
           if (state.changingAccess || state.accessRefreshRequired) actions.inert = true;
           if (entry.account === "active" || canInvite(entry)) {
-            const label = entry.account === "active" ? "비밀번호 초기화" : "가입 링크 발급";
+            const label = entry.account === "active" ? "비밀번호 초기화" : "가입 메일 발송";
             actions.append(button(label, event => run(() => quickIssue(entry), event.currentTarget)));
           }
           if (["planned", "in_progress"].includes(entry.practice_status)) {
@@ -1101,7 +1101,7 @@
           try { await fetchBoard(); }
           catch { say("변경 응답은 확인했으나 최신 목록을 불러오지 못했습니다. 가입 상태 새로고침으로 확인해 주세요.", true); return; }
           state.accessRefreshRequired = false;
-          say(entry.name + (restore ? " 실습생의 접근 중지를 해제했습니다. 미가입 실습생은 가입 링크를 발급해 주세요." : " 실습생의 접근을 중지했습니다."));
+          say(entry.name + (restore ? " 실습생의 접근 중지를 해제했습니다. 미가입 실습생은 가입 메일을 발송해 주세요." : " 실습생의 접근을 중지했습니다."));
         } finally {
           state.changingAccess = false;
           rosterBox.inert = false;
@@ -1121,11 +1121,11 @@
         const selected = current();
         email.value = selected.email || "";
         mobile.value = selected.mobile || "";
-        emailField.hidden = !!selected.mobile && !selected.email;
+        emailField.hidden = false;
         mobileField.hidden = !selected.mobile;
         emailField.style.display = emailField.hidden ? "none" : "";
         mobileField.style.display = mobileField.hidden ? "none" : "";
-        email.required = !selected.mobile;
+        email.required = canInvite(selected);
         email.readOnly = ["active", "revoked"].includes(selected.account) && !!selected.email;
         for(const option of [...reviewer.options])if(option.dataset.currentOnly==="true")option.remove();
         if(selected.reviewer_id&&!reviewers.some(item=>item.id===selected.reviewer_id)){
@@ -1154,7 +1154,7 @@
         reset.hidden = selected.account !== "active";
         reset.style.display = reset.hidden ? "none" : "";
         reset.disabled = reset.hidden;
-        email.disabled = submit.hidden || emailField.hidden;
+        email.disabled = submit.hidden;
         disable.hidden = !["planned", "in_progress"].includes(selected.practice_status) || !["active", "invited", "registered"].includes(selected.account);
         enable.hidden = !["planned", "in_progress"].includes(selected.practice_status) || selected.account !== "revoked";
         linkResult.hidden = state.link?.person !== selected.id;
@@ -1171,15 +1171,15 @@
         say("");
       });
 
-      const invite = () => issueLink({ email: email.value.trim(), reviewerId: reviewer.value || null });
+      const invite = () => issueLink({ action: "send_invite", email: email.value.trim(), reviewerId: reviewer.value || null });
       const resetPassword = () => issueLink({ action: "reset", cohortId: cohort.id });
       async function quickIssue(selected) {
         if (state.issuingLink || state.changingAccess || state.accessRefreshRequired) return;
         choose(selected);
         if (selected.account === "active") return resetPassword();
-        if (!selected.email && !selected.mobile) {
+        if (!email.value.trim()) {
           email.focus();
-          say("가입 링크를 발급하려면 실습생 이메일을 입력해 주세요.");
+          say("가입 메일을 보내려면 수신 이메일을 입력해 주세요.");
           return;
         }
         if (!canInvite(selected)) return;
@@ -1190,6 +1190,7 @@
         if (state.issuingLink || state.changingAccess || state.accessRefreshRequired) return;
         const selected = current();
         if (payload.action === "reset" ? selected.account !== "active" : !canInvite(selected)) return;
+        if (payload.action === "send_invite" && !window.confirm(selected.name + " 실습생의 " + payload.email + " 주소로 가입 메일을 보내시겠습니까?")) return;
         state.issuingLink = true;
         state.invitee = selected.id;
         state.link = null;
@@ -1197,7 +1198,7 @@
         rosterBox.inert = true;
         linkResult.hidden = true;
         linkResult.replaceChildren();
-        say(selected.name + " 실습생의 개별 링크를 발급하고 있습니다.");
+        say(selected.name + (payload.action === "send_invite" ? " 실습생의 가입 메일 발송을 요청하고 있습니다." : " 실습생의 개별 링크를 발급하고 있습니다."));
         try {
           const { data, error } = await db.functions.invoke("practicum-invite", {
             body: { personId: selected.id, ...payload }
@@ -1205,6 +1206,12 @@
           if (error) {
             const details = await error.context?.json?.().catch(() => null);
             throw new Error(details?.error || "계정 링크를 발급하지 못했습니다. 다시 시도해 주세요.");
+          }
+          if (payload.action === "send_invite") {
+            if (data?.sent !== true) throw new Error("가입 메일 발송 결과를 확인하지 못했습니다. 중복 발송 전에 상태를 확인해 주세요.");
+            try { await fetchBoard(); } catch { say("발송 요청은 완료됐습니다. 가입 상태 새로고침으로 목록을 확인해 주세요."); return; }
+            if (root.isConnected) { render(); say(selected.name + " 실습생의 가입 메일 발송을 요청했습니다. 실제 수신 여부는 별도로 확인해 주세요."); }
+            return;
           }
           const url = new URL(data.url);
           if (url.origin !== location.origin || url.pathname !== new URL("./trainee.html", location.href).pathname)
@@ -1230,7 +1237,7 @@
         }
       }
 
-      const { form, submit } = formSubmit("개별 가입 링크 발급", control => run(invite, control));
+      const { form, submit } = formSubmit("가입 메일 발송", control => run(invite, control));
       const reset = button("비밀번호 초기화", event => run(resetPassword, event.currentTarget), true);
       sync();
       drawRoster();
