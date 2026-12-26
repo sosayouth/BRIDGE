@@ -45,3 +45,19 @@
 .bridge-part-table th,.bridge-part-table td{padding:9px 10px;text-align:left;border-bottom:1px solid #d4dfe6;overflow-wrap:anywhere}
 .bridge-part-table th{background:#eaf2f8;color:#29475d;white-space:nowrap}
 .bridge-part-table tr:last-child td{border-bottom:0}
+
+/* Survey scale: numbered choices with endpoint descriptions */
+.bridge-scale-horizontal{display:grid;grid-template-columns:minmax(80px,1fr) minmax(150px,3fr) minmax(80px,1fr);align-items:end;gap:12px;margin:20px 0 12px;max-width:760px}
+.bridge-scale-options{display:flex;justify-content:space-around;align-items:stretch;gap:4px;min-width:0}
+.bridge-scale-choice{display:flex;flex:1;min-width:0;flex-direction:column;align-items:center;justify-content:space-between;gap:12px;padding:8px 2px;cursor:pointer;font-weight:600}
+.bridge-scale-choice input[type=radio]{width:22px;height:22px;margin:0;accent-color:#3459a7;cursor:pointer}
+.bridge-scale-end{font-size:.9rem;line-height:1.45;padding-bottom:8px;color:inherit}
+.bridge-scale-min{text-align:left}.bridge-scale-max{text-align:right}
+.bridge-scale-choice:focus-within{outline:2px solid #3459a7;outline-offset:2px;border-radius:6px}
+@media(max-width:520px){
+ .bridge-scale-horizontal{grid-template-columns:1fr 1fr;gap:4px 8px;margin-top:12px}
+ .bridge-scale-options{grid-column:1/-1;grid-row:1}
+ .bridge-scale-end{grid-row:2;padding:0;font-size:.8rem}
+ .bridge-scale-min{grid-column:1}.bridge-scale-max{grid-column:2}
+ .bridge-scale-choice{gap:8px}
+}
