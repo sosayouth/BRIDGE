@@ -745,7 +745,7 @@
         management.append(button("서약·동의서",async event=>{
           const control=event.currentTarget;control.disabled=true;
           try{
-            await import("./bridge-agreement.js?v=1");
+            await import("./bridge-agreement.js?v=2");
             const result=await window.BridgeAgreement.call(state.db,p.id,"admin");
             window.BridgeAgreement.showRecord(result.record);
           }catch(error){window.alert(error.message||"서약·동의서를 불러오지 못했습니다.");}
