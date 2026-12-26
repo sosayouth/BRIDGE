@@ -577,32 +577,44 @@
     const round=select([["","차수 선택"]],"");
     function refreshRounds(){const rows=cohorts.filter(c=>c.institution_id===center.value);round.replaceChildren();const blank=el("option","차수 선택");blank.value="";round.append(blank);for(const c of rows){const o=el("option",c.name);o.value=c.id;round.append(o);}if(rows.length===1)round.value=rows[0].id;}
     center.addEventListener("change",refreshRounds);refreshRounds();
-    const entries=educationSchedule.map(([week,day,name])=>({week,day,name,enabled:check(true),title:input("text",name)}));
+
+    const commonTargets=centers.map(i=>{
+      const enabled=check(false),roundSelect=select([["","차수 선택"],...cohorts.filter(c=>c.institution_id===i.id).map(c=>[c.id,c.name])],"");
+      const available=cohorts.filter(c=>c.institution_id===i.id);if(available.length===1)roundSelect.value=available[0].id;
+      return {id:i.id,enabled,roundSelect,node:layout("bridge-part-option",field(i.name,enabled),roundSelect)};
+    });
+    const commonPanel=layout("bridge-part-target",el("h4","공통 수업 참여 기관·차수"),el("p","공통으로 표시한 교육은 아래에서 선택한 기관·차수에 하나의 설문으로 배포됩니다."),...commonTargets.map(x=>x.node));
+    const publishCommon=check(true);
+    const entries=educationSchedule.map(([week,day,name])=>({week,day,name,enabled:check(true),common:check(false),title:input("text",name)}));
     const groups=layout("bridge-part-stack");
     for(const week of [1,2,3]){
       const rows=entries.filter(e=>e.week===week);
-      groups.append(layout("bridge-part-target",el("h4",week+"주차"),button("주차 전체 선택",()=>rows.forEach(e=>e.enabled.checked=true)),button("주차 선택 해제",()=>rows.forEach(e=>e.enabled.checked=false)),...rows.map(e=>layout("bridge-part-option",field(e.day+" 교육 조사 포함",e.enabled),e.title))));
+      groups.append(layout("bridge-part-target",el("h4",week+"주차"),button("주차 전체 선택",()=>rows.forEach(e=>e.enabled.checked=true)),button("주차 선택 해제",()=>rows.forEach(e=>e.enabled.checked=false)),...rows.map(e=>layout("bridge-part-option",field(e.day+" 교육 조사 포함",e.enabled),e.title,...(org==="all"?[field("공통 수업",e.common)]:[])))));
     }
     const create=action(status,"선택 교육 만족도 초안 생성",async()=>{
       const y=Number(year.value),c=center.value,r=round.value;
-      if(!Number.isInteger(y)||y<2020||y>2100||!c||!r)throw Error("연도, 기관, 차수를 선택해 주세요.");
+      if(!Number.isInteger(y)||y<2020||y>2100)throw Error("일정 연도를 확인해 주세요.");
       const selected=entries.filter(e=>e.enabled.checked);
       if(!selected.length||selected.some(e=>!e.title.value.trim()))throw Error("교육을 선택하고 제목을 입력해 주세요.");
-      const items=selected.map(e=>({title:"["+y+"."+e.day+"] "+e.title.value.trim()+" 만족도 조사",day:e.day}));
+      const hasCommon=org==="all"&&selected.some(e=>e.common.checked),targets=commonTargets.filter(t=>t.enabled.checked);
+      if(selected.some(e=>org!=="all"||!e.common.checked)&&(!c||!r))throw Error("개별 수업의 기관과 차수를 선택해 주세요.");
+      if(hasCommon&&(targets.length<2||targets.some(t=>!t.roundSelect.value)))throw Error("공통 수업은 참여 기관 2곳 이상과 각 기관의 차수를 선택해 주세요.");
+      const items=selected.map(e=>({title:"["+y+"."+e.day+"] "+e.title.value.trim()+" 만족도 조사",day:e.day,common:org==="all"&&e.common.checked}));
       if(new Set(items.map(e=>e.title)).size!==items.length)throw Error("중복된 교육 제목을 수정해 주세요.");
-      const existing=new Set(getData().filter(s=>!s.deleted_at&&(s.target_cohorts||[]).includes(r)).map(s=>s.title));
-      const pending=items.filter(e=>!existing.has(e.title));
+      const pending=items.filter(e=>!getData().some(s=>!s.deleted_at&&s.title===e.title&&
+        (e.common?targets.some(t=>(s.target_cohorts||[]).includes(t.roundSelect.value)):(s.target_cohorts||[]).includes(r))));
       if(!pending.length){status.textContent="같은 차수에 동일한 제목의 설문이 있습니다.";return;}
-      if(!confirm(pending.length+"건의 만족도 조사 초안을 생성할까요? 게시 전 수정할 수 있습니다."))return;
+      if(!confirm(pending.length+"건의 설문을 생성할까요? "+(hasCommon&&publishCommon.checked?"공통 수업은 선택한 기관·차수에 즉시 게시합니다.":"생성 후 초안에서 게시할 수 있습니다.")))return;
       const q=(label,type,required)=>({id:"q"+crypto.randomUUID().replaceAll("-","").slice(0,28),label,type,required,options:[],...(type==="scale"?{scale_max:5,min_label:"전혀 그렇지 않다",max_label:"매우 그렇다"}:{})});
       let saved=0;
       try{for(const item of pending){
-        await call(db,"save_survey",{id:null,institution:org,cohort:null,target_institutions:org==="all"?[c]:[],target_cohorts:[r],allow_revision:true,title:item.title,description:"교육 내용을 바탕으로 만족도 조사에 참여해 주세요.",kind:"custom",anonymous:false,is_template:false,opens:null,closes:null,questions:[
+        const created=await call(db,"save_survey",{id:null,institution:org,cohort:null,target_institutions:item.common?targets.map(t=>t.id):org==="all"?[c]:[],target_cohorts:item.common?targets.map(t=>t.roundSelect.value):[r],allow_revision:true,title:item.title,description:"교육 내용을 바탕으로 만족도 조사에 참여해 주세요.",kind:"custom",anonymous:false,is_template:false,opens:null,closes:null,questions:[
           ...["교육 내용이 실습에 도움이 되었다.","교육 내용을 이해하기 쉬웠다.","교육 진행과 운영에 만족한다.","전반적으로 이 교육에 만족한다."].map(t=>q(t,"scale",true)),q("기타 문의사항","text",false)]});saved++;
+        if(item.common&&publishCommon.checked)await call(db,"publish",{id:created.id});
       }}catch(e){await reload();throw Error(saved+"건 생성 후 중단되었습니다. 목록을 확인해 주세요. "+(e?.message||""));}
-      await reload();status.textContent=saved+"건 초안 생성 완료. 중복 "+(items.length-pending.length)+"건 제외.";
+      await reload();status.textContent=saved+"건 생성 완료. "+(hasCommon&&publishCommon.checked?"공통 수업 즉시 게시 · ":"")+"중복 "+(items.length-pending.length)+"건 제외.";
     },true);
-    panel.append(el("h3","일정표 기반 만족도 조사"),el("p","2027년 유한대학교 일정표의 교육 기본값입니다. 기관별로 교육명을 수정하고 필요한 항목만 선택해 초안을 만드세요. 생성 후 개별 설문에서 게시 기간과 문항을 조정할 수 있습니다."),field("일정 연도",year),field("대상 기관",center),field("대상 차수",round),groups,status,create);
+    panel.append(el("h3","일정표 기반 만족도 조사"),el("p","2027년 유한대학교 일정표의 교육 기본값입니다. 전체 관리자 화면에서 공통 수업을 표시하고 참여 기관·차수를 지정할 수 있습니다. 기관별 수업은 대상 기관·차수에만 배포됩니다."),field("일정 연도",year),field("대상 기관",center),field("대상 차수",round),...(org==="all"?[commonPanel,field("공통 수업 생성 후 바로 게시",publishCommon)]:[]),groups,status,create);
     root.replaceChildren(panel);
   }
   function staffSurvey(db,org,cohorts,institutions=[]){
@@ -649,6 +661,20 @@
             if(!template&&s.status==="draft")buttons.append(run("게시","publish","실습생에게 이 설문을 게시할까요?",true));
             if(!template&&s.status==="published")buttons.append(run("종료","close","응답 기간을 종료할까요?"));
             if(!template&&s.status==="closed")buttons.append(s.archived_at?run("보관 해제","unarchive","보관을 해제할까요?"):run("보관","archive","종료된 설문을 보관할까요?"));
+            if(org==="all"&&!template&&s.institution_id==null&&!s.archived_at&&["draft","published"].includes(s.status)&&(s.target_institutions||[]).length&&(s.target_cohorts||[]).length){
+              const share=layout("bridge-part-target");share.hidden=true;
+              const options=cohorts.filter(c=>!s.target_cohorts.includes(c.id)).map(c=>[c,check(false)]);
+              const shareStatus=errorLine();
+              share.append(el("h4","공통 참여 기관·차수 추가"),el("p","기존 응답을 유지하며 선택한 차수에 참여 권한을 추가합니다."),...options.map(([c,b])=>field((institutions.find(i=>i.id===c.institution_id)?.name||c.institution_id)+" · "+c.name,b)),shareStatus,
+                action(shareStatus,"참여 대상 추가",async()=>{
+                  const ids=options.filter(([,b])=>b.checked).map(([c])=>c.id);
+                  if(!ids.length)throw Error("추가할 차수를 선택해 주세요.");
+                  if(!confirm("선택한 "+ids.length+"개 차수를 이 설문의 참여 대상으로 추가할까요?"))return;
+                  const res=await db.rpc("bridge_extend_shared_survey",{p_id:s.id,p_cohorts:ids});if(res.error)throw res.error;
+                  await reload();status.textContent="공통 참여 대상이 추가되었습니다.";
+                }));
+              buttons.append(button("공통 참여 대상 조정",()=>{share.hidden=!share.hidden;}));c.append(share);
+            }
             if(!template)buttons.append(action(info,"결과 조회·새로고침",loadResult));
           }
           c.append(buttons,result);list.append(c);
