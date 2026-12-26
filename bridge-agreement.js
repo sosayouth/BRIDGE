@@ -18,32 +18,82 @@
     }
     return dl;
   }
-  function paperDetails(doc){
-    const table=el("table",null,"bridge-agreement-table");
-    const body=el("tbody");
-    const entries=[["개인정보 처리기관",doc.collector],["수집·이용 목적",doc.purpose],["수집·이용 항목",doc.items],["보유기간",doc.retention],["동의 거부 안내",doc.refusal]];
-    if(doc.third_party)entries.push(["제공받는 자",doc.third_party.recipient],["제공 목적",doc.third_party.purpose],["제공 항목",doc.third_party.items],["제공받는 자 보유기간",doc.third_party.retention],["제공 거부 안내",doc.third_party.refusal]);
-    for(const [label,value] of entries){const row=el("tr");row.append(el("th",label),el("td",value));body.append(row);}
-    table.append(body);return table;
-  }
   function paper(rec){
     const d=rec.document,i=rec.identity;
-    const wrap=el("div");
+    const wrap=el("div",null,"bridge-agreement-paper");
     const style=el("style");
-    style.textContent="@media print{.bridge-agreement-paper{color:#111;font:12pt/1.65 serif}.bridge-agreement-paper h1{text-align:center;font-size:20pt}.bridge-agreement-paper h2{font-size:15pt}.bridge-agreement-sheet{break-after:page}.bridge-agreement-sheet:last-child{break-after:auto}.bridge-agreement-paper dt{font-weight:bold}.bridge-agreement-paper dd{margin:0 0 8px 0;border-bottom:1px solid #aaa}}";
-    style.textContent+=" .bridge-agreement-table{width:100%;border-collapse:collapse;font-size:10pt}.bridge-agreement-table th,.bridge-agreement-table td{border:1px solid #888;padding:7px;text-align:left;vertical-align:top}.bridge-agreement-table th{width:25%;background:#eee}.bridge-agreement-sheet h1{text-align:center;margin-bottom:24px}.bridge-agreement-sheet{padding:12px 0 24px}";
+    style.textContent=`
+      .bridge-agreement-paper {color:#171717;font-family:"맑은 고딕","Malgun Gothic",sans-serif}
+      .bridge-agreement-paper .bridge-agreement-sheet {box-sizing:border-box;background:white;position:relative;padding:7%;margin:0 auto 20px;aspect-ratio:210/297;border:1px solid #ddd;display:flex;flex-direction:column;overflow-wrap:anywhere}
+      .bridge-agreement-paper h1 {text-align:center;line-height:1.3;letter-spacing:.08em;font-weight:700;color:#111;margin:0}
+      .bridge-agreement-paper .agreement-pledge-title {font-size:clamp(20px,3.5vw,30px);border:1px solid #999;background:#eee;padding:1.7% 2%}
+      .bridge-agreement-paper .agreement-pledge-body {margin-top:23%;font-size:clamp(13px,2vw,17px);line-height:1.9;text-align:justify;word-break:keep-all}
+      .bridge-agreement-paper .agreement-pledge-body p {margin:0 0 1.8em;text-indent:1em}
+      .bridge-agreement-paper .agreement-pledge-date {margin-top:auto;text-align:center;font-size:1.05em;letter-spacing:.08em}
+      .bridge-agreement-paper .agreement-sign {text-align:right;line-height:1.9;margin:5% 0 0;font-size:1em}
+      .bridge-agreement-paper .agreement-addressee {text-align:center;font-weight:700;font-size:1.2em;margin:7% 0 0}
+      .bridge-agreement-paper .agreement-privacy-title {font-size:clamp(18px,3vw,26px);margin:0 0 4%}
+      .bridge-agreement-paper .agreement-intro {font-size:.88em;line-height:1.55;margin:0 0 3%;word-break:keep-all}
+      .bridge-agreement-paper .agreement-section-title {font-size:1em;margin:2% 0 1%;font-weight:700}
+      .bridge-agreement-paper .agreement-table {border-collapse:collapse;width:100%;table-layout:fixed;font-size:.78em;line-height:1.45}
+      .bridge-agreement-paper .agreement-table th,.bridge-agreement-paper .agreement-table td {border:1px solid #777;padding:5px 4px;text-align:center;vertical-align:middle;word-break:normal;overflow-wrap:anywhere;color:#171717}
+      .bridge-agreement-paper .agreement-table th {background:#e6e6e6;font-weight:700}
+      .bridge-agreement-paper .agreement-refusal {font-size:.82em;line-height:1.55;margin:3% 0}
+      .bridge-agreement-paper .agreement-choice {text-align:center;font-size:1.05em;font-weight:700;margin:3% 0}
+      .bridge-agreement-paper .agreement-confirm {font-size:.85em;border-top:2px solid #333;padding-top:3%;line-height:1.6;margin-top:2%}
+      .bridge-agreement-paper .agreement-privacy-date {text-align:center;margin:3% 0;font-size:1em}
+      .bridge-agreement-paper .agreement-privacy-sign {text-align:right;margin-top:auto;line-height:1.7}
+      @media print {
+        .pr-print-only .bridge-agreement-paper .bridge-agreement-sheet {width:100%;height:258mm;min-height:0;aspect-ratio:auto;border:0;margin:0;padding:5mm;break-after:page;break-inside:avoid;font:12pt/1.5 "맑은 고딕","Malgun Gothic",sans-serif}
+        .pr-print-only .bridge-agreement-paper .bridge-agreement-sheet:last-child {break-after:auto}
+        .pr-print-only .bridge-agreement-paper h1.agreement-pledge-title {font-size:23pt;padding:3mm 2mm;margin:0}
+        .pr-print-only .bridge-agreement-paper .agreement-pledge-body {margin-top:24mm;font-size:12pt;line-height:1.9}
+        .pr-print-only .bridge-agreement-paper .agreement-pledge-date {margin-top:auto;font-size:13pt}
+        .pr-print-only .bridge-agreement-paper .agreement-sign {font-size:12pt;margin:12mm 0 0}
+        .pr-print-only .bridge-agreement-paper .agreement-addressee {font-size:15pt;margin:12mm 0 4mm}
+        .pr-print-only .bridge-agreement-paper h1.agreement-privacy-title {font-size:18pt;margin:0 0 7mm}
+        .pr-print-only .bridge-agreement-paper .agreement-intro {font-size:10pt;margin:0 0 4mm}
+        .pr-print-only .bridge-agreement-paper .agreement-section-title {font-size:11pt;margin:3mm 0 1.5mm}
+        .pr-print-only .bridge-agreement-paper .agreement-table {font-size:9pt}
+        .pr-print-only .bridge-agreement-paper .agreement-table th,.pr-print-only .bridge-agreement-paper .agreement-table td {padding:2mm 1.4mm;border: .6pt solid #777}
+        .pr-print-only .bridge-agreement-paper .agreement-refusal,.pr-print-only .bridge-agreement-paper .agreement-confirm {font-size:10pt}
+      }`;
     wrap.append(style);
+    const dateOnly=new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",year:"numeric",month:"long",day:"numeric"}).format(new Date(rec.confirmed_at));
     const pledge=el("section",null,"bridge-agreement-sheet");
-    pledge.append(el("h1",d.pledge_title),el("p",i.institution+" 기관 귀중"));
-    d.pledges.forEach(t=>pledge.append(el("p",t)));
-    pledge.append(el("p",date(rec.confirmed_at)),el("p","소속(학교/학과)  "+[i.school,i.department].filter(Boolean).join(" / ")),
-      el("p","실습생  "+i.name+"  (본인 계정 전자 확인)"));
+    pledge.append(el("h1",d.pledge_title,"agreement-pledge-title"));
+    const body=el("div",null,"agreement-pledge-body");
+    body.append(el("p",d.pledges[0]),el("p",d.pledges.slice(1).join(" ")));
+    pledge.append(body,el("p",dateOnly,"agreement-pledge-date"));
+    const sign=el("div",null,"agreement-sign");
+    sign.append(el("div","소속(학교/학과) : "+([i.school,i.department].filter(Boolean).join(" / ")||"________________")),
+      el("div","실 습 생 : "+i.name+"  (본인 계정 전자 확인)"));
+    pledge.append(sign,el("p",i.institution+" 기관 귀중","agreement-addressee"));
+    function grid(headers,values,widths){
+      const t=el("table",null,"agreement-table"),cols=el("colgroup"),head=el("thead"),hr=el("tr"),tb=el("tbody"),row=el("tr");
+      widths.forEach(w=>{const c=el("col");c.style.width=w+"%";cols.append(c);});
+      headers.forEach(h=>hr.append(el("th",h)));values.forEach(v=>row.append(el("td",v)));
+      head.append(hr);tb.append(row);t.append(cols,head,tb);return t;
+    }
     const privacy=el("section",null,"bridge-agreement-sheet");
-    privacy.append(el("h1",d.privacy_title),paperDetails(d),el("p","수집·이용  □ 동의  □ 미동의".replace("□ 동의  □ 미동의",rec.collection?"☑ 동의  □ 미동의":"□ 동의  ☑ 미동의")));
-    if(d.third_party)privacy.append(el("p","제3자 제공  "+(rec.third_party?"☑ 동의  □ 미동의":"□ 동의  ☑ 미동의")));
-    privacy.append(el("p",date(rec.confirmed_at)),el("p","학번  "+(i.student_no||"미기재")),el("p","성명  "+i.name+"  (본인 계정 전자 확인)"));
-    wrap.append(pledge,privacy);
-    return wrap;
+    privacy.append(el("h1",d.privacy_title,"agreement-privacy-title"),
+      el("p","현장실습 신청 및 운영과 관련하여 아래 개인정보 처리 내용을 확인하고 동의 여부를 표시해 주시기 바랍니다.","agreement-intro"),
+      el("h2","1. [개인정보 수집 및 이용 동의]","agreement-section-title"),
+      grid(["수집·이용 대상","수집·이용 개인정보 항목","개인정보 수집·이용 목적","보유기간"],
+        ["청소년기관 현장실습 신청(실습생)",d.items,d.purpose,d.retention],[16,33,26,25]),
+      el("h2","2. [개인정보의 제3자 제공]","agreement-section-title"));
+    const third=d.third_party;
+    privacy.append(grid(["개인정보를 제공받는 자","제공하는 개인정보 항목","제공받는 자의 이용 목적","보유기간"],
+      third?[third.recipient,third.items,third.purpose,third.retention]:["해당 없음","제공 동의 대상 없음","해당 없음","해당 없음"],[20,30,25,25]));
+    privacy.append(el("p","※ "+d.refusal+(third?" "+third.refusal:""),"agreement-refusal"));
+    const choice=el("p","수집·이용  "+(rec.collection?"☑ 동의함   □ 동의하지 않음":"□ 동의함   ☑ 동의하지 않음"),"agreement-choice");
+    privacy.append(choice);
+    if(third)privacy.append(el("p","제3자 제공  "+(rec.third_party?"☑ 동의함   □ 동의하지 않음":"□ 동의함   ☑ 동의하지 않음"),"agreement-choice"));
+    privacy.append(el("p","본인은 위 개인정보 동의 내용을 확인하고 본인의 의사에 따라 제출합니다.","agreement-confirm"),
+      el("p",dateOnly,"agreement-privacy-date"));
+    const ps=el("div",null,"agreement-privacy-sign");
+    ps.append(el("div","학 번 : "+(i.student_no||"________________")),el("div","성 명 : "+i.name+"  (본인 계정 전자 확인)"));
+    privacy.append(ps);wrap.append(pledge,privacy);return wrap;
   }
   function showRecord(rec){
     const dialog=el("dialog");
