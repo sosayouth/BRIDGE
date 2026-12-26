@@ -509,13 +509,73 @@
     const groups=groupPanel(s,r,cohorts,institutions);if(groups)root.append(groups);
     root.append(reportPanel(s,r));
   }
+  // 교육 일정에 따른 기관별 만족도 조사 초안
+  const educationSchedule=[
+    [1,"01-12","오리엔테이션(기관소개)"],
+    [1,"01-12","대학생 현장실습생 소통의 시간"],
+    [1,"01-13","청소년지도자의 가치와 태도"],
+    [1,"01-13","프로그램 기획과 운영 실제·프로그램 평가 실제"],
+    [1,"01-14","청소년지도 이해①(청운위, 참여·자치기구)"],
+    [1,"01-14","청소년지도 이해②(방과후아카데미)"],
+    [1,"01-14","청소년 정책 이해"],
+    [1,"01-15","청소년활동 이해①(목공, 가죽)"],
+    [1,"01-15","청소년활동 이해②(3D, 드론)"],
+    [2,"01-19","프로그램 기획과 운영 실제①(홍보와 모집)"],
+    [2,"01-20","프로그램 기획과 운영 실제②(인증제)"],
+    [2,"01-21","행정사무의 실제①(공문서 작성과 문서관리)"],
+    [2,"01-21","행정사무의 실제②(예산 이해)"],
+    [2,"01-21","보고서 작성법"],
+    [2,"01-22","프로그램 활용 기자재 사용법①"],
+    [2,"01-22","프로그램 활용 기자재 사용법②"],
+    [3,"01-26","기관 방문"],
+    [3,"01-27","청소년 정책과 교육 정책 보고"],
+    [3,"01-28","청소년 이슈 토론"],
+    [3,"01-29","입사지원과 면접 실제 준비"],
+    [3,"01-29","입사지원과 면접 실제"]
+  ];
+  function scheduleSurveys(root,db,org,cohorts,institutions,getData,reload){
+    const panel=layout("bridge-part-stack"),status=errorLine(),year=input("number","2027");year.min="2020";year.max="2100";
+    const centers=org==="all"?institutions:institutions.filter(i=>i.id===org);
+    const center=select([["","기관 선택"],...centers.map(i=>[i.id,i.name])],org==="all"?"":org);
+    const round=select([["","차수 선택"]],"");
+    function refreshRounds(){const rows=cohorts.filter(c=>c.institution_id===center.value);round.replaceChildren();const blank=el("option","차수 선택");blank.value="";round.append(blank);for(const c of rows){const o=el("option",c.name);o.value=c.id;round.append(o);}if(rows.length===1)round.value=rows[0].id;}
+    center.addEventListener("change",refreshRounds);refreshRounds();
+    const entries=educationSchedule.map(([week,day,name])=>({week,day,name,enabled:check(true),title:input("text",name)}));
+    const groups=layout("bridge-part-stack");
+    for(const week of [1,2,3]){
+      const rows=entries.filter(e=>e.week===week);
+      groups.append(layout("bridge-part-target",el("h4",week+"주차"),button("주차 전체 선택",()=>rows.forEach(e=>e.enabled.checked=true)),button("주차 선택 해제",()=>rows.forEach(e=>e.enabled.checked=false)),...rows.map(e=>layout("bridge-part-option",field(e.day+" 교육 조사 포함",e.enabled),e.title))));
+    }
+    const create=action(status,"선택 교육 만족도 초안 생성",async()=>{
+      const y=Number(year.value),c=center.value,r=round.value;
+      if(!Number.isInteger(y)||y<2020||y>2100||!c||!r)throw Error("연도, 기관, 차수를 선택해 주세요.");
+      const selected=entries.filter(e=>e.enabled.checked);
+      if(!selected.length||selected.some(e=>!e.title.value.trim()))throw Error("교육을 선택하고 제목을 입력해 주세요.");
+      const items=selected.map(e=>({title:"["+y+"."+e.day+"] "+e.title.value.trim()+" 만족도 조사",day:e.day}));
+      if(new Set(items.map(e=>e.title)).size!==items.length)throw Error("중복된 교육 제목을 수정해 주세요.");
+      const existing=new Set(getData().filter(s=>!s.deleted_at&&(s.target_cohorts||[]).includes(r)).map(s=>s.title));
+      const pending=items.filter(e=>!existing.has(e.title));
+      if(!pending.length){status.textContent="같은 차수에 동일한 제목의 설문이 있습니다.";return;}
+      if(!confirm(pending.length+"건의 만족도 조사 초안을 생성할까요? 게시 전 수정할 수 있습니다."))return;
+      const q=(label,type,required)=>({id:"q"+crypto.randomUUID().replaceAll("-","").slice(0,28),label,type,required,options:[],...(type==="scale"?{scale_max:5,min_label:"전혀 그렇지 않다",max_label:"매우 그렇다"}:{})});
+      let saved=0;
+      try{for(const item of pending){
+        await call(db,"save_survey",{id:null,institution:org,cohort:null,target_institutions:org==="all"?[c]:[],target_cohorts:[r],allow_revision:true,title:item.title,description:"교육 내용을 바탕으로 만족도 조사에 참여해 주세요.",kind:"custom",anonymous:false,is_template:false,opens:null,closes:null,questions:[
+          ...["교육 내용이 실습에 도움이 되었다.","교육 내용을 이해하기 쉬웠다.","교육 진행과 운영에 만족한다.","전반적으로 이 교육에 만족한다."].map(t=>q(t,"scale",true)),q("기타 문의사항","text",false)]});saved++;
+      }}catch(e){await reload();throw Error(saved+"건 생성 후 중단되었습니다. 목록을 확인해 주세요. "+(e?.message||""));}
+      await reload();status.textContent=saved+"건 초안 생성 완료. 중복 "+(items.length-pending.length)+"건 제외.";
+    },true);
+    panel.append(el("h3","일정표 기반 만족도 조사"),el("p","2027년 유한대학교 일정표의 교육 기본값입니다. 기관별로 교육명을 수정하고 필요한 항목만 선택해 초안을 만드세요. 생성 후 개별 설문에서 게시 기간과 문항을 조정할 수 있습니다."),field("일정 연도",year),field("대상 기관",center),field("대상 차수",round),groups,status,create);
+    root.replaceChildren(panel);
+  }
   function staffSurvey(db,org,cohorts,institutions=[]){
     const root=layout("bridge-part"),status=errorLine(),editor=layout("bridge-part-stack"),list=layout("bridge-part-stack"),analytics=layout("bridge-part-stack");
+    const schedule=layout("bridge-part-stack");
     const search=input("search",""),filter=select([["all","전체 (보관·휴지통 제외)"],["draft","초안"],["published","게시"],["closed","종료"],["templates","템플릿"],["archive","보관함"],["trash","휴지통"]],"all");search.placeholder="설문 제목 검색";
     let data=[];
     const begin=(s,copy=false)=>{if(editor.children.length&&!confirm("현재 편집을 닫고 새 화면을 열까요? 저장하지 않은 내용은 사라집니다."))return;surveyEditor(editor,db,org,cohorts,reload,copy?null:s,copy?s:null,institutions);editor.scrollIntoView({block:"start",behavior:"smooth"});};
     const targetName=s=>{const orgText=s.institution_id?institutions.find(i=>i.id===s.institution_id)?.name||s.institution_id:s.target_institutions?.length?s.target_institutions.map(id=>institutions.find(i=>i.id===id)?.name||id).join(", "):"전체 기관";const ids=s.target_cohorts?.length?s.target_cohorts:s.cohort_id?[s.cohort_id]:[];return orgText+" · "+(ids.length?ids.map(id=>cohorts.find(c=>c.id===id)?.name||id).join(", "):"전체 차수");};
-    root.append(el("h2","교육·설문·평가"),el("p",org==="all"?"전체 또는 선택한 여러 기관·차수에 설문을 배포합니다.":"현재 기관의 전체 또는 선택한 여러 차수에 배포합니다."),button("새 설문 만들기",()=>begin(null),true),status,editor,layout("bridge-part-settings",field("제목 검색",search),field("상태",filter)),analytics,list);
+    root.append(el("h2","교육·설문·평가"),el("p",org==="all"?"전체 또는 선택한 여러 기관·차수에 설문을 배포합니다.":"현재 기관의 전체 또는 선택한 여러 차수에 배포합니다."),button("새 설문 만들기",()=>begin(null),true),button("일정표 기반 만족도 조사",()=>{if(schedule.children.length){schedule.replaceChildren();return;}scheduleSurveys(schedule,db,org,cohorts,institutions,()=>data,reload);}),schedule,status,editor,layout("bridge-part-settings",field("제목 검색",search),field("상태",filter)),analytics,list);
     function draw(){
       list.replaceChildren();
       const selected=filter.value,keyword=search.value.trim().toLowerCase();
