@@ -32,16 +32,17 @@
       controls=layout("bridge-part-stack",...selects.map((c,i)=>field((i+1)+"순위",c)));read=()=>{const values=selects.map(c=>c.value);let last=values.length-1;while(last>=0&&!values[last])last--;if(values.slice(0,last+1).some(v=>!v))throw Error("순위는 1순위부터 빈칸 없이 선택해 주세요: "+q.label);return values.slice(0,last+1);};lock=(value=true)=>selects.forEach(c=>{c.disabled=value;});
     }else if(q.type==="scale"){
       const max=q.scale_max||5,group="scale-"+crypto.randomUUID();
-      const middle=max===5?["전혀 그렇지 않다","그렇지 않은 편이다","보통이다","그런 편이다","매우 그렇다"]:null;
+      const minText=q.min_label||"전혀 그렇지 않다",maxText=q.max_label||"매우 그렇다";
+      const meanings=max===5?[minText,"그렇지 않은 편이다","보통이다","그런 편이다",maxText]:null;
       const choices=Array.from({length:max},(_,i)=>{
         const c=input("radio");c.name=group;c.value=String(i+1);c.checked=val!=null&&Number(val)===i+1;c.disabled=disabled;
-        const meaning=i===0?(q.min_label||"전혀 그렇지 않다"):i===max-1?(q.max_label||"매우 그렇다"):middle?.[i]||((max%2===1&&i===(max-1)/2)?"보통":"");
-        const row=field((i+1)+"점"+(meaning?" · "+meaning:""),c);return {c,row};
+        const meaning=meanings?.[i]||(i===0?minText:i===max-1?maxText:"");
+        c.setAttribute("aria-label",(i+1)+"점"+(meaning?" · "+meaning:""));
+        const row=el("label",null,"bridge-scale-choice");row.append(el("span",String(i+1)),c);return {c,row};
       });
-      controls=layout("bridge-part-scale",...choices.map(x=>x.row));
+      const options=layout("bridge-scale-options",...choices.map(x=>x.row));
+      controls=layout("bridge-scale-horizontal",el("span",minText,"bridge-scale-end bridge-scale-min"),options,el("span",maxText,"bridge-scale-end bridge-scale-max"));
       controls.setAttribute("role","radiogroup");controls.setAttribute("aria-label",q.label);
-      controls.style.cssText="display:flex;flex-direction:column;gap:8px;margin:10px 0";
-      for(const {row} of choices)row.style.cssText="display:flex;flex-direction:row-reverse;justify-content:flex-end;align-items:center;gap:10px;padding:10px 12px;border:1px solid #d3dce8;border-radius:8px;cursor:pointer";
       read=()=>{const selected=choices.find(x=>x.c.checked);return selected?Number(selected.c.value):null;};
       lock=(value=true)=>choices.forEach(({c})=>{c.disabled=value;});
     }else{
