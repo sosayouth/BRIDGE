@@ -240,7 +240,7 @@
     if(!qs.length||r?.suppressed)return null;
     let sum=0,n=0;
     for(const q of qs){const st=(r?.stats||[]).find(x=>x.id===q.id);if(st&&st.average!=null&&Number(st.answered)>0&&Number(st.average)>=1&&Number(st.average)<=5){sum+=Number(st.average)*Number(st.answered);n+=Number(st.answered);}}
-    return {average:n?sum/n:null};
+    return {average:n?sum/n:null,count:n};
   }
   function bar(label,n,d,detail=""){
     const rate=percent(n,d),fill=el("div",null,"bridge-part-bar-fill");fill.style.width=Math.max(0,Math.min(rate,100))+"%";
@@ -363,13 +363,39 @@
       if(rows.length===1){output.append(el("p","비교 가능한 동일 문항이 없습니다."));return;}
       output.append(el("p",a.title+" → "+b.title),tableView(rows),button("설문 비교 Excel 저장",()=>xlsx("BRIDGE_설문비교",[{name:"비교 개요",rows:[["구분","설문"],["기준",a.title],["비교",b.title],["해석","집단 평균 비교, 개인별 변화 아님"]]},{name:"비교 분석",rows}])));
     },true),output);
-    function draw(){overview.replaceChildren();const picked=all.filter(s=>year.value==="all"||surveyYear(s)===year.value),rows=[["연도","설문 수","대상 건수","응답 건수","응답률 (%)"]];
-      for(const y of [...new Set(picked.map(surveyYear))].sort()){const group=picked.filter(s=>surveyYear(s)===y),total=group.reduce((t,s)=>t+Number(s.target_count||0),0),count=group.reduce((t,s)=>t+Number(s.response_count||0),0);rows.push([y,group.length,total,count,finiteRate(count,total)]);}
+    const scoreCache=new Map();let activated=false,loadVersion=0;
+    function draw(){
+      overview.replaceChildren();
+      const picked=all.filter(s=>year.value==="all"||surveyYear(s)===year.value);
+      const rows=[["연도","설문 수","대상 건수","응답 건수","응답률 (%)","5점 척도 평균","100점 환산점수"]];
+      const scoreFor=s=>scoreCache.get(s.id)?.score||null;
+      for(const y of [...new Set(picked.map(surveyYear))].sort()){
+        const group=picked.filter(s=>surveyYear(s)===y),total=group.reduce((t,s)=>t+Number(s.target_count||0),0),count=group.reduce((t,s)=>t+Number(s.response_count||0),0);
+        let sum=0,n=0;for(const s of group){const v=scoreFor(s);if(v?.average!=null&&v.count){sum+=v.average*v.count;n+=v.count;}}
+        const avg=n?sum/n:null;
+        rows.push([y,group.length,total,count,finiteRate(count,total),avg==null?"—":Math.round(avg*100)/100,avg==null?"—":score100(avg,5)]);
+      }
       if(rows.length===1){overview.append(el("p","조회할 설문이 없습니다."));return;}
-      const detail=[["연도","설문명","설문 상태","대상","응답","응답률 (%)"],...picked.map(s=>[surveyYear(s),s.title,s.status==="closed"?"종료":"게시",s.target_count||0,s.response_count||0,finiteRate(s.response_count||0,s.target_count||0)])];
-      overview.append(tableView(rows),tableView(detail),button("누적 통계 Excel 저장",()=>xlsx("BRIDGE_누적설문통계",[{name:"연도별 통계",rows},{name:"설문별 통계",rows:detail}])));
+      const detail=[["연도","설문명","설문 상태","대상","응답","응답률 (%)","5점 척도 평균","100점 환산점수"],...picked.map(s=>{
+        const avg=scoreFor(s)?.average;
+        return [surveyYear(s),s.title,s.status==="closed"?"종료":"게시",s.target_count||0,s.response_count||0,finiteRate(s.response_count||0,s.target_count||0),avg==null?"—":Math.round(avg*100)/100,avg==null?"—":score100(avg,5)];
+      })];
+      overview.append(tableView(rows),tableView(detail),el("p","5점 평균은 유효한 5점 척도 응답을 기준으로 집계합니다. 연도별 점수는 문항 응답 수로 가중하며 100점 환산은 (평균 − 1) ÷ 4 × 100을 적용합니다. 척도 없는 설문과 비공개 결과는 제외합니다."),
+        button("누적 통계 Excel 저장",()=>xlsx("BRIDGE_누적설문통계",[{name:"연도별 통계",rows},{name:"설문별 통계",rows:detail}])));
     }
-    year.addEventListener("change",draw);draw();return root;
+    async function loadScores(){
+      activated=true;const version=++loadVersion;
+      const pending=all.filter(s=>(year.value==="all"||surveyYear(s)===year.value)&&(s.questions||[]).some(q=>q.type==="scale"&&(q.scale_max||5)===5)&&!scoreCache.has(s.id));
+      async function worker(){while(pending.length){
+        const s=pending.shift();
+        try{const r=await call(db,"results",{id:s.id});scoreCache.set(s.id,{score:overallFiveScore(s,r)});}
+        catch(e){scoreCache.set(s.id,{score:null,error:true});}
+      }}
+      await Promise.all(Array.from({length:Math.min(3,pending.length)},()=>worker()));
+      if(version===loadVersion){draw();if([...scoreCache.values()].some(v=>v.error))overview.append(el("p","일부 설문의 점수를 불러오지 못했습니다. 다시 열어 확인해 주세요."));}
+    }
+    root.loadScores=loadScores;
+    year.addEventListener("change",()=>{draw();if(activated)loadScores();});draw();return root;
   }
   // Domain terms are counted once per answer. Anonymous analysis uses this allowlist only.
   const textThemes=[
@@ -742,7 +768,7 @@
       async function worker(){while(pending.length){const task=pending.shift();await task();}}
       for(let i=0;i<Math.min(3,pending.length);i++)queueMicrotask(()=>worker());
     }
-    async function reload(){editor.replaceChildren();const rows=await call(db,"staff_list")||[];data=rows.filter(s=>org==="all"?s.institution_id==null:s.institution_id===org);const details=el("details");details.append(el("summary","종합 평가·누적 분석 열기"),analyticsPanel(db,org==="all"?rows:data));analytics.replaceChildren(details);draw();}
+    async function reload(){editor.replaceChildren();const rows=await call(db,"staff_list")||[];data=rows.filter(s=>org==="all"?s.institution_id==null:s.institution_id===org);const details=el("details"),panel=analyticsPanel(db,org==="all"?rows:data);details.append(el("summary","종합 평가·누적 분석 열기"),panel);details.addEventListener("toggle",()=>{if(details.open)panel.loadScores?.();});analytics.replaceChildren(details);draw();}
     search.addEventListener("input",draw);filter.addEventListener("change",draw);queueMicrotask(()=>reload().catch(e=>status.textContent=e.message));return root;
   }
   function suggestions(db,person,manage=false){
