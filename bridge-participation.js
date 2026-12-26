@@ -219,6 +219,17 @@
     return layout("bridge-part-bar-row",layout("bridge-part-toolbar",el("span",label),el("strong",n+"명 · "+rate+"%")),layout("bridge-part-bar-track",fill),...(detail?[el("small",detail)]:[]));
   }
 
+  function scaleDistribution(q,denom){
+    const max=q.scale_max||5,counts=q.counts||[];
+    const cells=Array.from({length:max},(_,i)=>{
+      const score=i+1,item=counts.find(c=>parseInt(String(c.option),10)===score),n=Number(item?.count||0),rate=percent(n,denom);
+      const fill=el("div",null,"bridge-part-bar-fill");fill.style.width=Math.max(0,Math.min(rate,100))+"%";
+      return layout("bridge-distribution-cell",el("strong",score+"점"),el("span",n+"명 · "+rate+"%"),layout("bridge-part-bar-track",fill));
+    });
+    const row=layout("bridge-distribution-row",...cells);row.style.setProperty("--scale-count",String(max));
+    return layout("bridge-distribution-scroll",row);
+  }
+
   function allocationPanel(s,r){
     const qopts=s.questions.filter(q=>q.type==="rank");
     if(s.anonymous||!qopts.length)return null;
@@ -502,11 +513,12 @@
       if(q.type==="rank")block.append(el("p","막대는 1순위 비율, 아래 수치는 순위별 비율입니다. 모든 비율은 해당 문항 응답자 수 기준입니다."));
       if(q.type==="multi")block.append(el("p","복수 응답 항목의 선택 비율 합계는 100%를 넘을 수 있습니다."));
       if(q.type==="scale"&&q.average!=null)rows.push([q.label,"척도 평균",denom,"","",q.average,...Array(maxRank*2).fill(""),score100(q.average,q.scale_max||5)]);
+      if(q.type==="scale")block.append(scaleDistribution(q,denom));
       const counts=q.type==="rank"?[...(q.counts||[])].sort((a,b)=>(b.rank_counts?.[0]??b.first??0)-(a.rank_counts?.[0]??a.first??0)):q.counts||[];
       for(const c of counts){
         const rankCounts=c.rank_counts||[c.first||0];
         const details=q.type==="rank"?rankCounts.map((n,i)=>(i+1)+"순위 "+percent(n,denom)+"%").join(" · ")+" · 전체 선택 "+percent(c.count,denom)+"%":"";
-        block.append(bar(String(c.option),q.type==="rank"?rankCounts[0]||0:c.count,denom,details));
+        if(q.type!=="scale")block.append(bar(String(c.option),q.type==="rank"?rankCounts[0]||0:c.count,denom,details));
         rows.push([q.label,c.option,denom,c.count,percent(c.count,denom),q.average,...Array.from({length:maxRank},(_,i)=>q.type==="rank"&&i<rankCounts.length?[rankCounts[i],percent(rankCounts[i],denom)]:["",""]).flat()]);
       }
       root.append(block);
