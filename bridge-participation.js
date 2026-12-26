@@ -362,18 +362,50 @@
     shell.append(el("p","단어 크기는 언급 답변 수에 따라 달라집니다. 단어를 선택하면 관련 응답을 볼 수 있습니다."));
     return shell;
   }
-  function textAnalysis(docs,source){
+  const ignoredTerms=new Set([
+    "없음","없다","없어요","없습니다","있음","있다","있어요","감사","감사합니다","고맙습니다","안녕하세요",
+    "정말","너무","조금","매우","많이","이번","관련","대한","정도","생각","생각합니다","부분","내용","사항",
+    "무엇","어떤","그냥","아직","모두","해서","하고","하는","되는","위해","통해","같아요","좋겠습니다",
+    "궁금합니다","좋았습니다","했습니다","있습니다","드립니다","바랍니다","주세요","있나요","할까요"
+  ]);
+  function extractTerms(value){
+    const cleaned=String(value||"").normalize("NFKC")
+      .replace(/https?:\/\/\S+|www\.\S+|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi," ");
+    const found=new Set();
+    for(let token of cleaned.match(/[가-힣]{2,14}|[A-Za-z]{3,20}/g)||[]){
+      token=token.toLowerCase();
+      if(ignoredTerms.has(token)||/니다$|까요$|나요$|어요$|아요$|했어요$|였습니다$|겠습니다$/.test(token))continue;
+      if(/^[가-힣]+$/.test(token)){
+        const stem=token.replace(/(에서는|으로는|에게서|으로|에서|에게|까지|부터|처럼|에는|은|는|을|를|의|에|와|과|가|이)$/,"");
+        if(stem.length>=2)token=stem;
+      }
+      if(token.length<2||ignoredTerms.has(token)||/^(하다|이다|그리고|또한|하지만|위해서|대해서)$/.test(token))continue;
+      found.add(token);
+    }
+    return found;
+  }
+  function textAnalysis(docs,source,{allowOpenTerms=true}={}){
     const valid=docs.filter(d=>typeof d.text==="string"&&d.text.trim());
     const root=card(el("h3","서술형 키워드 분석"),el("p",source+" · 자유 응답 "+valid.length+"건"),
-      el("p","실습 관련 사전의 용어를 답변별로 한 번씩 집계합니다. 한 답변이 여러 영역에 포함될 수 있습니다."));
-    if(!valid.length){root.append(el("p","분석할 자유 응답이 없습니다."));return root;}
+      el("p","실습 관련 용어와 "+(allowOpenTerms?"응답에서 추출한 단어":"등록된 사전 용어")+"를 답변별로 한 번씩 집계합니다. 한 답변이 여러 영역에 포함될 수 있습니다."));
+
     const matches=[];
     for(const [theme,terms] of textThemes)for(const term of terms){
       const hits=valid.filter(d=>compactText(d.text).includes(compactText(term)));
       if(hits.length)matches.push({theme,term,hits});
     }
+    if(allowOpenTerms){
+      const known=new Set(matches.map(m=>compactText(m.term)));
+      const found=new Map();
+      for(const doc of valid)for(const term of extractTerms(doc.text)){
+        if(known.has(compactText(term)))continue;
+        if(!found.has(term))found.set(term,[]);
+        found.get(term).push(doc);
+      }
+      for(const [term,hits] of [...found].sort((a,b)=>b[1].length-a[1].length||a[0].localeCompare(b[0],"ko")).slice(0,100))
+        matches.push({theme:"응답 추출",term,hits});
+    }
     matches.sort((a,b)=>b.hits.length-a.hits.length||a.term.localeCompare(b.term,"ko"));
-    if(!matches.length){root.append(el("p","등록된 분석 용어와 일치하는 표현이 없습니다. 원문을 확인해 주세요."));return root;}
     const detail=layout("bridge-part-stack");
     const rows=[["영역","키워드","언급 답변 수","자유 응답 대비 비율 (%)"]];
     for(const item of matches)rows.push([item.theme,item.term,item.hits.length,percent(item.hits.length,valid.length)]);
@@ -391,7 +423,8 @@
       detail.replaceChildren(el("h4",item.term+" · 관련 응답 "+item.hits.length+"건"));
       for(const hit of item.hits)detail.append(el("p",hit.label+" · "+hit.text,"bridge-part-text"));
     };
-    const cloudView=layout("bridge-part-stack",keywordCloud(matches,valid.length,selectKeyword));
+    const emptyText=()=>el("p",valid.length?"분석할 만한 단어가 없습니다. 개별 응답을 확인해 주세요.":"아직 분석할 자유 응답이 없습니다.");
+    const cloudView=layout("bridge-part-stack",matches.length?keywordCloud(matches,valid.length,selectKeyword):emptyText());
     const analysisView=layout("bridge-part-stack");analysisView.hidden=true;
     const table=el("table",null,"bridge-part-table"),head=el("thead"),hr=el("tr"),body=el("tbody");
     for(const h of ["영역","키워드","언급 답변 수","비율 (%)"])hr.append(el("th",h));
@@ -402,7 +435,7 @@
       tr.append(el("td",item.theme),term,el("td",String(item.hits.length)),el("td",percent(item.hits.length,valid.length)+"%"));
       body.append(tr);
     }
-    table.append(head,body);analysisView.append(layout("bridge-part-table-wrap",table));
+    table.append(head,body);analysisView.append(matches.length?layout("bridge-part-table-wrap",table):emptyText());
     const switcher=layout("bridge-part-actions");switcher.setAttribute("role","group");switcher.setAttribute("aria-label","서술형 분석 보기 방식");
     let active="cloud";
     const cloudButton=button("워드클라우드 보기",()=>change("cloud"));
@@ -424,7 +457,7 @@
     const qs=s.questions.filter(q=>["text","short"].includes(q.type));if(!qs.length)return null;
     const docs=s.anonymous?qs.flatMap(q=>(r.stats||[]).find(x=>x.id===q.id)?.texts?.map(t=>({label:q.label,text:t}))||[]):
       (r.responses||[]).flatMap(entry=>qs.map(q=>({label:q.label,text:entry.answers?.[q.id]})));
-    return textAnalysis(docs,s.anonymous?"익명 응답 · 공개 기준 충족":"설문 자유 응답");
+    return textAnalysis(docs,s.anonymous?"익명 응답 · 공개 기준 충족":"설문 자유 응답",{allowOpenTerms:!s.anonymous});
   }
   function renderResults(root,s,r,cohorts=[],institutions=[]){
     root.replaceChildren(el("h3","응답 현황"),surveyMetrics(r.count||0,r.total||0));
